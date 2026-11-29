@@ -2,13 +2,13 @@
 Tải thư viện động pdfium (bblanchon/pdfium-binaries) cho Windows.
 Dùng khi dev và khi đóng gói (S6 chép thư mục kết quả vào `bundle.resources`).
 
-  scripts\fetch-pdfium.ps1 [-Dest vendor\pdfium] [-Version 8125] [-Target win-x64]
+  scripts\fetch-pdfium.ps1 [-Dest src-tauriesources\pdfium] [-Version 8125] [-Target win-x64]
 
-Mặc định: vendor\pdfium, bản chromium/8125 (khớp `pdfium_latest` của crate pdfium-render 0.9).
+Mặc định: src-tauriesources\pdfium (thư mục Tauri bundle.resources), bản chromium/8125 (khớp `pdfium_latest` của crate pdfium-render 0.9).
 Sau khi tải: $env:BOOKUP_PDFIUM_DIR = "<thư mục đích>" để chạy test/app.
 #>
 param(
-    [string]$Dest = "vendor/pdfium",
+    [string]$Dest = "src-tauri/resources/pdfium",
     [string]$Version = "8125",
     [string]$Target = ""
 )

@@ -1,0 +1,309 @@
+<!doctype html>
+<html lang="vi" data-lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BookUp — Đọc, dịch và nghe sách</title>
+<meta name="description" content="BookUp: ứng dụng máy tính để đọc, dịch và nghe sách PDF, EPUB, DOCX. Giọng đọc tiếng Việt chạy offline. Miễn phí, cho Windows, macOS và Linux.">
+<meta name="theme-color" content="#f6f2ec">
+<meta property="og:title" content="BookUp — Đọc, dịch và nghe sách">
+<meta property="og:description" content="Một nút tải, cài như app thường. Giọng đọc tiếng Việt offline, dịch sách, OCR.">
+<meta property="og:image" content="img/shot-reader.png">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif:ital,wght@0,600;0,700;1,700&subset=vietnamese&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap top-in">
+    <a class="brand" href="#top" aria-label="BookUp">
+      <svg viewBox="0 0 32 32" width="28" height="28" aria-hidden="true"><rect width="32" height="32" rx="8" fill="currentColor"/><path d="M9 8.5h11.5a2.5 2.5 0 0 1 2.5 2.5v12.5H11.5A2.5 2.5 0 0 1 9 21V8.5z" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round"/><path d="M9 21a2.5 2.5 0 0 1 2.5-2.5H23" fill="none" stroke="#fff" stroke-width="2"/></svg>
+      BookUp
+    </a>
+    <nav class="nav" aria-label="Chính">
+      <a href="#features"><span lang="vi">Tính năng</span><span lang="en">Features</span></a>
+      <a href="#first-run"><span lang="vi">Mở lần đầu</span><span lang="en">First launch</span></a>
+      <a href="#faq">FAQ</a>
+    </nav>
+    <button class="lang" id="lang-toggle" type="button" aria-label="Đổi ngôn ngữ / Switch language">
+      <span lang="vi">English</span><span lang="en">Tiếng Việt</span>
+    </button>
+  </div>
+</header>
+
+<main id="top">
+
+<section class="hero">
+  <div class="wrap hero-in">
+    <div class="hero-copy">
+      <p class="eyebrow"><span lang="vi">Miễn phí · Chạy offline · Windows, macOS, Linux</span><span lang="en">Free · Works offline · Windows, macOS, Linux</span></p>
+      <h1>
+        <span lang="vi">Đọc, dịch và <em>nghe</em> sách, trên máy của bạn.</span>
+        <span lang="en">Read, translate and <em>listen</em> to books, on your own computer.</span>
+      </h1>
+      <p class="lead">
+        <span lang="vi">Mở PDF, EPUB, DOCX hay cả sách scan. Dịch sang tiếng Việt, rồi để giọng đọc tự nhiên chạy offline đọc cho bạn nghe. Một nút tải, cài như app bình thường, không cần gõ lệnh.</span>
+        <span lang="en">Open PDF, EPUB, DOCX or even scanned books. Translate into Vietnamese, then let a natural offline voice read it aloud. One download button, installs like any app, no commands to type.</span>
+      </p>
+
+      <div class="cta" id="cta">
+        <a class="btn-main" id="dl-main" href="https://github.com/khanhnv2901/bookup/releases/latest" rel="noopener">
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 3v11m0 0 4.5-4.5M12 14 7.5 9.5M5 19h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span id="dl-label">Tải BookUp</span>
+        </a>
+        <p class="cta-meta" id="dl-meta" aria-live="polite"></p>
+        <p class="cta-note" id="dl-note" hidden></p>
+      </div>
+      <p class="small-link"><a href="#all-downloads"><span lang="vi">Bản cho hệ điều hành khác</span><span lang="en">Other platforms</span></a> · <a href="#first-run"><span lang="vi">Cảnh báo khi mở lần đầu?</span><span lang="en">Warning on first launch?</span></a></p>
+    </div>
+
+    <figure class="hero-shot">
+      <img src="img/shot-reader.png" width="1280" height="800" alt="Màn hình đọc sách của BookUp: mục lục bên trái, nội dung chương bên phải" data-alt-vi="Màn hình đọc sách của BookUp: mục lục bên trái, nội dung chương bên phải" data-alt-en="BookUp's reading view: table of contents on the left, chapter text on the right" fetchpriority="high">
+    </figure>
+  </div>
+</section>
+
+<section class="section" id="features">
+  <div class="wrap">
+    <h2><span lang="vi">Mọi thứ bạn cần để đọc sách nước ngoài</span><span lang="en">Everything you need to read books in another language</span></h2>
+    <div class="grid3">
+      <article class="card">
+        <h3><span lang="vi">Mở được mọi sách</span><span lang="en">Opens any book</span></h3>
+        <p><span lang="vi">PDF, EPUB, DOCX, TXT, Markdown, HTML và ảnh. Sách scan được nhận diện chữ (OCR) tự động. Nhấp đúp file sách là mở thẳng trong BookUp.</span><span lang="en">PDF, EPUB, DOCX, TXT, Markdown, HTML and images. Scanned pages are read with OCR automatically. Double-click a book file and it opens in BookUp.</span></p>
+      </article>
+      <article class="card">
+        <h3><span lang="vi">Dịch ngay trong sách</span><span lang="en">Translate in place</span></h3>
+        <p><span lang="vi">Xem bản gốc, bản dịch hoặc song ngữ. Dịch miễn phí bằng Google, hoặc dùng khóa Claude / OpenAI của bạn để dịch hay hơn.</span><span lang="en">View the original, the translation or both side by side. Translate for free with Google, or use your own Claude / OpenAI key for better quality.</span></p>
+      </article>
+      <article class="card">
+        <h3><span lang="vi">Sách nói tiếng Việt offline</span><span lang="en">Offline Vietnamese audiobooks</span></h3>
+        <p><span lang="vi">Giọng đọc VieNeu tự nhiên chạy ngay trên máy, không cần mạng sau khi tải. Xuất MP3/WAV theo chương để nghe ở bất kỳ đâu.</span><span lang="en">The natural-sounding VieNeu voice runs on your machine, no internet needed after download. Export MP3/WAV per chapter to listen anywhere.</span></p>
+      </article>
+      <article class="card">
+        <h3><span lang="vi">Nhẹ lúc đầu, tải thêm khi cần</span><span lang="en">Small to start, add-ons on demand</span></h3>
+        <p><span lang="vi">Trình cài chỉ vài chục MB. Giọng đọc và gói OCR tải bằng một nút, có thanh tiến độ và tiếp tục được khi mất mạng.</span><span lang="en">The installer is only a few dozen MB. Voice and OCR packs download with one click, with progress and resume after a dropped connection.</span></p>
+      </article>
+      <article class="card">
+        <h3><span lang="vi">Tự cập nhật</span><span lang="en">Updates itself</span></h3>
+        <p><span lang="vi">Khi có bản mới, BookUp hỏi bạn một lần rồi tự cập nhật và khởi động lại. Gói cập nhật được ký để đảm bảo đúng bản chính thức.</span><span lang="en">When a new version is out, BookUp asks once, then updates and restarts itself. Updates are cryptographically signed.</span></p>
+      </article>
+      <article class="card">
+        <h3><span lang="vi">Chế độ "làm việc"</span><span lang="en">"Work mode" disguise</span></h3>
+        <p><span lang="vi">Một phím (<kbd>`</kbd> hoặc <kbd>F12</kbd>) đổi giao diện thành bảng tính, trình soạn code… khi cần ngụy trang.</span><span lang="en">One key (<kbd>`</kbd> or <kbd>F12</kbd>) turns the window into a spreadsheet, code editor and more when you need to look busy.</span></p>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section class="section alt" id="screens">
+  <div class="wrap">
+    <h2><span lang="vi">Giao diện</span><span lang="en">A look inside</span></h2>
+    <div class="shots">
+      <figure>
+        <img loading="lazy" src="img/shot-library.png" width="1280" height="800" alt="Thư viện sách" data-alt-vi="Thư viện sách của BookUp" data-alt-en="The BookUp library">
+        <figcaption><span lang="vi">Thư viện: tiến độ đọc và dịch của từng cuốn.</span><span lang="en">Library: reading and translation progress per book.</span></figcaption>
+      </figure>
+      <figure>
+        <img loading="lazy" src="img/shot-disguise.png" width="1280" height="800" alt="Giao diện ngụy trang dạng bảng tính" data-alt-vi="Giao diện ngụy trang dạng bảng tính" data-alt-en="Spreadsheet disguise skin">
+        <figcaption><span lang="vi">Phím sếp: đổi sang giao diện bảng tính chỉ với một phím.</span><span lang="en">Boss key: switch to a spreadsheet look with one key.</span></figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="all-downloads">
+  <div class="wrap">
+    <h2><span lang="vi">Tất cả bản tải</span><span lang="en">All downloads</span></h2>
+    <p class="muted" id="release-line"><span lang="vi">Đang lấy thông tin bản phát hành…</span><span lang="en">Fetching release info…</span></p>
+    <div class="dl-grid" id="dl-grid">
+      <article class="dl" data-os="windows">
+        <h3>Windows</h3>
+        <p class="muted"><span lang="vi">Windows 10 / 11 · 64-bit</span><span lang="en">Windows 10 / 11 · 64-bit</span></p>
+        <ul class="files" data-files="windows"></ul>
+      </article>
+      <article class="dl" data-os="mac">
+        <h3>macOS</h3>
+        <p class="muted"><span lang="vi">macOS 12+ · Apple Silicon và Intel</span><span lang="en">macOS 12+ · Apple Silicon and Intel</span></p>
+        <ul class="files" data-files="mac"></ul>
+      </article>
+      <article class="dl" data-os="linux">
+        <h3>Linux</h3>
+        <p class="muted"><span lang="vi">x86-64 · Ubuntu, Debian, Fedora…</span><span lang="en">x86-64 · Ubuntu, Debian, Fedora…</span></p>
+        <ul class="files" data-files="linux"></ul>
+      </article>
+    </div>
+    <p class="muted small">
+      <span lang="vi">Không tìm thấy bản phù hợp? Xem <a href="https://github.com/khanhnv2901/bookup/releases" rel="noopener">tất cả bản phát hành trên GitHub</a>. Bản MSI dành cho quản trị viên triển khai hàng loạt.</span>
+      <span lang="en">Can't find yours? See <a href="https://github.com/khanhnv2901/bookup/releases" rel="noopener">all releases on GitHub</a>. The MSI is meant for administrators deploying at scale.</span>
+    </p>
+  </div>
+</section>
+
+<section class="section alt" id="first-run">
+  <div class="wrap">
+    <h2><span lang="vi">Mở lần đầu: vượt cảnh báo của hệ điều hành</span><span lang="en">First launch: getting past the OS warning</span></h2>
+    <p class="lead-sm">
+      <span lang="vi">BookUp là phần mềm miễn phí nên <strong>chưa được ký số</strong> bằng chứng chỉ trả phí của Microsoft/Apple. Vì vậy Windows và macOS hiện cảnh báo ở lần mở đầu tiên. Đây là hành vi bình thường với phần mềm chưa ký, chỉ cần làm một lần. Mã nguồn công khai trên <a href="https://github.com/khanhnv2901/bookup" rel="noopener">GitHub</a>.</span>
+      <span lang="en">BookUp is free software and is <strong>not code-signed</strong> with a paid Microsoft/Apple certificate, so Windows and macOS show a warning the first time you open it. That is normal for unsigned software and you only do it once. The source code is public on <a href="https://github.com/khanhnv2901/bookup" rel="noopener">GitHub</a>.</span>
+    </p>
+
+    <div class="tabs" role="tablist" aria-label="Hệ điều hành">
+      <button role="tab" id="tab-windows" aria-controls="panel-windows" aria-selected="true" data-tab="windows">Windows</button>
+      <button role="tab" id="tab-mac" aria-controls="panel-mac" aria-selected="false" data-tab="mac" tabindex="-1">macOS</button>
+      <button role="tab" id="tab-linux" aria-controls="panel-linux" aria-selected="false" data-tab="linux" tabindex="-1">Linux</button>
+    </div>
+
+    <div class="panel" id="panel-windows" role="tabpanel" aria-labelledby="tab-windows">
+      <ol class="steps">
+        <li>
+          <div>
+            <p><span lang="vi">Chạy file <code>BookUp_…_x64-setup.exe</code> vừa tải. Nếu thấy màn hình xanh <strong>"Windows protected your PC"</strong> (Windows đã bảo vệ PC của bạn), bấm <strong>Thông tin thêm / More info</strong>.</span><span lang="en">Run the <code>BookUp_…_x64-setup.exe</code> you downloaded. If you see the blue <strong>"Windows protected your PC"</strong> screen, click <strong>More info</strong>.</span></p>
+          </div>
+          <svg class="illus" viewBox="0 0 360 220" role="img" aria-label="Minh họa: màn hình SmartScreen, nút More info">
+            <rect width="360" height="220" rx="6" fill="#0f5fb0"/>
+            <text x="24" y="48" fill="#fff" font-size="19" font-family="Segoe UI, sans-serif">Windows protected your PC</text>
+            <text x="24" y="76" fill="#dbe9f9" font-size="11.5" font-family="Segoe UI, sans-serif">Microsoft Defender SmartScreen prevented an unrecognized</text>
+            <text x="24" y="92" fill="#dbe9f9" font-size="11.5" font-family="Segoe UI, sans-serif">app from starting. Running this app might put your PC at risk.</text>
+            <text x="24" y="120" fill="#fff" font-size="12" text-decoration="underline" font-family="Segoe UI, sans-serif" style="text-decoration:underline">More info</text>
+            <rect x="14" y="106" width="74" height="22" rx="2" fill="none" stroke="#ffd36a" stroke-width="2.5"/>
+            <rect x="262" y="180" width="84" height="28" fill="#fff" fill-opacity=".16" stroke="#fff" stroke-opacity=".6"/>
+            <text x="304" y="198" fill="#fff" font-size="12" text-anchor="middle" font-family="Segoe UI, sans-serif">Don't run</text>
+          </svg>
+        </li>
+        <li>
+          <div>
+            <p><span lang="vi">Bấm <strong>Vẫn chạy / Run anyway</strong>. Sau đó trình cài đặt chạy bình thường: Tiếp → Cài → Mở BookUp. Không cần quyền quản trị.</span><span lang="en">Click <strong>Run anyway</strong>. The installer then runs as normal: Next → Install → Open BookUp. No administrator rights needed.</span></p>
+          </div>
+          <svg class="illus" viewBox="0 0 360 220" role="img" aria-label="Minh họa: nút Run anyway">
+            <rect width="360" height="220" rx="6" fill="#0f5fb0"/>
+            <text x="24" y="48" fill="#fff" font-size="19" font-family="Segoe UI, sans-serif">Windows protected your PC</text>
+            <text x="24" y="76" fill="#dbe9f9" font-size="11.5" font-family="Segoe UI, sans-serif">App: BookUp_x64-setup.exe</text>
+            <text x="24" y="92" fill="#dbe9f9" font-size="11.5" font-family="Segoe UI, sans-serif">Publisher: Unknown publisher</text>
+            <rect x="170" y="172" width="84" height="30" fill="#fff" stroke="#ffd36a" stroke-width="3"/>
+            <text x="212" y="192" fill="#0f5fb0" font-size="12.5" font-weight="600" text-anchor="middle" font-family="Segoe UI, sans-serif">Run anyway</text>
+            <rect x="262" y="172" width="84" height="30" fill="#fff" fill-opacity=".16" stroke="#fff" stroke-opacity=".6"/>
+            <text x="304" y="192" fill="#fff" font-size="12.5" text-anchor="middle" font-family="Segoe UI, sans-serif">Don't run</text>
+          </svg>
+        </li>
+      </ol>
+      <p class="muted small"><span lang="vi">Bản cập nhật sau này do chính BookUp tải và cài, nên không hiện lại cảnh báo này.</span><span lang="en">Later updates are downloaded and installed by BookUp itself, so this warning will not return.</span></p>
+    </div>
+
+    <div class="panel" id="panel-mac" role="tabpanel" aria-labelledby="tab-mac" hidden>
+      <ol class="steps">
+        <li>
+          <div>
+            <p><span lang="vi">Mở file <code>.dmg</code>, kéo <strong>BookUp</strong> vào thư mục <strong>Applications</strong>. Trong Applications, <strong>bấm chuột phải (hoặc giữ Control + bấm) vào BookUp → chọn Open</strong>.</span><span lang="en">Open the <code>.dmg</code> and drag <strong>BookUp</strong> into <strong>Applications</strong>. In Applications, <strong>right-click (or Control-click) BookUp → choose Open</strong>.</span></p>
+          </div>
+          <svg class="illus" viewBox="0 0 360 220" role="img" aria-label="Minh họa: menu chuột phải chọn Open">
+            <rect width="360" height="220" rx="6" fill="#e9e9ee"/>
+            <rect x="30" y="30" width="56" height="56" rx="13" fill="#b5502d"/>
+            <text x="58" y="104" font-size="12" text-anchor="middle" fill="#333" font-family="-apple-system, sans-serif">BookUp</text>
+            <g font-family="-apple-system, sans-serif" font-size="13">
+              <rect x="96" y="44" width="170" height="124" rx="8" fill="#fff" stroke="#c9c9d1"/>
+              <text x="112" y="68" fill="#333">Open</text>
+              <rect x="102" y="52" width="158" height="22" rx="5" fill="none" stroke="#ff9f0a" stroke-width="2.5"/>
+              <text x="112" y="94" fill="#333">Show Package Contents</text>
+              <line x1="104" x2="258" y1="106" y2="106" stroke="#e4e4ea"/>
+              <text x="112" y="126" fill="#333">Move to Trash</text>
+              <text x="112" y="150" fill="#333">Get Info</text>
+            </g>
+          </svg>
+        </li>
+        <li>
+          <div>
+            <p><span lang="vi">Hộp thoại hiện lên có thêm nút <strong>Open</strong>: bấm nó. Từ lần sau mở bình thường.</span><span lang="en">The dialog now offers an <strong>Open</strong> button: click it. From then on it opens normally.</span></p>
+            <p class="muted small"><span lang="vi">Trên macOS 15 (Sequoia) trở lên: nếu chỉ thấy "Done" và "Move to Bin", bấm Done, rồi vào <strong>System Settings → Privacy &amp; Security</strong>, kéo xuống mục Security và bấm <strong>Open Anyway</strong> cạnh dòng nhắc BookUp, nhập mật khẩu máy.</span><span lang="en">On macOS 15 (Sequoia) or later: if you only see "Done" and "Move to Bin", click Done, then open <strong>System Settings → Privacy &amp; Security</strong>, scroll to Security and click <strong>Open Anyway</strong> next to the BookUp notice, and enter your password.</span></p>
+          </div>
+          <svg class="illus" viewBox="0 0 360 220" role="img" aria-label="Minh họa: hộp thoại Gatekeeper với nút Open">
+            <rect width="360" height="220" rx="6" fill="#e9e9ee"/>
+            <rect x="52" y="30" width="256" height="160" rx="12" fill="#fff" stroke="#c9c9d1"/>
+            <rect x="70" y="48" width="40" height="40" rx="10" fill="#b5502d"/>
+            <g font-family="-apple-system, sans-serif">
+              <text x="124" y="64" font-size="13" font-weight="600" fill="#222">"BookUp" is from an unidentified</text>
+              <text x="124" y="80" font-size="13" font-weight="600" fill="#222">developer. Open it anyway?</text>
+              <text x="124" y="102" font-size="10.5" fill="#666">You can open it if you trust the source.</text>
+              <rect x="200" y="146" width="48" height="26" rx="6" fill="#f2f2f6" stroke="#c9c9d1"/>
+              <text x="224" y="163" font-size="12" text-anchor="middle" fill="#222">Cancel</text>
+              <rect x="254" y="146" width="44" height="26" rx="6" fill="#0a84ff" stroke="#ff9f0a" stroke-width="2.5"/>
+              <text x="276" y="163" font-size="12" text-anchor="middle" fill="#fff">Open</text>
+            </g>
+          </svg>
+        </li>
+      </ol>
+    </div>
+
+    <div class="panel" id="panel-linux" role="tabpanel" aria-labelledby="tab-linux" hidden>
+      <ol class="steps single">
+        <li>
+          <div>
+            <p><strong>AppImage:</strong> <span lang="vi">bấm chuột phải file đã tải → <strong>Properties / Thuộc tính → Permissions</strong> → bật <strong>"Allow executing file as program"</strong>, rồi bấm đúp để chạy.</span><span lang="en">right-click the downloaded file → <strong>Properties → Permissions</strong> → enable <strong>"Allow executing file as program"</strong>, then double-click to run.</span></p>
+            <p><strong>.deb / .rpm:</strong> <span lang="vi">bấm đúp file, trình cài phần mềm của bản phân phối (Software, Discover…) sẽ mở và tự kéo các phụ thuộc cần thiết. Linux không hiện cảnh báo như Windows/macOS.</span><span lang="en">double-click the file and your distro's software installer (Software, Discover…) opens and pulls in any dependencies. Linux shows no OS-level warning like Windows/macOS.</span></p>
+          </div>
+        </li>
+      </ol>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="requirements">
+  <div class="wrap">
+    <h2><span lang="vi">Cần gì để chạy</span><span lang="en">System requirements</span></h2>
+    <ul class="req">
+      <li><strong>Windows</strong> 10 hoặc 11 (64-bit). <span lang="vi">Trình cài tự cài WebView2 nếu máy thiếu.</span><span lang="en">The installer sets up WebView2 if missing.</span></li>
+      <li><strong>macOS</strong> 12 Monterey <span lang="vi">trở lên, Apple Silicon hoặc Intel.</span><span lang="en">or later, Apple Silicon or Intel.</span></li>
+      <li><strong>Linux</strong> x86-64, <span lang="vi">có WebKitGTK 4.1 (Ubuntu 22.04+, Debian 12+, Fedora 38+).</span><span lang="en">with WebKitGTK 4.1 (Ubuntu 22.04+, Debian 12+, Fedora 38+).</span></li>
+      <li><span lang="vi">RAM 8 GB khuyến nghị nếu dùng giọng đọc VieNeu. Dung lượng trống khoảng 1 GB cho giọng đọc và gói OCR (tải thêm sau).</span><span lang="en">8 GB RAM recommended for the VieNeu voice. About 1 GB of free disk for the voice and OCR packs (downloaded later).</span></li>
+    </ul>
+  </div>
+</section>
+
+<section class="section alt" id="faq">
+  <div class="wrap narrow">
+    <h2>FAQ</h2>
+    <details>
+      <summary><span lang="vi">BookUp có miễn phí không? Có thu thập dữ liệu của tôi không?</span><span lang="en">Is BookUp free? Does it collect my data?</span></summary>
+      <p><span lang="vi">Miễn phí, mã nguồn mở (MIT). Sách và cài đặt nằm trên máy bạn. App chỉ kết nối mạng khi bạn dịch bằng Google/Claude/OpenAI, tải giọng đọc hoặc gói OCR, hoặc kiểm tra bản cập nhật.</span><span lang="en">Free and open source (MIT). Your books and settings stay on your machine. The app only goes online when you translate with Google/Claude/OpenAI, download the voice or OCR packs, or check for updates.</span></p>
+    </details>
+    <details>
+      <summary><span lang="vi">Vì sao Windows/macOS báo "không rõ nhà phát hành"?</span><span lang="en">Why does Windows/macOS say "unknown publisher"?</span></summary>
+      <p><span lang="vi">Ký số cần chứng chỉ trả phí hằng năm. Phiên bản hiện tại chưa ký, nên hệ điều hành cảnh báo ở lần mở đầu. Làm theo <a href="#first-run">hướng dẫn mở lần đầu</a> ở trên; chỉ cần một lần.</span><span lang="en">Code signing needs a yearly paid certificate. This release is unsigned, so the OS warns on first launch. Follow the <a href="#first-run">first-launch guide</a> above; it is a one-time step.</span></p>
+    </details>
+    <details>
+      <summary><span lang="vi">Giọng đọc tiếng Việt và OCR có sẵn trong trình cài không?</span><span lang="en">Are the Vietnamese voice and OCR included in the installer?</span></summary>
+      <p><span lang="vi">Không, để trình cài nhẹ. Lần đầu bấm nút nghe hoặc nhập sách scan, BookUp hỏi và tải gói cần thiết bằng một nút, có thanh tiến độ. Sau đó mọi thứ chạy offline.</span><span lang="en">No, to keep the installer small. The first time you press listen or import a scanned book, BookUp asks and downloads the needed pack with one click and a progress bar. After that everything runs offline.</span></p>
+    </details>
+    <details>
+      <summary><span lang="vi">Gỡ cài đặt thế nào? Thư viện của tôi có bị mất không?</span><span lang="en">How do I uninstall? Will I lose my library?</span></summary>
+      <p><span lang="vi"><strong>Windows:</strong> Settings → Apps → BookUp → Uninstall (mặc định giữ lại thư viện sách và giọng đọc). <strong>macOS:</strong> kéo BookUp vào Thùng rác. <strong>Linux:</strong> xóa file AppImage hoặc gỡ gói bằng trình cài phần mềm. Thư viện nằm ở <code>%APPDATA%\BookUp</code> (Windows), <code>~/Library/Application Support/BookUp</code> (macOS), <code>~/.local/share/BookUp</code> (Linux).</span><span lang="en"><strong>Windows:</strong> Settings → Apps → BookUp → Uninstall (your library and voices are kept by default). <strong>macOS:</strong> drag BookUp to the Trash. <strong>Linux:</strong> delete the AppImage or remove the package with your software installer. The library lives in <code>%APPDATA%\BookUp</code> (Windows), <code>~/Library/Application Support/BookUp</code> (macOS), <code>~/.local/share/BookUp</code> (Linux).</span></p>
+    </details>
+    <details>
+      <summary><span lang="vi">App cập nhật thế nào?</span><span lang="en">How does updating work?</span></summary>
+      <p><span lang="vi">BookUp kiểm tra bản mới khi khởi động (tối đa một lần mỗi ngày) và khi bạn bấm "Kiểm tra cập nhật". Có bản mới thì hỏi bạn, tải gói đã ký, cài và khởi động lại. Bản deb/rpm chỉ thông báo và mở lại trang này.</span><span lang="en">BookUp checks for a new version at startup (at most once a day) and when you click "Check for updates". If there is one it asks, downloads the signed package, installs it and restarts. The deb/rpm builds only notify you and point back to this page.</span></p>
+    </details>
+    <details>
+      <summary><span lang="vi">Tôi dùng Windows ARM / Linux ARM / máy Mac cũ?</span><span lang="en">I'm on Windows ARM / Linux ARM / an older Mac?</span></summary>
+      <p><span lang="vi">Windows 11 ARM chạy được bản x64 qua giả lập. Mac dùng chung một bản cho Apple Silicon và Intel (cần macOS 12+). Linux ARM64 sẽ có ở bản sau.</span><span lang="en">Windows 11 on ARM runs the x64 build through emulation. Macs share one build for Apple Silicon and Intel (macOS 12+ required). Linux ARM64 is planned for a later release.</span></p>
+    </details>
+    <details>
+      <summary><span lang="vi">Báo lỗi hoặc góp ý ở đâu?</span><span lang="en">Where do I report bugs or ideas?</span></summary>
+      <p><span lang="vi">Tại <a href="https://github.com/khanhnv2901/bookup/issues" rel="noopener">GitHub Issues</a>. Trong app có nút "Sao chép chi tiết lỗi" để dán vào báo cáo.</span><span lang="en">On <a href="https://github.com/khanhnv2901/bookup/issues" rel="noopener">GitHub Issues</a>. The app has a "Copy error details" button to paste into your report.</span></p>
+    </details>
+  </div>
+</section>
+
+</main>
+
+<footer class="foot">
+  <div class="wrap foot-in">
+    <span>© BookUp · MIT</span>
+    <span><a href="https://github.com/khanhnv2901/bookup" rel="noopener">GitHub</a> · <a href="https://github.com/khanhnv2901/bookup/releases" rel="noopener"><span lang="vi">Các bản phát hành</span><span lang="en">Releases</span></a> · <a href="https://github.com/khanhnv2901/bookup/blob/main/CHANGELOG.md" rel="noopener"><span lang="vi">Nhật ký thay đổi</span><span lang="en">Changelog</span></a></span>
+  </div>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>

@@ -13,7 +13,7 @@ env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: "-D warnings"
   # Thư mục pdfium do scripts/fetch-pdfium.sh tải về (test render PDF scan cần thư viện này).
-  BOOKUP_PDFIUM_DIR: ${{ github.workspace }}/vendor/pdfium
+  BOOKUP_PDFIUM_DIR: ${{ github.workspace }}/src-tauri/resources/pdfium
 
 jobs:
   check:
@@ -47,7 +47,7 @@ jobs:
 
       - name: Tải pdfium
         shell: bash
-        run: bash scripts/fetch-pdfium.sh vendor/pdfium
+        run: bash scripts/fetch-pdfium.sh
 
       - name: cargo fmt
         run: cargo fmt --all -- --check

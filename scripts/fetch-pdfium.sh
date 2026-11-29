@@ -4,13 +4,13 @@
 #
 #   scripts/fetch-pdfium.sh [thư_mục_đích] [phiên_bản]
 #
-# Mặc định: vendor/pdfium, bản chromium/8125 (khớp `pdfium_latest` của crate pdfium-render 0.9).
+# Mặc định: src-tauri/resources/pdfium (thư mục Tauri bundle.resources), bản chromium/8125 (khớp `pdfium_latest` của crate pdfium-render 0.9).
 # Biến môi trường: PDFIUM_TARGET=linux-x64|linux-arm64|mac-x64|mac-arm64|mac-univ|win-x64|win-arm64 để ép nền tảng
 # (vd đóng gói macOS universal: PDFIUM_TARGET=mac-univ).
 # Sau khi tải: export BOOKUP_PDFIUM_DIR=<thư_mục_đích> để chạy test/app.
 set -euo pipefail
 
-DEST="${1:-vendor/pdfium}"
+DEST="${1:-src-tauri/resources/pdfium}"
 VERSION="${2:-8125}"
 
 if [ -n "${PDFIUM_TARGET:-}" ]; then
