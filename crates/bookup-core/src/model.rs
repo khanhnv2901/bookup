@@ -1,0 +1,177 @@
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Chapter {
+    pub title: String,
+    pub paragraphs: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Book {
+    pub id: String,
+    pub title: String,
+    pub author: Option<String>,
+    /// Đường dẫn file gốc người dùng đưa vào.
+    pub source_file: String,
+    /// pdf, epub, docx, txt, md, html, image
+    pub format: String,
+    pub imported_at: String,
+    /// Số trang phải OCR (trang scan / ảnh).
+    #[serde(default)]
+    pub ocr_pages: usize,
+    pub chapters: Vec<Chapter>,
+}
+
+impl Book {
+    pub fn paragraph_count(&self) -> usize {
+        self.chapters.iter().map(|c| c.paragraphs.len()).sum()
+    }
+
+    pub fn word_count(&self) -> usize {
+        self.chapters
+            .iter()
+            .flat_map(|c| c.paragraphs.iter())
+            .map(|p| crate::text::word_count(p))
+            .sum()
+    }
+}
+
+/// Bản dịch căn theo từng đoạn: `chapters[i][j]` là bản dịch của đoạn j chương i.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Translation {
+    pub lang: String,
+    pub chapter_titles: Vec<Option<String>>,
+    pub chapters: Vec<Vec<Option<String>>>,
+}
+
+impl Translation {
+    pub fn empty_for(book: &Book, lang: &str) -> Self {
+        Self {
+            lang: lang.to_string(),
+            chapter_titles: vec![None; book.chapters.len()],
+            chapters: book
+                .chapters
+                .iter()
+                .map(|c| vec![None; c.paragraphs.len()])
+                .collect(),
+        }
+    }
+
+    /// Đảm bảo kích thước khớp với sách (phòng khi sách bị nhập lại).
+    pub fn fit_to(&mut self, book: &Book) {
+        self.chapter_titles.resize(book.chapters.len(), None);
+        self.chapters.resize(book.chapters.len(), Vec::new());
+        for (t, c) in self.chapters.iter_mut().zip(&book.chapters) {
+            t.resize(c.paragraphs.len(), None);
+        }
+    }
+
+    pub fn translated_count(&self) -> usize {
+        self.chapters.iter().flatten().filter(|p| p.is_some()).count()
+    }
+
+    pub fn is_chapter_done(&self, idx: usize) -> bool {
+        self.chapters
+            .get(idx)
+            .map(|c| c.iter().all(|p| p.is_some()))
+            .unwrap_or(false)
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Progress {
+    pub chapter: usize,
+    pub paragraph: usize,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BookMeta {
+    pub id: String,
+    pub title: String,
+    pub author: Option<String>,
+    pub format: String,
+    pub imported_at: String,
+    pub chapters: usize,
+    pub paragraphs: usize,
+    pub words: usize,
+    pub ocr_pages: usize,
+    /// lang -> % đã dịch
+    pub translations: Vec<(String, u8)>,
+    pub progress: Option<Progress>,
+}
+
+/// Nội dung muốn xuất / đọc.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ContentMode {
+    Original,
+    Translated,
+    Bilingual,
+}
+
+impl std::str::FromStr for ContentMode {
+    type Err = anyhow::Error;
+    fn from_str(s: &str) -> anyhow::Result<Self> {
+        Ok(match s.to_ascii_lowercase().as_str() {
+            "original" | "goc" | "orig" => Self::Original,
+            "translated" | "dich" | "vi" => Self::Translated,
+            "bilingual" | "songngu" | "both" => Self::Bilingual,
+            _ => anyhow::bail!("chế độ nội dung không hợp lệ: {s} (original|translated|bilingual)"),
+        })
+    }
+}
+
+/// Một chương đã "giải" theo chế độ nội dung, sẵn sàng để xuất.
+#[derive(Debug, Clone)]
+pub struct ResolvedChapter {
+    pub title: String,
+    pub paragraphs: Vec<String>,
+}
+
+pub fn resolve_content(
+    book: &Book,
+    translation: Option<&Translation>,
+    mode: ContentMode,
+) -> Vec<ResolvedChapter> {
+    book.chapters
+        .iter()
+        .enumerate()
+        .map(|(ci, ch)| {
+            let tr_title = translation
+                .and_then(|t| t.chapter_titles.get(ci).cloned().flatten());
+            let tr = |pi: usize| -> Option<String> {
+                translation.and_then(|t| t.chapters.get(ci)?.get(pi)?.clone())
+            };
+            match mode {
+                ContentMode::Original => ResolvedChapter {
+                    title: ch.title.clone(),
+                    paragraphs: ch.paragraphs.clone(),
+                },
+                ContentMode::Translated => ResolvedChapter {
+                    title: tr_title.unwrap_or_else(|| ch.title.clone()),
+                    paragraphs: ch
+                        .paragraphs
+                        .iter()
+                        .enumerate()
+                        .map(|(pi, p)| tr(pi).unwrap_or_else(|| p.clone()))
+                        .collect(),
+                },
+                ContentMode::Bilingual => {
+                    let title = match tr_title {
+                        Some(t) if t != ch.title => format!("{} — {}", ch.title, t),
+                        _ => ch.title.clone(),
+                    };
+                    let mut paragraphs = Vec::with_capacity(ch.paragraphs.len() * 2);
+                    for (pi, p) in ch.paragraphs.iter().enumerate() {
+                        paragraphs.push(p.clone());
+                        if let Some(t) = tr(pi) {
+                            paragraphs.push(t);
+                        }
+                    }
+                    ResolvedChapter { title, paragraphs }
+                }
+            }
+        })
+        .collect()
+}
