@@ -38,6 +38,13 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
+      # Test sidecar giả của VieNeu (--fake) cần Python + numpy.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Cài numpy cho test sidecar
+        run: python -m pip install numpy
+
       - name: Tải pdfium
         shell: bash
         run: bash scripts/fetch-pdfium.sh vendor/pdfium

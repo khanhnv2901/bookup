@@ -321,11 +321,10 @@ mod tests {
         };
         // Tesseract được cấu hình sai đường dẫn nên bị bỏ qua; chưa có mô hình ocrs.
         let r = Ocr::from_settings(&s);
-        if cfg!(any(windows, target_os = "macos")) {
-            // Rơi về OCR hệ điều hành.
-            assert!(matches!(r.unwrap().engine, Engine::System { .. }));
-        } else {
-            assert!(r.err().unwrap().to_string().contains("Nhận diện chữ"));
-        }
+        // Windows/macOS: rơi về OCR hệ điều hành.
+        #[cfg(any(windows, target_os = "macos"))]
+        assert!(matches!(r.unwrap().engine, Engine::System { .. }));
+        #[cfg(not(any(windows, target_os = "macos")))]
+        assert!(r.err().unwrap().to_string().contains("Nhận diện chữ"));
     }
 }
