@@ -101,7 +101,7 @@ pub fn resample_s16(pcm: &[u8], from: u32, to: u32) -> Vec<u8> {
     if from == to || from == 0 || pcm.len() < 4 {
         return pcm.to_vec();
     }
-    let src: Vec<i16> = pcm.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
+    let src: Vec<i16> = pcm.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes(*b)).collect();
     let n = (src.len() as u64 * to as u64 / from as u64) as usize;
     let mut out = Vec::with_capacity(n * 2);
     for i in 0..n {

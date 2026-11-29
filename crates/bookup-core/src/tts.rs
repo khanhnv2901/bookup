@@ -45,7 +45,24 @@ pub struct SystemVoice {
     pub lang: String,
 }
 
+/// Danh sách giọng hệ thống, nhớ tạm 30 giây: được gọi cho mỗi đoạn khi chọn giọng, và WinRT trên Windows
+/// không chịu được việc liệt kê giọng lặp lại từ nhiều luồng (lỗi truy cập bộ nhớ khi luồng đầu đã thoát).
 pub fn system_voices() -> Vec<SystemVoice> {
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+    static CACHE: Mutex<Option<(Instant, Vec<SystemVoice>)>> = Mutex::new(None);
+    let mut g = CACHE.lock().unwrap_or_else(|p| p.into_inner());
+    if let Some((t, v)) = g.as_ref() {
+        if t.elapsed() < Duration::from_secs(30) {
+            return v.clone();
+        }
+    }
+    let v = system_voices_uncached();
+    *g = Some((Instant::now(), v.clone()));
+    v
+}
+
+fn system_voices_uncached() -> Vec<SystemVoice> {
     #[cfg(windows)]
     {
         crate::winrt::system_voices()
@@ -90,9 +107,12 @@ fn pick_voice(settings: &Settings, voice: &str, lang: Option<&str>) -> Result<St
     if let Some(v) = settings.voice_for(lang) {
         return Ok(v.to_string());
     }
-    system_voice_for(lang)
-        .map(|v| v.name)
-        .ok_or_else(|| anyhow!("Chưa có giọng đọc cho ngôn ngữ «{}». Hãy chọn giọng hệ thống trong Cài đặt › Sách nói.", crate::text::lang_base(lang)))
+    system_voice_for(lang).map(|v| v.name).ok_or_else(|| {
+        anyhow!(
+            "Chưa có giọng đọc cho ngôn ngữ «{}». Hãy chọn giọng hệ thống trong Cài đặt › Sách nói.",
+            crate::text::lang_base(lang)
+        )
+    })
 }
 
 /// Dùng giọng hệ thống? Trả `(tên giọng, thẻ ngôn ngữ)`. Giọng được chọn là giọng hệ thống → hệ thống;
@@ -237,7 +257,11 @@ pub async fn synthesize_long(settings: &Settings, svc: &VoiceService, paragraphs
 
 /// Ngôn ngữ từng đoạn của một chương đã "giải": `fixed` (chế độ gốc/dịch thuần) → mọi đoạn cùng ngôn ngữ; không thì
 /// nhận diện từng đoạn, đoạn quá ngắn/không chắc dùng `fallback(i)` (song ngữ: đoạn chẵn là bản gốc, lẻ là bản dịch).
-pub fn paragraph_langs(paragraphs: &[String], fixed: Option<&str>, fallback: impl Fn(usize) -> Option<String>) -> Vec<Option<String>> {
+pub fn paragraph_langs(
+    paragraphs: &[String],
+    fixed: Option<&str>,
+    fallback: impl Fn(usize) -> Option<String>,
+) -> Vec<Option<String>> {
     paragraphs
         .iter()
         .enumerate()
@@ -250,12 +274,23 @@ pub fn paragraph_langs(paragraphs: &[String], fixed: Option<&str>, fallback: imp
 
 /// Ngôn ngữ từng đoạn của một chương theo chế độ nội dung: gốc → ngôn ngữ sách; dịch → nhận diện từng đoạn (đoạn chưa dịch
 /// vẫn là bản gốc), không chắc thì coi là `target`; song ngữ → nhận diện, không chắc thì đoạn chẵn là gốc, lẻ là bản dịch.
-pub fn chapter_langs(book_lang: Option<&str>, target: &str, mode: crate::model::ContentMode, paragraphs: &[String]) -> Vec<Option<String>> {
+pub fn chapter_langs(
+    book_lang: Option<&str>,
+    target: &str,
+    mode: crate::model::ContentMode,
+    paragraphs: &[String],
+) -> Vec<Option<String>> {
     use crate::model::ContentMode::*;
     match mode {
         Original => paragraph_langs(paragraphs, book_lang, |_| None),
         Translated => paragraph_langs(paragraphs, None, |_| Some(target.to_string())),
-        Bilingual => paragraph_langs(paragraphs, None, |i| if i % 2 == 0 { book_lang.map(str::to_string) } else { Some(target.to_string()) }),
+        Bilingual => {
+            paragraph_langs(
+                paragraphs,
+                None,
+                |i| if i % 2 == 0 { book_lang.map(str::to_string) } else { Some(target.to_string()) },
+            )
+        }
     }
 }
 

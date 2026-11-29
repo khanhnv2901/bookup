@@ -132,7 +132,7 @@ async fn that_cai_va_tong_hop() {
 
 /// Tần số chủ đạo (Hz) của PCM s16le mono, đếm điểm cắt không (đủ cho sóng sin của sidecar giả).
 fn dominant_hz(pcm: &[u8], rate: u32) -> f64 {
-    let v: Vec<i16> = pcm.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
+    let v: Vec<i16> = pcm.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes(*b)).collect();
     let crossings = v.windows(2).filter(|w| (w[0] < 0) != (w[1] < 0)).count();
     crossings as f64 / 2.0 / (v.len() as f64 / rate as f64)
 }

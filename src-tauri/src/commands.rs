@@ -168,7 +168,8 @@ pub async fn third_party_licenses(state: State<'_, AppState>) -> Res<Licenses> {
         if let Some(t) = read(&lic.join("pip-licenses.md")) {
             add("Báo cáo giấy phép các gói Python".into(), t);
         }
-        let mut files: Vec<_> = std::fs::read_dir(lic.join("files")).map(|d| d.flatten().map(|e| e.path()).collect()).unwrap_or_default();
+        let mut files: Vec<_> =
+            std::fs::read_dir(lic.join("files")).map(|d| d.flatten().map(|e| e.path()).collect()).unwrap_or_default();
         // espeak-ng (GPL-3.0) lên đầu vì cần nêu rõ nhất.
         files.sort_by_key(|p| (!p.to_string_lossy().contains("espeak-ng"), p.file_name().map(|n| n.to_os_string())));
         for p in files {
@@ -181,7 +182,10 @@ pub async fn third_party_licenses(state: State<'_, AppState>) -> Res<Licenses> {
         if let Ok(d) = std::fs::read_dir(&kdir) {
             for p in d.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "txt" || e == "md")) {
                 if let Some(t) = read(&p) {
-                    add(format!("Kokoro-82M ({})", p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()), t);
+                    add(
+                        format!("Kokoro-82M ({})", p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
+                        t,
+                    );
                 }
             }
         }
@@ -601,7 +605,8 @@ fn encode_audio(a: tts::Audio) -> Speech {
 #[tauri::command]
 pub async fn tts_speak(state: State<'_, AppState>, text: String, voice: Option<String>, lang: Option<String>) -> Res<Speech> {
     let settings = state.settings();
-    let audio = tts::synthesize(&settings, &state.vieneu, &text, voice.as_deref().unwrap_or(""), lang.as_deref()).await.map_err(aerr)?;
+    let audio =
+        tts::synthesize(&settings, &state.vieneu, &text, voice.as_deref().unwrap_or(""), lang.as_deref()).await.map_err(aerr)?;
     Ok(encode_audio(audio))
 }
 

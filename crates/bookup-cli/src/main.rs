@@ -1,6 +1,6 @@
 //! `bookup` — CLI để kiểm thử lõi BookUp mà không cần giao diện.
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result};
 use bookup_core::{export, import, library::Library, ocr, translate, tts, ContentMode};
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;

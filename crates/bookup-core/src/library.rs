@@ -58,7 +58,8 @@ impl Library {
 
     pub fn load_book(&self, id: &str) -> Result<Book> {
         validate_id(id)?;
-        let mut book: Book = read_json(&self.book_dir(id).join("book.json")).with_context(|| format!("không tìm thấy sách {id}"))?;
+        let mut book: Book =
+            read_json(&self.book_dir(id).join("book.json")).with_context(|| format!("không tìm thấy sách {id}"))?;
         if book.language.is_none() {
             // Sách nhập trước khi có nhận diện ngôn ngữ: tính lại và lưu (lỗi ghi không chặn việc mở sách).
             book.language = book.detect_language();

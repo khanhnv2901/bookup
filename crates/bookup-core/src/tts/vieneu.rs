@@ -310,13 +310,24 @@ pub fn setup(root: &Path, on_line: impl Fn(&str) + Sync) -> Result<()> {
         Tool::Uv(uv) => {
             run_logged(Command::new(uv).args(["venv", "--python", "3.12"]).arg(&venv), on_line, &log)?;
             on_line(&format!("Cài {spec} (tải vài trăm MB, vài phút)…"));
-            run_logged(Command::new(uv).args(["pip", "install", "--python"]).arg(venv_python(root)).arg(&spec).arg(&kokoro_spec), on_line, &log)?;
+            run_logged(
+                Command::new(uv).args(["pip", "install", "--python"]).arg(venv_python(root)).arg(&spec).arg(&kokoro_spec),
+                on_line,
+                &log,
+            )?;
         }
         Tool::Python(py, pre) => {
             run_logged(Command::new(py).args(pre).args(["-m", "venv"]).arg(&venv), on_line, &log)?;
             on_line(&format!("Cài {spec} (tải vài trăm MB, vài phút)…"));
             run_logged(
-                Command::new(venv_python(root)).args(["-m", "pip", "install", "--disable-pip-version-check", &spec, &kokoro_spec]),
+                Command::new(venv_python(root)).args([
+                    "-m",
+                    "pip",
+                    "install",
+                    "--disable-pip-version-check",
+                    &spec,
+                    &kokoro_spec,
+                ]),
                 on_line,
                 &log,
             )?;
@@ -534,7 +545,11 @@ impl VieneuService {
         }
         self.shutdown();
         if !is_installed(&self.inner.root) {
-            return Err(NeedsComponent { id: PACK_ID, message: "Gói giọng đọc chưa được cài. Hãy cài trong Cài đặt › Sách nói.".into() }.into());
+            return Err(NeedsComponent {
+                id: PACK_ID,
+                message: "Gói giọng đọc chưa được cài. Hãy cài trong Cài đặt › Sách nói.".into(),
+            }
+            .into());
         }
         let url = self.spawn(&s)?;
         self.wait_ready_with(&url, engine, &|_| {}).await

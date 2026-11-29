@@ -456,7 +456,10 @@ mod lang_tests {
 
     #[test]
     fn nhan_dien_anh_viet_trung() {
-        assert_eq!(detect_lang("She opened the window and listened to the rain falling softly on the garden.").as_deref(), Some("en"));
+        assert_eq!(
+            detect_lang("She opened the window and listened to the rain falling softly on the garden.").as_deref(),
+            Some("en")
+        );
         assert_eq!(detect_lang("Hôm nay trời đẹp nên chúng tôi cùng nhau đi dạo quanh hồ Hoàn Kiếm.").as_deref(), Some("vi"));
         assert_eq!(detect_lang("今天天气很好，我们一起去公园散步，然后在湖边喝茶聊天。").as_deref(), Some("zh"));
         assert_eq!(detect_lang("Hi"), None);

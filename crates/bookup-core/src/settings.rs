@@ -145,7 +145,11 @@ impl Settings {
         }
         if let Some(v) = self.tts_voice_original.take() {
             // Giọng bản gốc cũ là giọng VieNeu (đọc được tiếng Anh) hoặc giọng hệ thống: chỉ giữ giọng hệ thống tiếng Anh.
-            if !v.is_empty() && !is_edge_voice_id(&v) && split_voice(&v).0 == VoiceKind::Plain && crate::tts::system_lang_of(&v).is_some_and(|l| crate::text::lang_base(&l) == "en") {
+            if !v.is_empty()
+                && !is_edge_voice_id(&v)
+                && split_voice(&v).0 == VoiceKind::Plain
+                && crate::tts::system_lang_of(&v).is_some_and(|l| crate::text::lang_base(&l) == "en")
+            {
                 self.tts_voices.insert("en".into(), v);
             }
         }

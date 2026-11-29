@@ -118,6 +118,7 @@ Cập nhật 2026-11-29 (S8). Phần trên giữ nguyên làm thiết kế; dư�
 - **Wizard**: ô Kokoro là hộp chọn riêng (mặc định chọn), tải tuần tự sau gói VieNeu; mẫu nghe thử `ui/assets/voice-sample-kokoro.mp3` do chính Kokoro `af_heart` sinh ra.
 - **Giấy phép**: command `third_party_licenses` đọc `components/voice-vieneu/LICENSES/` (README, `pip-licenses.md`, từng file LICENSE; espeak-ng GPL-3.0 xếp đầu) và các file `.txt/.md` ở `components/voice-en-kokoro/`; hiển thị ở Cài đặt › Giới thiệu › Giấy phép bên thứ ba.
 - **CI**: `build_pack.py` chép `voice_server.py` + `vieneu_server.py` (alias); smoke test dùng `--preload vieneu` và kiểm thêm một câu `kokoro:af_heart` ở chế độ `--fake`. Workflow kích hoạt theo `sidecar/*.py`.
+- **Lỗi có sẵn: liệt kê giọng WinRT từ nhiều luồng**: `winrt::system_voices()` gây `STATUS_ACCESS_VIOLATION` khi gọi lần hai từ một luồng khác sau khi luồng đầu đã thoát (tái hiện bằng test tối giản, không liên quan Kokoro). Vì chọn giọng theo ngôn ngữ gọi hàm này cho mỗi đoạn, `tts::system_voices()` nay nhớ tạm kết quả 30 giây (chỉ lần đầu chạm WinRT). Nguyên nhân gốc trong `winrt.rs` chưa tìm ra; `speak_wav` từ nhiều luồng chưa được kiểm.
 - **Lỗi có sẵn trên `main` đã sửa kèm**: `ui/js/settings.js` có ký tự xuống dòng thật bên trong chuỗi `split('\n')` (nút "Kiểm tra cập nhật") làm cả module báo `SyntaxError` và UI không khởi động được.
 
 ### 10.2 Kết quả kiểm chứng thật (máy: Intel i5-10500T 6 nhân/12 luồng 2,3 GHz, Windows 10, Python 3.12.7, onnxruntime 1.32.0)
