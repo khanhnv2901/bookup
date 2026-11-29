@@ -331,6 +331,7 @@ Tất cả trả `Result<T, String>` (thông điệp lỗi tiếng Việt, đọ
 | `cancel_audiobook` | – | `()` | |
 | `reveal_path` | `path` | `()` | `explorer /select,<path>` |
 | `set_window_title` | `title` | `()` | Dùng cho skin ngụy trang |
+| `translate_text` | `text` | `string` | **Bổ sung bởi S2** cho nút "Thử dịch" ở Cài đặt (§9.2.5): dịch một câu bằng translator hiện hành (UI đã `save_settings` ngay trước đó). Hợp đồng gốc không có command nào dịch văn bản tự do. |
 
 ### 7.4 Sự kiện (Rust → JS, `window.__TAURI__.event.listen`)
 
@@ -453,6 +454,7 @@ Hành vi chung:
 - **Phím sếp: phím `` ` `` (backtick) hoặc `F12`** → `renderPanic()` ngay lập tức (< 50ms, không animation), tiêu đề cửa sổ đổi theo skin (vd `Bao_cao_Q4.xlsx - Excel`), tạm dừng sách nói; bấm lại để quay về đúng vị trí.
 - Nếu đang ở giao diện thường mà bấm phím sếp: chuyển sang skin mặc định (cấu hình được, mặc định `excel`) ở chế độ panic.
 - Trong skin vẫn dùng được sách nói (đeo tai nghe), điều hướng chương bằng phím ←/→.
+- Triển khai S2: ở màn hình panic phím `Esc`, `←/→`, `Space` **không có tác dụng** (chỉ phím sếp thoát được), để lỡ tay không lộ sách. Tiêu đề cửa sổ giả của skin là hằng số, không bao giờ chứa chữ của sách. Skin `terminal`: `+`/`-` đổi tốc độ cuộn, `A` bật/tắt tự cuộn; cuộn hết chương tự sang chương sau.
 - Không dùng logo/thương hiệu thật; chỉ mô phỏng bố cục, màu sắc chung. Tiêu đề cửa sổ giả là chữ thường.
 
 ### 9.4 Chất lượng giao diện

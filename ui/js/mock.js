@@ -1,0 +1,317 @@
+// Backend giả để chạy UI trong trình duyệt thường. Bắt chước hợp đồng §7.3–7.4:
+// cùng tên command, cùng tham số camelCase, cùng payload event, cùng dạng dữ liệu (snake_case như serde).
+
+import { SAMPLE_BOOKS } from './sample-data.js';
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const now = () => new Date().toISOString();
+
+// ---------------- sự kiện ----------------
+const listeners = new Map();
+export function listen(event, cb) {
+  if (!listeners.has(event)) listeners.set(event, new Set());
+  listeners.get(event).add(cb);
+  return () => listeners.get(event)?.delete(cb);
+}
+function emit(event, payload) {
+  (listeners.get(event) || []).forEach((cb) => { try { cb(payload); } catch (e) { console.error(e); } });
+}
+
+// Kéo-thả trong trình duyệt thường: biến sự kiện DOM thành file-dropped (Tauri thật phát từ Rust).
+if (typeof document !== 'undefined') {
+  document.addEventListener('dragover', (e) => e.preventDefault());
+  document.addEventListener('drop', (e) => {
+    e.preventDefault();
+    const paths = Array.from(e.dataTransfer?.files || []).map((f) => f.name);
+    if (paths.length) emit('file-dropped', { paths });
+  });
+}
+
+// ---------------- dữ liệu ----------------
+const books = new Map();       // id -> Book
+const translations = new Map(); // id -> Translation (lang 'vi')
+const sampleVi = new Map();     // id -> bản dịch "chuẩn" dùng khi giả lập dịch
+const progress = new Map();     // id -> Progress
+
+for (const s of SAMPLE_BOOKS) {
+  books.set(s.id, {
+    id: s.id, title: s.title, author: s.author, source_file: `C:\\Sach\\${s.title}.${s.format}`,
+    format: s.format, imported_at: '2026-11-20T08:30:00+07:00', ocr_pages: s.ocr_pages,
+    chapters: s.chapters.map((c) => ({ title: c.title, paragraphs: [...c.p] })),
+  });
+  const tr = { lang: 'vi', chapter_titles: s.chapters.map(() => null), chapters: s.chapters.map((c) => c.p.map(() => null)) };
+  if (s.vi) {
+    sampleVi.set(s.id, s.vi);
+    for (const ci of s.translatedChapters) {
+      tr.chapter_titles[ci] = s.vi[ci].t;
+      tr.chapters[ci] = [...s.vi[ci].p];
+    }
+  }
+  translations.set(s.id, tr);
+}
+progress.set(SAMPLE_BOOKS[0].id, { chapter: 1, paragraph: 1, updated_at: '2026-11-28T21:10:00+07:00' });
+
+let settings = {
+  target_lang: 'vi', translator: 'google', claude_api_key: '', claude_model: 'claude-opus-5-5',
+  openai_base_url: 'https://api.openai.com/v1', openai_api_key: '', openai_model: 'gpt-4o-mini',
+  tts_engine: 'edge', tts_voice: 'vi-VN-HoaiMyNeural', tts_voice_original: 'en-US-AriaNeural', tts_rate: 0,
+  ocr: { engine: 'auto', tesseract_path: '', tesseract_langs: 'eng', windows_lang: '', min_chars_per_page: 30 },
+};
+
+const EDGE_VOICES = [
+  { id: 'vi-VN-HoaiMyNeural', label: 'Hoài My (nữ, Việt)', lang: 'vi-VN' },
+  { id: 'vi-VN-NamMinhNeural', label: 'Nam Minh (nam, Việt)', lang: 'vi-VN' },
+  { id: 'en-US-AriaNeural', label: 'Aria (nữ, Anh-Mỹ)', lang: 'en-US' },
+  { id: 'en-US-GuyNeural', label: 'Guy (nam, Anh-Mỹ)', lang: 'en-US' },
+  { id: 'en-GB-SoniaNeural', label: 'Sonia (nữ, Anh-Anh)', lang: 'en-GB' },
+];
+const SYSTEM_VOICES = [
+  { name: 'Microsoft An', lang: 'vi-VN' },
+  { name: 'Microsoft David', lang: 'en-US' },
+  { name: 'Microsoft Zira', lang: 'en-US' },
+];
+
+const FORMATS = [
+  { id: 'txt', label: 'Văn bản (.txt)', ext: 'txt', group: 'normal', description: 'Bản mềm thuần chữ, UTF-8' },
+  { id: 'md', label: 'Markdown (.md)', ext: 'md', group: 'normal', description: 'Có mục lục đánh số' },
+  { id: 'html', label: 'Trang web (.html)', ext: 'html', group: 'normal', description: 'Một file tự chứa, hỗ trợ chế độ tối' },
+  { id: 'epub', label: 'Sách điện tử (.epub)', ext: 'epub', group: 'normal', description: 'EPUB 3, đọc được trên mọi ứng dụng' },
+  { id: 'xlsx', label: 'Bảng tính Excel (.xlsx)', ext: 'xlsx', group: 'disguise', description: 'Báo cáo chi phí Q4: nội dung nằm ở cột Ghi chú' },
+  { id: 'csv', label: 'CSV cho Google Sheets (.csv)', ext: 'csv', group: 'disguise', description: 'Như sheet Data, import thẳng vào Sheets' },
+  { id: 'py', label: 'Mã Python (.py)', ext: 'py', group: 'disguise', description: 'Module ETL, nội dung trong docstring' },
+  { id: 'ts', label: 'Mã TypeScript (.ts)', ext: 'ts', group: 'disguise', description: 'Service với chú thích JSDoc' },
+  { id: 'java', label: 'Mã Java (.java)', ext: 'java', group: 'disguise', description: 'Class với Javadoc' },
+  { id: 'sql', label: 'Migration SQL (.sql)', ext: 'sql', group: 'disguise', description: 'Chú thích xen CREATE TABLE giả' },
+  { id: 'log', label: 'Log máy chủ (.log)', ext: 'log', group: 'disguise', description: 'Mỗi câu một dòng log có thời gian' },
+  { id: 'json', label: 'Cấu hình JSON (.json)', ext: 'json', group: 'disguise', description: 'Danh sách module cấu hình' },
+  { id: 'eml', label: 'Email công việc (.eml)', ext: 'eml', group: 'disguise', description: 'Thư cập nhật tiến độ dự án' },
+  { id: 'minutes', label: 'Biên bản họp (.md)', ext: 'md', group: 'disguise', description: 'Mỗi chương là một mục trong biên bản' },
+];
+
+// ---------------- hàm phụ ----------------
+const words = (t) => (t.match(/\S+/g) || []).length;
+function pct(id) {
+  const tr = translations.get(id); const b = books.get(id);
+  let total = 0, done = 0;
+  b.chapters.forEach((c, i) => c.paragraphs.forEach((_, j) => { total++; if (tr.chapters[i]?.[j]) done++; }));
+  return total ? Math.round((done * 100) / total) : 0;
+}
+function meta(id) {
+  const b = books.get(id);
+  const p = pct(id);
+  return {
+    id, title: b.title, author: b.author, format: b.format, imported_at: b.imported_at,
+    chapters: b.chapters.length,
+    paragraphs: b.chapters.reduce((n, c) => n + c.paragraphs.length, 0),
+    words: b.chapters.reduce((n, c) => n + c.paragraphs.reduce((m, t) => m + words(t), 0), 0),
+    ocr_pages: b.ocr_pages,
+    translations: p > 0 ? [['vi', p]] : [],
+    progress: progress.get(id) || null,
+  };
+}
+function fakeTranslate(id, ci, pj) {
+  const vi = sampleVi.get(id);
+  if (vi) return vi[ci].p[pj];
+  return '(Bản dịch thử) ' + books.get(id).chapters[ci].paragraphs[pj];
+}
+function fakeTitle(id, ci) {
+  const vi = sampleVi.get(id);
+  return vi ? vi[ci].t : '(Bản dịch thử) ' + books.get(id).chapters[ci].title;
+}
+const clone = (o) => JSON.parse(JSON.stringify(o));
+
+let cancelTr = false;
+let cancelAb = false;
+
+async function translateOne(id, ci, totalTodo, doneBefore) {
+  const tr = translations.get(id);
+  const b = books.get(id);
+  let done = doneBefore;
+  if (!tr.chapter_titles[ci]) { await sleep(150); tr.chapter_titles[ci] = fakeTitle(id, ci); }
+  for (let j = 0; j < b.chapters[ci].paragraphs.length; j++) {
+    if (tr.chapters[ci][j]) continue;
+    if (cancelTr) return { done, cancelled: true };
+    await sleep(450);
+    tr.chapters[ci][j] = fakeTranslate(id, ci, j);
+    done++;
+    emit('translate-progress', { bookId: id, chapter: ci, done, total: totalTodo, message: `Đang dịch chương ${ci + 1}, đoạn ${j + 1}/${b.chapters[ci].paragraphs.length}` });
+  }
+  return { done, cancelled: false };
+}
+function todoCount(id, chapters) {
+  const tr = translations.get(id);
+  let n = 0;
+  for (const ci of chapters) tr.chapters[ci].forEach((x) => { if (!x) n++; });
+  return n;
+}
+
+// Sách "nhập mới" giả: nội dung tiếng Việt tự viết.
+const IMPORT_TEXT = [
+  ['Mở đầu', ['Đây là cuốn sách được nhập thử để xem tiến độ nhập và thẻ sách mới trong thư viện. Nội dung chỉ là văn bản mẫu do ứng dụng tạo ra.', 'Khi dùng thật, phần này sẽ là nội dung được tách ra từ file của bạn, đã ghép dòng và chia đoạn gọn gàng.']],
+  ['Chương tiếp theo', ['Mỗi chương gồm nhiều đoạn văn. Đoạn văn là đơn vị nhỏ nhất để dịch, để nghe và để ghi nhớ vị trí đang đọc.', 'Bạn có thể bấm vào bất kỳ chương nào ở mục lục bên trái để chuyển tới đó.']],
+];
+
+// ---------------- invoke ----------------
+export async function invoke(cmd, args = {}) {
+  await sleep(40);
+  switch (cmd) {
+    case 'get_settings': return clone(settings);
+    case 'save_settings': settings = clone(args.settings); return null;
+    case 'ocr_status': return { tesseract_path: null, tesseract_langs: [], windows_available: true, windows_langs: ['vi-VN', 'en-US'], active: 'windows' };
+    case 'tts_voices': return { edge: clone(EDGE_VOICES), system: clone(SYSTEM_VOICES) };
+    case 'list_books': {
+      return [...books.keys()].map(meta).sort((a, b) =>
+        (b.progress?.updated_at || '').localeCompare(a.progress?.updated_at || '') || b.imported_at.localeCompare(a.imported_at));
+    }
+    case 'pick_book_file': return 'C:\\Users\\Ban\\Documents\\Tai_lieu_mau.txt';
+    case 'pick_folder': return 'C:\\Users\\Ban\\Pictures\\Anh_scan_sach';
+    case 'import_book': return importBook(args.path);
+    case 'get_book': {
+      const b = books.get(args.id);
+      if (!b) throw new Error('Không tìm thấy sách.');
+      return clone(b);
+    }
+    case 'delete_book': books.delete(args.id); translations.delete(args.id); progress.delete(args.id); return null;
+    case 'get_translation': {
+      if (!translations.has(args.id)) throw new Error('Không tìm thấy sách.');
+      return clone({ ...translations.get(args.id), lang: args.lang || 'vi' });
+    }
+    case 'translate_chapter': {
+      cancelTr = false;
+      const total = todoCount(args.id, [args.chapter]);
+      await translateOne(args.id, args.chapter, total, 0);
+      return clone(translations.get(args.id));
+    }
+    case 'translate_book': {
+      cancelTr = false;
+      const id = args.id;
+      const all = books.get(id).chapters.map((_, i) => i);
+      const total = todoCount(id, all);
+      (async () => {
+        let done = 0;
+        try {
+          for (const ci of all) {
+            const r = await translateOne(id, ci, total, done);
+            done = r.done;
+            if (r.cancelled) { emit('translate-done', { bookId: id, ok: false, error: 'Đã hủy. Phần đã dịch được giữ lại.' }); return; }
+          }
+          emit('translate-done', { bookId: id, ok: true });
+        } catch (e) { emit('translate-done', { bookId: id, ok: false, error: String(e.message || e) }); }
+      })();
+      return null;
+    }
+    case 'cancel_translation': cancelTr = true; return null;
+    case 'translate_text': await sleep(500); return '(Bản dịch thử) Xin chào, đây là câu dịch mẫu.';
+    case 'tts_speak': {
+      const json = JSON.stringify({ text: args.text, voice: args.voice || '' });
+      const bytes = new TextEncoder().encode(json);
+      let bin = ''; bytes.forEach((b) => { bin += String.fromCharCode(b); });
+      return { mime: 'application/x-mock-speech', base64: btoa(bin) };
+    }
+    case 'save_progress': progress.set(args.id, { chapter: args.chapter, paragraph: args.paragraph, updated_at: now() }); return null;
+    case 'export_formats': return clone(FORMATS);
+    case 'export_book': {
+      if (args.mode !== 'original' && pct(args.id) === 0) throw new Error('Sách chưa được dịch. Hãy dịch ít nhất một chương hoặc chọn nội dung "Bản gốc".');
+      const f = FORMATS.find((x) => x.id === args.format);
+      if (!f) throw new Error('Định dạng không được hỗ trợ.');
+      await sleep(600);
+      return `C:\\Users\\Ban\\Documents\\${f.group === 'disguise' ? 'Bao_cao_Q4_' : ''}${books.get(args.id).title.replace(/\s+/g, '_')}.${f.ext}`;
+    }
+    case 'export_audiobook': {
+      if (args.mode === 'translated' && pct(args.id) === 0) throw new Error('Sách chưa được dịch nên chưa thể tạo sách nói bản dịch.');
+      cancelAb = false;
+      const id = args.id; const b = books.get(id);
+      const dir = `C:\\Users\\Ban\\Music\\${b.title.replace(/\s+/g, '_')}`;
+      (async () => {
+        for (let i = 0; i < b.chapters.length; i++) {
+          if (cancelAb) { emit('audiobook-done', { bookId: id, ok: false, error: `Đã hủy sau chương ${i}. Các chương đã xong được giữ lại.` }); return; }
+          emit('audiobook-progress', { bookId: id, chapter: i, total: b.chapters.length, message: `Đang tạo MP3 chương ${i + 1}/${b.chapters.length}` });
+          await sleep(1100);
+        }
+        emit('audiobook-done', { bookId: id, ok: true, path: dir });
+      })();
+      return dir;
+    }
+    case 'cancel_audiobook': cancelAb = true; return null;
+    case 'reveal_path': console.info('[mock] reveal_path', args.path); return null;
+    case 'set_window_title': console.info('[mock] set_window_title', args.title); return null;
+    default: throw new Error(`Lệnh chưa được hỗ trợ trong chế độ mô phỏng: ${cmd}`);
+  }
+}
+
+async function importBook(path) {
+  const lower = String(path).toLowerCase();
+  if (/\.(mobi|azw3?|doc)$/.test(lower)) {
+    throw new Error('Định dạng này chưa được hỗ trợ.\nHãy chuyển sang EPUB bằng Calibre (hoặc DOCX bằng Word) rồi nhập lại.');
+  }
+  const ocr = /\.(png|jpe?g|tiff?|bmp|webp|gif)$/.test(lower) || !/\.[a-z0-9]+$/.test(lower);
+  const steps = ocr ? ['read', 'ocr', 'layout'] : ['read', 'extract', 'layout'];
+  const labels = { read: 'Đang đọc file', extract: 'Đang trích xuất văn bản', ocr: 'Đang nhận diện chữ (OCR)', layout: 'Đang dựng chương và đoạn' };
+  const pages = ocr ? 6 : 4;
+  for (const st of steps) {
+    for (let i = 1; i <= pages; i++) {
+      await sleep(180);
+      emit('import-progress', { stage: st, current: i, total: pages, message: `${labels[st]} (${i}/${pages})` });
+    }
+  }
+  const name = String(path).split(/[\\/]/).pop().replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ') || 'Sách mới';
+  const id = `${name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'sach'}-${Math.random().toString(16).slice(2, 8)}`;
+  books.set(id, {
+    id, title: name, author: null, source_file: path, format: ocr ? 'images' : (lower.split('.').pop() || 'txt'),
+    imported_at: now(), ocr_pages: ocr ? pages : 0,
+    chapters: IMPORT_TEXT.map(([title, ps]) => ({ title, paragraphs: [...ps] })),
+  });
+  translations.set(id, { lang: 'vi', chapter_titles: IMPORT_TEXT.map(() => null), chapters: IMPORT_TEXT.map(([, ps]) => ps.map(() => null)) });
+  return meta(id);
+}
+
+// ---------------- TTS giả bằng speechSynthesis ----------------
+/** Đối tượng giống HTMLAudioElement. Nếu trình duyệt không có giọng thì giả lập thời lượng bằng bộ đếm giờ. */
+class MockAudio {
+  constructor(payload) {
+    this.text = payload.text; this.voice = payload.voice || '';
+    this.playbackRate = 1; this.onended = null; this.onerror = null;
+    this._timer = null; this._utt = null; this._paused = false; this._done = false; this._remain = 0;
+  }
+  _finish() {
+    if (this._done) return;
+    this._done = true; clearTimeout(this._timer);
+    this.onended && this.onended();
+  }
+  async play() {
+    const ss = typeof speechSynthesis !== 'undefined' ? speechSynthesis : null;
+    if (this._paused && this._utt && ss) { this._paused = false; ss.resume(); return; }
+    if (this._paused && !this._utt) { this._paused = false; this._timer = setTimeout(() => this._finish(), this._remain); return; }
+    const lang = (this.voice.match(/^[a-z]{2}-[A-Z]{2}/) || ['vi-VN'])[0];
+    const estimate = Math.max(800, (this.text.length / 15) * 1000 / this.playbackRate);
+    const voices = ss ? ss.getVoices() : [];
+    if (ss && voices.length) {
+      const u = new SpeechSynthesisUtterance(this.text);
+      u.lang = lang; u.rate = this.playbackRate;
+      u.voice = voices.find((v) => v.lang === lang) || voices.find((v) => v.lang.startsWith(lang.slice(0, 2))) || null;
+      u.onend = () => this._finish();
+      u.onerror = (e) => { if (e.error === 'canceled' || e.error === 'interrupted') return; this._finish(); };
+      this._utt = u; ss.cancel(); ss.speak(u);
+      // phòng trường hợp onend không bao giờ bắn
+      this._timer = setTimeout(() => { if (!ss.speaking) this._finish(); }, estimate + 4000);
+    } else {
+      this._remain = estimate; this._started = Date.now();
+      this._timer = setTimeout(() => this._finish(), estimate);
+    }
+  }
+  pause() {
+    this._paused = true;
+    if (this._utt && typeof speechSynthesis !== 'undefined') { speechSynthesis.pause(); clearTimeout(this._timer); }
+    else { clearTimeout(this._timer); this._remain = Math.max(100, this._remain - (Date.now() - this._started)); this._started = Date.now(); }
+  }
+  stop() {
+    this._done = true; clearTimeout(this._timer);
+    if (this._utt && typeof speechSynthesis !== 'undefined') speechSynthesis.cancel();
+  }
+}
+
+export function createMockAudio(base64) {
+  const bin = atob(base64);
+  const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+  return new MockAudio(JSON.parse(new TextDecoder().decode(bytes)));
+}

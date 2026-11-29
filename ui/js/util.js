@@ -1,0 +1,200 @@
+// Tiện ích dùng chung: DOM, lưu trữ cục bộ, toast, biểu tượng, xử lý chữ.
+
+export const $ = (sel, root = document) => root.querySelector(sel);
+export const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+
+/** Tạo phần tử DOM: h('div', {class:'a', onclick}, 'text', child) */
+export function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  if (attrs) {
+    for (const [k, v] of Object.entries(attrs)) {
+      if (v == null || v === false) continue;
+      if (k === 'class') el.className = v;
+      else if (k === 'html') el.innerHTML = v;
+      else if (k === 'style' && typeof v === 'object') Object.assign(el.style, v);
+      else if (k === 'dataset') Object.assign(el.dataset, v);
+      else if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2), v);
+      else if (v === true) el.setAttribute(k, '');
+      else el.setAttribute(k, v);
+    }
+  }
+  append(el, kids);
+  return el;
+}
+
+function append(el, kids) {
+  for (const k of kids.flat(Infinity)) {
+    if (k == null || k === false) continue;
+    el.append(k instanceof Node ? k : document.createTextNode(String(k)));
+  }
+}
+
+export function clear(el) {
+  while (el.firstChild) el.removeChild(el.firstChild);
+  return el;
+}
+
+export function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+// ---------- lưu trữ cục bộ (luôn bọc try/catch) ----------
+export const store = {
+  get(key, def) {
+    try {
+      const v = localStorage.getItem('bookup.' + key);
+      return v == null ? def : JSON.parse(v);
+    } catch { return def; }
+  },
+  set(key, val) {
+    try { localStorage.setItem('bookup.' + key, JSON.stringify(val)); } catch { /* bỏ qua */ }
+  },
+};
+
+// ---------- biểu tượng SVG ----------
+const ICONS = {
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  gear: '<path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/>',
+  back: '<path d="M15 18l-6-6 6-6"/>',
+  next: '<path d="M9 18l6-6-6-6"/>',
+  play: '<path d="M7 4.5l12 7.5-12 7.5z" fill="currentColor"/>',
+  pause: '<rect x="6" y="5" width="4" height="14" rx="1" fill="currentColor"/><rect x="14" y="5" width="4" height="14" rx="1" fill="currentColor"/>',
+  prev: '<path d="M6 5v14"/><path d="M19 5L9 12l10 7z" fill="currentColor"/>',
+  skip: '<path d="M18 5v14"/><path d="M5 5l10 7-10 7z" fill="currentColor"/>',
+  headphones: '<path d="M4 15v-3a8 8 0 0 1 16 0v3"/><path d="M4 15a2 2 0 0 1 2-2h1v7H6a2 2 0 0 1-2-2zM20 15a2 2 0 0 0-2-2h-1v7h1a2 2 0 0 0 2-2z"/>',
+  download: '<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>',
+  trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
+  more: '<circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor"/>',
+  list: '<path d="M4 6h16M4 12h16M4 18h10"/>',
+  check: '<path d="M5 12l5 5 9-10"/>',
+  x: '<path d="M6 6l12 12M18 6L6 18"/>',
+  book: '<path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h11"/>',
+  mask: '<path d="M3 3l18 18"/><path d="M10.6 6.1A9 9 0 0 1 12 6c5 0 8.5 4 9.5 6a14 14 0 0 1-3 3.8M6.5 7.5A14 14 0 0 0 2.5 12c1 2 4.5 6 9.5 6a9 9 0 0 0 3-.5"/>',
+  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5"/>',
+  moon: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>',
+  search: '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>',
+  open: '<path d="M14 4h6v6M20 4l-9 9M18 14v5H5V6h5"/>',
+  stop: '<rect x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor"/>',
+};
+
+export function icon(name, size = 18) {
+  const span = document.createElement('span');
+  span.className = 'ico';
+  span.innerHTML = `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ''}</svg>`;
+  return span;
+}
+
+// ---------- toast & hộp thoại ----------
+export function errMsg(e) {
+  if (e == null) return 'Lỗi không xác định';
+  if (typeof e === 'string') return e;
+  return e.message || String(e);
+}
+
+export function toast(message, opts = {}) {
+  const host = $('#toasts');
+  if (!host) return;
+  const kind = opts.kind || 'info';
+  const el = h('div', { class: `toast toast-${kind}`, role: kind === 'error' ? 'alert' : 'status' });
+  el.append(h('div', { class: 'toast-msg' }, message));
+  if (opts.detail) {
+    const d = h('pre', { class: 'toast-detail', hidden: true }, opts.detail);
+    const btn = h('button', { class: 'link', onclick: () => { d.hidden = !d.hidden; btn.textContent = d.hidden ? 'Chi tiết' : 'Ẩn chi tiết'; } }, 'Chi tiết');
+    el.append(btn, d);
+  }
+  if (opts.action) el.append(h('button', { class: 'link', onclick: () => { opts.action.run(); el.remove(); } }, opts.action.label));
+  const close = h('button', { class: 'toast-x', 'aria-label': 'Đóng', onclick: () => el.remove() }, icon('x', 14));
+  el.append(close);
+  host.append(el);
+  if (kind !== 'error') setTimeout(() => el.remove(), opts.ms || 5000);
+}
+
+export function toastError(prefix, e) {
+  const m = errMsg(e);
+  toast(prefix ? `${prefix}: ${m.split('\n')[0]}` : m.split('\n')[0], { kind: 'error', detail: m.includes('\n') || m.length > 80 ? m : null });
+}
+
+/** Hộp thoại xác nhận. Trả Promise<boolean>. */
+export function confirmBox(title, text, okLabel = 'Đồng ý', danger = false) {
+  return new Promise((resolve) => {
+    const done = (v) => { back.remove(); resolve(v); };
+    const back = h('div', { class: 'modal-back', onclick: (e) => { if (e.target === back) done(false); } },
+      h('div', { class: 'modal modal-sm', role: 'dialog', 'aria-modal': 'true' },
+        h('h2', null, title),
+        h('p', null, text),
+        h('div', { class: 'modal-actions' },
+          h('button', { class: 'btn', onclick: () => done(false) }, 'Hủy'),
+          h('button', { class: 'btn ' + (danger ? 'btn-danger' : 'btn-primary'), onclick: () => done(true) }, okLabel))));
+    $('#modals').append(back);
+    back.querySelector('.btn-primary, .btn-danger').focus();
+    back.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); done(false); } });
+  });
+}
+
+// ---------- chữ ----------
+export function fmtNum(n) {
+  return new Intl.NumberFormat('vi-VN').format(n || 0);
+}
+
+/** Tách câu đơn giản (đủ dùng cho skin hiển thị mỗi câu một dòng). */
+export function sentences(text) {
+  const out = [];
+  const re = /[^.!?…。！？]+[.!?…。！？]+["”’')\]]*\s*|[^.!?…。！？]+$/g;
+  let m;
+  while ((m = re.exec(text))) {
+    const s = m[0].trim();
+    if (s) out.push(s);
+  }
+  return out.length ? out : [text];
+}
+
+/** Xóa dấu tiếng Việt, đổi thành slug an toàn cho tên file/biến. */
+export function slug(s, sep = '_') {
+  return String(s || '')
+    .normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D')
+    .toLowerCase().replace(/[^a-z0-9]+/g, sep).replace(new RegExp(`^${sep}|${sep}$`, 'g'), '') || 'item';
+}
+
+/** Ngắt dòng mềm theo độ rộng cột. */
+export function wrap(text, width) {
+  const words = text.split(/\s+/);
+  const lines = [];
+  let cur = '';
+  for (const w of words) {
+    if ((cur + ' ' + w).trim().length > width) { lines.push(cur); cur = w; } else cur = (cur + ' ' + w).trim();
+  }
+  if (cur) lines.push(cur);
+  return lines;
+}
+
+/** RNG xác định (mulberry32) để dữ liệu giả ổn định giữa các lần vẽ. */
+export function rng(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0; a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export function hash(str) {
+  let x = 2166136261;
+  for (let i = 0; i < str.length; i++) { x ^= str.charCodeAt(i); x = Math.imul(x, 16777619); }
+  return x >>> 0;
+}
+
+export function debounce(fn, ms) {
+  let t;
+  const f = (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); };
+  f.flush = (...a) => { clearTimeout(t); fn(...a); };
+  f.cancel = () => clearTimeout(t);
+  return f;
+}
+
+export function isTyping(e) {
+  const t = e.target;
+  return !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
+}
