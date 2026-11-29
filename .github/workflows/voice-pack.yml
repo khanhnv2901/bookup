@@ -24,7 +24,7 @@ on:
       - sidecar/vieneu_server.py
       - .github/workflows/voice-pack.yml
       - .github/scripts/build_pack.py
-    branches: [main, claude/amazing-neumann-44ca53]  # TẠM
+    branches: [main]
 
 permissions:
   contents: write
