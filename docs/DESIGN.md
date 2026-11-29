@@ -95,12 +95,30 @@ bookup/
 `bookup-core` và `bookup-cli` **biên dịch sạch và chạy được thật** trên Windows (rustc stable MSVC). `cargo test -p bookup-core`: 8 unit test + 12 test tích hợp (`tests/pipeline.rs`) xanh, 2 test mạng `#[ignore]`. `cargo clippy -p bookup-core -p bookup-cli --all-targets` chỉ còn 2 gợi ý nhỏ (`chunks_exact`).
 
 - Đã kiểm tra API thật của các crate (bản nháp đoán đúng gần hết, không phải đổi version): `pdf-extract 0.7`, `lopdf 0.34` (`get_toc`), `windows 0.58` WinRT, `tokio-tungstenite 0.24`, `rust_xlsxwriter 0.79` đều giữ nguyên.
-- Workspace: **member `src-tauri` tạm bị bỏ khỏi `Cargo.toml` gốc** (thư mục chưa tồn tại); S3 thêm lại `"src-tauri"` khi tạo.
+- Workspace: member `src-tauri` đã được S3 thêm lại vào `Cargo.toml` gốc (xem §3.2).
 - Đã thêm so với bản nháp: `export/disguise.rs`, `bookup-cli`, `translate::translate_chapter` (luồng §7.5 dùng chung cho CLI và Tauri), `tts::system_voices()` / `tts::SystemVoice` (đa nền tảng; trả rỗng ngoài Windows — thay cho `winrt::system_voices()` vốn là `pub(crate)`).
 - Lỗi đã sửa khi chạy thật: `html::decode_entities` panic khi gặp ký tự đa byte (`»`) ngay sau `&`; `split_sentences` gộp nhầm câu CJK ngắn; docstring Python chứa dấu gạch chéo ngược làm hỏng cú pháp → dùng docstring thô `r"""`.
 - **Chưa chạy được: Edge TTS** — endpoint trả `403 Forbidden` (xem §6.4). Giọng Windows hoạt động (WAV) nhưng máy thử chưa có giọng `vi-VN`.
 - Chưa kiểm chứng: Claude / OpenAI-compatible (không có key), Tesseract (chưa cài; Windows OCR đã chạy thật với PDF scan), `bookup speak` ra MP3.
 - Project Gutenberg đang bảo trì (503) lúc thử, nên dùng sách public domain (1915) từ archive.org: `aliceinwonderlan00gersrich` (EPUB 152 "chương" vì mỗi trang scan là một spine item; PDF 168 trang có text layer + 25 trang OCR bằng Windows OCR).
+
+### 3.2 Trạng thái sau S3 (2026-11-29)
+
+App Tauri 2 (`src-tauri`, package `bookup-app`) **biên dịch sạch và chạy thật**: `cargo run -p bookup-app`. Đã kiểm thử đầu-cuối trong cửa sổ thật (điều khiển WebView2 qua CDP + hộp thoại hệ thống thật): nhập EPUB (kéo-thả giả lập bằng event `file-dropped`) và PDF có OCR Windows (progress hiện đúng), đọc, dịch chương bằng Google (✓ ở mục lục), `translate_book` + hủy (`translate-done` có `error` chứa "hủy"), `translate_text`, nghe bằng giọng Windows en-US (Edge 403 → tự rơi về Windows), skin Excel (`set_window_title` đổi tiêu đề cửa sổ), phím sếp F12/`` ` ``, xuất XLSX và EPUB tiếng Việt qua hộp thoại lưu thật (cả hai file mở/parse lại được; EPUB nhập lại vào app thấy tiếng Việt), xuất sách nói (hộp thoại chọn thư mục thật, WAV theo chương, hủy giữa chừng). `cargo test -p bookup-core` vẫn xanh.
+
+Chưa kiểm chứng: kéo-thả thật từ Explorer (chỉ phát lại event `file-dropped` từ JS; handler Rust `WindowEvent::DragDrop` đã biên dịch nhưng chưa thấy chạy), Edge TTS, Claude/OpenAI-compatible, Tesseract, giọng `vi-VN`, bản `--release`, mở file XLSX bằng Excel thật (chỉ kiểm tra ZIP/XML hợp lệ), phát âm thanh nghe bằng tai (chỉ xác nhận `Audio.play()` được gọi với blob WAV).
+
+Chỗ lệch / quyết định so với thiết kế gốc:
+
+- **`tts_speak` với giọng Windows**: UI truyền `name` giọng (vd `Microsoft Zira`). Core chỉ chọn giọng Windows theo *mã ngôn ngữ*, nên app tra `name` trong `tts::system_voices()` rồi ép `tts_engine = "windows"` với mã ngôn ngữ đó. Hệ quả: các giọng cùng ngôn ngữ (David/Zira/Mark) hiện **nghe giống nhau** (giọng đầu tiên khớp ngôn ngữ). Sửa triệt để cần thêm `winrt::speak_wav` nhận tên giọng (đụng `crates/`, để sau). Không sửa `crates/` trong S3.
+- **DevTools**: không thêm feature `devtools` của Tauri, nên bản release không có DevTools. Bản debug thử F12 thật: DevTools không mở (trang đã `preventDefault`).
+- **`export_audiobook`**: hộp thoại chọn thư mục và kiểm tra "chưa dịch" chạy trước, trả đường dẫn thư mục ngay; phần tổng hợp chạy nền. Chương không có đoạn thì bỏ qua; tên file `NN - <tên>.<mp3|wav>` (tên được làm sạch ký tự cấm trên Windows).
+- **`translate_book`** tính `done/total` theo đoạn của cả phiên (gồm tiêu đề chương), bỏ qua chương đã dịch xong. Cờ hủy được reset ở đầu mỗi lần dịch.
+- **`reveal_path`** mở thẳng thư mục nếu `path` là thư mục (dùng cho sách nói), ngược lại `explorer /select,`.
+- **Cửa sổ** thêm `minWidth/minHeight` (900×600); `bundle.active = false` (chưa có installer); `csp: null` (frontend tĩnh nội bộ, không tải script ngoài).
+- **Crate**: `bookup-app` có `[lib]` (`bookup_app_lib`) + `[[bin]]` để `main.rs` chỉ gọi `run()`. `tauri-plugin-dialog` kéo theo `tauri-plugin-fs` (phụ thuộc bắc cầu, không cấp quyền fs cho frontend).
+- Icon tạo bằng `src-tauri/icons/make_icons.py` (Python thuần), có thể thay bằng icon thật.
+- Thư viện dùng `Library::default_root()` (`%APPDATA%\BookUp`), không dùng `app_data_dir` của Tauri, để CLI và app chung dữ liệu.
 
 ---
 
