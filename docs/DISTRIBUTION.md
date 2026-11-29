@@ -1,0 +1,223 @@
+# Thiết kế: Phân phối, cài đặt và thành phần tải thêm
+
+Phiên bản 1.0 — 2026-11-29. Bổ sung cho `DESIGN.md` và `TTS-VieNeu.md`.
+
+**Mục tiêu một câu:** người dùng Windows, macOS hay Linux chỉ cần vào trang tải, bấm một nút, chạy trình cài đặt, mở app — mọi thứ khác (giọng đọc, OCR, cập nhật) app tự tải và tự cài bằng nút bấm có thanh tiến độ. **Không bao giờ bắt người dùng gõ lệnh.**
+
+---
+
+## 1. Nguyên tắc trải nghiệm
+
+1. **Một nút tải:** trang tải tự nhận hệ điều hành và kiến trúc CPU, hiện đúng nút ("Tải cho Windows", "Tải cho macOS (Apple Silicon)"...).
+2. **Cài như app bình thường:** không cần quyền admin nếu tránh được, không hỏi câu kỹ thuật.
+3. **Nhẹ lúc đầu, tải thêm khi cần:** trình cài đặt chỉ chứa app (~20–40 MB). Giọng đọc VieNeu (vài trăm MB) và gói OCR là **thành phần tải thêm**, tải bằng một nút khi người dùng cần lần đầu.
+4. **Mọi thao tác có tiến độ và có thể hủy/tiếp tục:** thanh %, tốc độ, thời gian còn lại; mất mạng thì tải tiếp từ chỗ dừng.
+5. **Lỗi nói tiếng người:** "Không tải được giọng đọc vì mất kết nối — [Thử lại]", kèm nút "Sao chép chi tiết lỗi" để gửi hỗ trợ. Không hiện stack trace.
+6. **Tự cập nhật:** app tự kiểm tra bản mới, hỏi "Có bản 1.2.0 — [Cập nhật & khởi động lại]".
+7. **Không cần mạng sau khi đã tải xong:** đọc, OCR, giọng đọc đều chạy offline (trừ dịch Google/LLM).
+
+## 2. Trải nghiệm theo từng hệ điều hành
+
+| | Windows 10/11 (x64, ARM64) | macOS 12+ (Apple Silicon + Intel) | Linux (x64; ARM64 sau) |
+|---|---|---|---|
+| File tải chính | `BookUp_<ver>_x64-setup.exe` (NSIS) | `BookUp_<ver>_universal.dmg` | `BookUp_<ver>_amd64.AppImage` |
+| File phụ | `.msi` (cho doanh nghiệp/GPO) | – | `.deb` (Ubuntu/Debian), `.rpm` (Fedora/openSUSE) |
+| Cách cài | Bấm đúp → Tiếp → Cài → "Mở BookUp" | Mở dmg → kéo vào Applications | AppImage: bấm đúp là chạy (app tự tích hợp menu ở lần đầu, hỏi một lần). deb/rpm: mở bằng trình cài phần mềm của distro |
+| Quyền | Cài cho người dùng hiện tại (`%LOCALAPPDATA%\Programs\BookUp`), **không cần admin** | Không | Không (AppImage); deb/rpm do trình cài phần mềm hỏi mật khẩu |
+| Webview | WebView2: trình cài nhúng bootstrapper, tự cài nếu máy thiếu (Win10 cũ) | WKWebView có sẵn | AppImage gói sẵn WebKitGTK; deb/rpm khai báo phụ thuộc để trình cài tự kéo về |
+| Ngôn ngữ trình cài | Tiếng Việt (mặc định) + English | – | – |
+| Tùy chọn trong trình cài | ☑ Tạo lối tắt Desktop · ☑ Mở file .epub/.pdf/.docx bằng BookUp ("Mở bằng") · ☑ Khởi động BookUp khi xong | – | – |
+| Gỡ cài đặt | Settings › Apps (hỏi "Xóa luôn thư viện sách và giọng đọc đã tải?" — mặc định **không** xóa) | Kéo app vào Thùng rác; nút "Xóa dữ liệu" trong Cài đặt | Xóa file AppImage / gỡ gói; nút "Xóa dữ liệu" trong Cài đặt |
+| Cập nhật | Tự động (tauri updater, tải gói cài mới, chạy im lặng) | Tự động (thay bundle .app) | AppImage: tự động; deb/rpm: thông báo có bản mới + nút mở trang tải |
+
+### 2.1 Ký số (code signing) — cần quyết định chi phí
+
+Không ký thì hệ điều hành cảnh báo khi mở lần đầu, phá trải nghiệm "bấm là chạy":
+
+| Nền tảng | Nếu không ký | Cách ký | Chi phí tham khảo |
+|---|---|---|---|
+| Windows | SmartScreen: "Windows protected your PC" → phải bấm "More info › Run anyway" | Azure Trusted Signing (khuyên dùng) hoặc chứng chỉ OV/EV | ~10 USD/tháng (Trusted Signing) |
+| macOS | Gatekeeper chặn: phải chuột phải › Open, hoặc vào System Settings cho phép | Apple Developer ID + notarize (CI tự làm) | 99 USD/năm |
+| Linux | Không cảnh báo | Ký gói bằng GPG (tùy chọn) | 0 |
+
+Thiết kế CI hỗ trợ cả hai trường hợp: nếu secret ký số có mặt thì ký, không có thì vẫn build và trang tải hiện hướng dẫn vượt cảnh báo kèm ảnh minh họa.
+
+## 3. Trang tải (download page)
+
+- Trang tĩnh trong `site/` của repo, xuất bản bằng GitHub Pages (miễn phí, `https://<user>.github.io/bookup`).
+- JS nhận diện OS + kiến trúc (`navigator.userAgentData.getHighEntropyValues(["architecture","platform"])`, rơi về `navigator.userAgent`) → một nút lớn đúng bản; bên dưới "Bản khác" liệt kê tất cả file.
+- Link file lấy từ GitHub Releases API (`/repos/<owner>/bookup/releases/latest`) lúc tải trang, có dự phòng link tĩnh `releases/latest`.
+- Có: ảnh chụp màn hình, tính năng chính, "Cần gì để chạy", hướng dẫn mở lần đầu khi chưa ký số (theo OS), câu hỏi thường gặp.
+- Tiếng Việt mặc định, có English.
+
+## 4. Thành phần tải thêm (Component Manager)
+
+### 4.1 Danh sách thành phần
+
+| id | Tên hiển thị | Dùng cho | Kích thước ước lượng | Khi nào gợi ý tải |
+|----|--------------|----------|----------------------|-------------------|
+| `voice-vieneu` | Giọng đọc tiếng Việt VieNeu | Sách nói (§ `TTS-VieNeu.md`) | runtime ~150–250 MB + mô hình (Turbo ~vài trăm MB, Nano ~282 MB) | Lần đầu bấm 🎧, hoặc trong wizard |
+| `ocr-latin` | Nhận diện chữ (Anh, Pháp, Đức...) | Sách scan chữ Latin | ~10–15 MB | Lần đầu nhập sách scan |
+| `ocr-cjk` | Nhận diện chữ Trung/Nhật/Hàn | Sách scan CJK | ~20–60 MB | Khi OCR phát hiện ít chữ Latin hoặc người dùng chọn ngôn ngữ CJK |
+
+(PDF renderer pdfium **gói sẵn** trong trình cài vì nhỏ ~5 MB, cần cho mọi sách scan.)
+
+### 4.2 Manifest
+
+`components.json` được CI xuất bản cùng mỗi release (asset trên GitHub Releases), app tải về và **xác minh chữ ký** (ed25519, dùng chung cặp khóa với updater, khóa công khai nhúng trong app):
+
+```json
+{
+  "schema": 1,
+  "components": [{
+    "id": "voice-vieneu",
+    "version": "3.8.5-1",
+    "title": "Giọng đọc tiếng Việt VieNeu",
+    "license": "Apache-2.0 (mã nguồn); xem model card",
+    "platforms": {
+      "windows-x86_64": { "url": "https://github.com/.../voice-vieneu-windows-x86_64.tar.zst", "size": 183500000, "sha256": "..." },
+      "macos-aarch64": { "url": "...", "size": 0, "sha256": "..." },
+      "macos-x86_64":  { "url": "...", "size": 0, "sha256": "..." },
+      "linux-x86_64":  { "url": "...", "size": 0, "sha256": "..." }
+    },
+    "post_install": { "download_models": [ { "repo": "pnnbao-ump/VieNeu-TTS-v3-Turbo", "size_hint": 0 } ] }
+  }]
+}
+```
+
+### 4.3 Trình tải (`bookup-core::components`)
+
+- Tải HTTP có **Range resume** (file `.part`), song song tối đa 1 thành phần, hiển thị %/tốc độ/ETA.
+- Kiểm tra `sha256` trước khi giải nén; sai → xóa và báo lỗi.
+- Giải nén `tar.zst` vào `<data>/components/<id>/<version>/` rồi đổi tên thư mục atomic; ghi `installed.json`.
+- Gỡ thành phần: xóa thư mục; hiện dung lượng sẽ giải phóng.
+- Mirror: mỗi platform có thể có `urls: [...]` (GitHub trước, mirror sau).
+- Proxy hệ thống được tôn trọng (reqwest đọc biến môi trường; Windows đọc cấu hình proxy hệ thống nếu khả thi).
+- Thư mục dữ liệu theo OS (crate `dirs`): Windows `%APPDATA%\BookUp`, macOS `~/Library/Application Support/BookUp`, Linux `~/.local/share/BookUp`. Cho phép đổi vị trí thư viện (ổ khác) trong Cài đặt.
+
+### 4.4 Gói giọng đọc VieNeu dựng sẵn (thay cho cài pip trên máy người dùng)
+
+Cài `pip install vieneu` trên máy người dùng dễ hỏng (thiếu Python, xung đột phiên bản, mạng chập chờn). Thay vào đó **CI dựng sẵn gói chạy ngay** cho từng nền tảng:
+
+1. Lấy Python độc lập (python-build-standalone 3.12, bản `install_only`) cho từng nền tảng.
+2. `pip install vieneu==<bản đã kiểm chứng>` **thẳng vào Python đó** (không dùng venv để thư mục di chuyển được).
+3. Chép `sidecar/vieneu_server.py`.
+4. Chạy kiểm thử khói: khởi động sidecar `--fake` và một lần tổng hợp thật ngắn (nếu runner đủ RAM).
+5. Nén `tar.zst`, tính sha256, đính kèm vào release, cập nhật `components.json`.
+
+Trên máy người dùng: app tải gói → giải nén → chạy `<pack>/python/bin/python3 vieneu_server.py` (Windows: `python.exe`). Mô hình tải từ Hugging Face lần đầu với tiến độ hiển thị (sidecar báo tiến độ qua `/health` → `{"status":"downloading","progress":0.42}`).
+
+**Dự phòng** (gói chưa có cho nền tảng đó, hoặc người dùng chọn "Cài nâng cao"): luồng cài hiện tại của S4 (tạo môi trường Python + pip), nhưng **app tự tải `uv`** (một file thực thi từ GitHub release của astral-sh/uv, kiểm sha256 ghim sẵn) thay vì đòi máy có sẵn Python/uv. Vẫn không gõ lệnh.
+
+### 4.5 OCR đa nền tảng
+
+Windows OCR (WinRT) chỉ có trên Windows. Thứ tự engine mới:
+
+| Ưu tiên | Engine | Nền tảng | Ghi chú |
+|---|---|---|---|
+| 1 | Tesseract do người dùng cài | Mọi OS | Nếu phát hiện (giữ như cũ) |
+| 2 | **`ocrs`** (thuần Rust, mô hình `.rten` tải qua thành phần `ocr-latin`) | Mọi OS | Chữ Latin; mặc định cho sách tiếng Anh |
+| 3 | OCR của hệ điều hành | Windows (Windows.Media.Ocr), macOS (Vision `VNRecognizeTextRequest`, qua crate `objc2-vision`) | Đa ngôn ngữ kể cả CJK, không cần tải |
+| 4 | `ocr-cjk`: PaddleOCR ONNX chạy bằng ONNX Runtime trong gói Python của VieNeu, hoặc crate `ort` | Mọi OS | Chỉ làm nếu cần CJK trên Linux; có thể để v1.1 |
+
+### 4.6 Render PDF đa nền tảng
+
+Thay `winrt::PdfRenderer` bằng **pdfium** (crate `pdfium-render`, thư viện động lấy từ bblanchon/pdfium-binaries), gói kèm trình cài cho cả 3 OS (Tauri `bundle.resources`). Giữ WinRT làm dự phòng trên Windows nếu pdfium lỗi.
+
+### 4.7 Giọng hệ thống dự phòng (khi chưa tải VieNeu)
+
+| OS | Cách | Ghi chú |
+|---|---|---|
+| Windows | WinRT SpeechSynthesizer (đã có) | |
+| macOS | `say -v <giọng> -o out.wav --data-format=LEI16@22050` | macOS có sẵn giọng tiếng Việt "Linh" |
+| Linux | `espeak-ng -v vi -w out.wav` hoặc `spd-say` nếu có | Chất lượng thấp; UI khuyến nghị tải VieNeu |
+
+## 5. Lần chạy đầu tiên (First-run wizard)
+
+Hiện khi chưa có `settings.json`. Mọi bước có "Để sau"; có thể mở lại từ Cài đặt.
+
+1. **Chào mừng** — 3 dòng giới thiệu BookUp làm được gì.
+2. **Thư viện** — "Sách của bạn sẽ lưu ở: …" [Đổi thư mục].
+3. **Giọng đọc tiếng Việt** — nghe thử mẫu có sẵn (file mp3 nhỏ nhúng trong app, không cần tải) → chọn "Chất lượng cao (Turbo, ~X MB)" / "Nhẹ & nhanh (Nano, ~Y MB)" / "Để sau". Tải chạy **nền**, người dùng đi tiếp được.
+4. **Dịch** — mặc định Google miễn phí; dòng nhỏ "Có API key Claude/OpenAI? Thêm sau trong Cài đặt".
+5. **Xong** — vùng kéo-thả lớn "Thả sách đầu tiên vào đây" + nút chọn file.
+
+Ngoài wizard, app **gợi ý đúng lúc**: bấm 🎧 khi chưa có giọng → hộp thoại "Cần tải giọng đọc (X MB) — [Tải ngay] [Dùng giọng hệ thống]"; nhập sách scan khi chưa có OCR → "[Tải gói nhận diện chữ (12 MB)]" và tiếp tục nhập ngay khi tải xong.
+
+## 6. Màn hình "Thành phần" (trong Cài đặt)
+
+Danh sách thẻ: tên, mô tả một dòng, trạng thái (Chưa tải / Đang tải 42% · 3,1 MB/s · còn 1 phút / Đã cài v3.8.5 / Có bản mới), dung lượng, nút [Tải] [Hủy] [Cập nhật] [Gỡ]. Tổng dung lượng đang dùng ở cuối.
+
+## 7. Tự cập nhật app
+
+- `tauri-plugin-updater`, endpoint `https://github.com/<owner>/bookup/releases/latest/download/latest.json` (do CI sinh).
+- Kiểm tra lúc khởi động (tối đa 1 lần/ngày) và nút "Kiểm tra cập nhật" trong Cài đặt › Giới thiệu.
+- Hộp thoại: phiên bản mới + ghi chú phát hành (tiếng Việt) + [Cập nhật & khởi động lại] [Để sau] [Bỏ qua bản này].
+- Gói cập nhật ký bằng khóa updater (khóa riêng chỉ nằm trong GitHub Secret `TAURI_SIGNING_PRIVATE_KEY`).
+- Thành phần tải thêm cập nhật độc lập theo `components.json`.
+
+## 8. Build & phát hành (CI/CD)
+
+### 8.1 `ci.yml` — mỗi push/PR
+
+Ma trận `windows-latest`, `macos-latest`, `ubuntu-22.04`: `cargo fmt --check`, `cargo clippy --workspace -- -D warnings`, `cargo test --workspace`, `cargo build -p bookup-app`. Linux cài `libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev`.
+
+### 8.2 `release.yml` — khi push tag `v*`
+
+- Dùng `tauri-apps/tauri-action` (CI được phép dùng Tauri CLI/Node; máy dev vẫn chỉ cần cargo).
+- Ma trận: Windows x64 (+ ARM64), macOS universal (`--target universal-apple-darwin`), Linux x64.
+- Ký số nếu có secret (`WINDOWS_*`/Azure Trusted Signing, `APPLE_CERTIFICATE`, `APPLE_ID`, `APPLE_TEAM_ID`...), notarize macOS.
+- Sinh `latest.json` cho updater; tạo GitHub Release **dạng nháp** với ghi chú từ `CHANGELOG.md`; người điều phối kiểm tra rồi mới publish.
+
+### 8.3 `voice-pack.yml` — thủ công hoặc khi đổi phiên bản `vieneu`
+
+Ma trận 4 nền tảng (`windows-x86_64`, `macos-aarch64`, `macos-x86_64`, `linux-x86_64`), dựng gói theo §4.4, upload asset, cập nhật và ký `components.json`.
+
+### 8.4 Phiên bản
+
+SemVer, nguồn duy nhất là `[workspace.package] version`; script/CI đồng bộ sang `tauri.conf.json`. `CHANGELOG.md` tiếng Việt.
+
+## 9. Cấu hình Tauri bundle (tham chiếu)
+
+```jsonc
+"bundle": {
+  "active": true,
+  "targets": ["nsis", "msi", "dmg", "app", "appimage", "deb", "rpm"],
+  "createUpdaterArtifacts": true,
+  "resources": { "resources/pdfium/*": "pdfium/" },
+  "fileAssociations": [
+    { "ext": ["epub"], "name": "EPUB", "role": "Viewer" },
+    { "ext": ["pdf"], "name": "PDF", "role": "Viewer" },
+    { "ext": ["docx"], "name": "Word", "role": "Viewer" }
+  ],
+  "windows": {
+    "webviewInstallMode": { "type": "embedBootstrapper" },
+    "nsis": { "installMode": "currentUser", "languages": ["Vietnamese", "English"], "displayLanguageSelector": false }
+  },
+  "macOS": { "minimumSystemVersion": "12.0" },
+  "linux": { "deb": { "depends": [] }, "appimage": { "bundleMediaFramework": false } }
+}
+```
+
+Mở file bằng "Mở bằng BookUp" → app nhận đường dẫn qua tham số dòng lệnh / sự kiện mở file (macOS `RunEvent::Opened`) → nhập sách và mở luôn màn hình đọc. Chỉ cho phép một tiến trình (`tauri-plugin-single-instance`): mở file khi app đang chạy thì chuyển file vào cửa sổ hiện có.
+
+(Tên trường phải kiểm lại theo phiên bản Tauri 2 thực tế khi làm.)
+
+## 10. Chia việc (sau khi PR VieNeu của S4 được merge)
+
+| Session | Phạm vi file | Nội dung |
+|---|---|---|
+| **S5 — Lõi đa nền tảng** | `crates/bookup-core/src/{import/pdf.rs, ocr.rs, winrt.rs, tts.rs (phần giọng hệ thống)}`, `.github/workflows/ci.yml` | pdfium thay WinRT render (§4.6), engine `ocrs` + Vision macOS (§4.5), giọng hệ thống macOS/Linux (§4.7), CI 3 OS xanh (§8.1) |
+| **S6 — Đóng gói & phát hành** | `src-tauri/tauri.conf.json`, `src-tauri/src/main.rs`/`lib.rs` (plugin updater, single-instance, mở file), `.github/workflows/release.yml`, `site/**`, `CHANGELOG.md` | §2, §3, §7, §8.2, §8.4, §9; trang tải; phát hành thử tag `v0.1.0-beta.1` dạng nháp |
+| **S7 — Thành phần tải thêm & wizard** | `crates/bookup-core/src/components.rs`, `tts/vieneu*` (phần cài), `src-tauri/src/commands.rs` (command thành phần), `ui/**` (wizard, màn hình Thành phần, gợi ý đúng lúc), `.github/workflows/voice-pack.yml` | §4.1–4.4, §5, §6, §8.3 |
+
+S5, S6, S7 chạy song song; chỗ chạm chung (`Cargo.toml` của core, `src-tauri/src/lib.rs`) người điều phối tự gộp khi merge.
+
+## 11. Tiêu chí hoàn thành chung
+
+Trên một máy sạch mỗi OS (VM Windows 11, macOS, Ubuntu 24.04):
+1. Vào trang tải → nút đúng OS → cài không cần lệnh nào.
+2. Mở app → wizard → tải giọng VieNeu bằng một nút → nghe được một đoạn tiếng Việt.
+3. Nhập một PDF scan tiếng Anh → app gợi ý tải OCR → bấm → nhập xong và đọc được.
+4. Nhấp đúp một file .epub trong trình quản lý file → mở thẳng trong BookUp.
+5. Phát hành bản vá → app cũ tự báo cập nhật và cập nhật thành công.
