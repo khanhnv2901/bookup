@@ -1,6 +1,6 @@
 //! `bookup` — CLI để kiểm thử lõi BookUp mà không cần giao diện.
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result};
 use bookup_core::{export, import, library::Library, ocr, translate, tts, ContentMode};
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
@@ -156,21 +156,14 @@ async fn run(cli: Cli) -> Result<()> {
             let mode: ContentMode = mode.parse()?;
             let book = lib.load_book(&id)?;
             let tr = lib.load_translation(&book, &settings.target_lang);
-            if mode == ContentMode::Bilingual {
-                bail!("speak chỉ hỗ trợ original hoặc translated");
-            }
             let all = bookup_core::model::resolve_content(&book, Some(&tr), mode);
             let c = all.get(chapter).with_context(|| format!("không có chương {chapter}"))?;
-            let voice = voice.unwrap_or_else(|| {
-                if mode == ContentMode::Original {
-                    settings.tts_voice_original.clone()
-                } else {
-                    settings.tts_voice.clone()
-                }
-            });
+            let book_lang = book.detect_language();
+            let langs = tts::chapter_langs(book_lang.as_deref(), &settings.target_lang, mode, &c.paragraphs);
+            let voice = voice.unwrap_or_default();
             let svc = tts::VieneuService::new(lib.root(), &settings);
             let started = std::time::Instant::now();
-            let result = tts::synthesize_long_with(&settings, &svc, &c.paragraphs, &voice, &|d, t| {
+            let result = tts::synthesize_long_with(&settings, &svc, &c.paragraphs, &voice, &langs, &|d, t| {
                 eprintln!("  đoạn {d}/{t}");
                 true
             })

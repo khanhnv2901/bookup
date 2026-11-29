@@ -22,7 +22,11 @@ use tauri_plugin_dialog::DialogExt;
 type Res<T> = Result<T, String>;
 
 fn aerr(e: anyhow::Error) -> String {
-    format!("{e:#}")
+    // Thiếu thành phần cần tải (vd giọng Kokoro): UI nhận diện tiền tố để gợi ý tải đúng lúc.
+    match e.downcast_ref::<tts::NeedsComponent>() {
+        Some(n) => format!("need-component:{}:{}", n.id, n.message),
+        None => format!("{e:#}"),
+    }
 }
 fn join_err(e: tokio::task::JoinError) -> String {
     format!("tác vụ nền bị lỗi: {e}")
@@ -68,6 +72,8 @@ struct AudiobookDone {
 #[derive(Serialize)]
 pub struct Voices {
     vieneu: Vec<VoiceInfo>,
+    /// Danh mục giọng Kokoro (cố định, liệt kê được trước khi tải mô hình).
+    kokoro: Vec<VoiceInfo>,
     system: Vec<SystemVoice>,
 }
 /// `VieneuStatus` của lõi + cờ đang cài (do app giữ).
@@ -92,6 +98,18 @@ struct VieneuSetupDone {
 pub struct Speech {
     mime: String,
     base64: String,
+}
+
+#[derive(Serialize)]
+pub struct LicenseSection {
+    title: String,
+    text: String,
+}
+#[derive(Serialize)]
+pub struct Licenses {
+    /// Đã cài gói giọng đọc (nơi chứa `LICENSES/`).
+    installed: bool,
+    sections: Vec<LicenseSection>,
 }
 
 // ---------- cài đặt ----------
@@ -124,7 +142,58 @@ pub async fn tts_voices(state: State<'_, AppState>) -> Res<Voices> {
     } else {
         state.vieneu.cached_voices()
     };
-    Ok(Voices { vieneu, system })
+    Ok(Voices { vieneu, kokoro: tts::kokoro_catalog(), system })
+}
+
+/// "Giới thiệu › Giấy phép bên thứ ba": nội dung `LICENSES/` trong gói giọng đọc (docs/TTS-Kokoro.md §7)
+/// và ghi chú giấy phép của mô hình Kokoro.
+#[tauri::command]
+pub async fn third_party_licenses(state: State<'_, AppState>) -> Res<Licenses> {
+    let root = state.library.root().to_path_buf();
+    tokio::task::spawn_blocking(move || {
+        const MAX_TOTAL: usize = 3 * 1024 * 1024;
+        let read = |p: &std::path::Path| std::fs::read_to_string(p).ok().filter(|t| !t.trim().is_empty());
+        let pack = root.join("components").join(tts::vieneu::PACK_ID);
+        let lic = pack.join("LICENSES");
+        let mut sections = Vec::new();
+        let mut total = 0usize;
+        let mut add = |title: String, text: String| {
+            if total + text.len() <= MAX_TOTAL {
+                total += text.len();
+                sections.push(LicenseSection { title, text });
+            }
+        };
+        if let Some(t) = read(&lic.join("README.txt")) {
+            add("Tổng quan".into(), t);
+        }
+        if let Some(t) = read(&lic.join("pip-licenses.md")) {
+            add("Báo cáo giấy phép các gói Python".into(), t);
+        }
+        let mut files: Vec<_> =
+            std::fs::read_dir(lic.join("files")).map(|d| d.flatten().map(|e| e.path()).collect()).unwrap_or_default();
+        // espeak-ng (GPL-3.0) lên đầu vì cần nêu rõ nhất.
+        files.sort_by_key(|p| (!p.to_string_lossy().contains("espeak-ng"), p.file_name().map(|n| n.to_os_string())));
+        for p in files {
+            if let Some(t) = read(&p) {
+                let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                add(name.trim_end_matches(".txt").trim_end_matches(".LICENSE").to_string(), t);
+            }
+        }
+        let kdir = tts::vieneu::kokoro_dir(&root);
+        if let Ok(d) = std::fs::read_dir(&kdir) {
+            for p in d.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "txt" || e == "md")) {
+                if let Some(t) = read(&p) {
+                    add(
+                        format!("Kokoro-82M ({})", p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
+                        t,
+                    );
+                }
+            }
+        }
+        Licenses { installed: pack.exists(), sections }
+    })
+    .await
+    .map_err(join_err)
 }
 
 // ---------- VieNeu (docs/TTS-VieNeu.md §4) ----------
@@ -271,13 +340,14 @@ async fn run_component_install(app: &AppHandle, id: &str) -> anyhow::Result<()> 
         let _ = app.emit("component-progress", p.clone());
     };
     let is_voice = id == tts::vieneu::PACK_ID;
+    let is_kokoro = id == tts::vieneu::KOKORO_ID;
     // Đã cài đúng phiên bản (vd lần trước chỉ lỗi ở bước tải mô hình) → bỏ qua tải gói.
     let manifest = state.components.fetch_manifest().await?;
     let current = manifest.components.iter().find(|c| c.id == id).map(|c| c.version.clone());
     let up_to_date = current.is_some() && state.components.installed_version(id) == current;
     if !up_to_date {
-        if is_voice {
-            state.vieneu.shutdown(); // gói cũ sắp bị thay
+        if is_voice || is_kokoro {
+            state.vieneu.shutdown(); // gói/mô hình cũ sắp bị thay (sidecar đang giữ file)
         }
         state.components.install(id, &state.cancel_component, &emit).await?;
     }
@@ -326,7 +396,7 @@ pub async fn component_remove(state: State<'_, AppState>, id: String) -> Res<u64
         return Err(format!("Đang tải \"{cur}\", hãy chờ xong hoặc hủy trước khi gỡ."));
     }
     let is_voice = id == tts::vieneu::PACK_ID;
-    if is_voice {
+    if is_voice || id == tts::vieneu::KOKORO_ID {
         state.vieneu.shutdown();
     }
     let root = state.library.root().to_path_buf();
@@ -629,25 +699,15 @@ pub async fn translate_text(state: State<'_, AppState>, text: String) -> Res<Str
 
 // ---------- sách nói ----------
 
-/// Giọng cần dùng: rỗng → giọng bản dịch trong cài đặt. Việc chọn engine (VieNeu hay Windows, theo
-/// tên giọng) nằm trong `tts::synthesize`, nên ở đây không cần ép engine như bản Edge trước đây.
-fn resolve_voice(settings: &Settings, voice: &str) -> String {
-    if voice.is_empty() {
-        settings.tts_voice.clone()
-    } else {
-        voice.to_string()
-    }
-}
-
 fn encode_audio(a: tts::Audio) -> Speech {
     Speech { mime: a.mime.to_string(), base64: base64::engine::general_purpose::STANDARD.encode(&a.bytes) }
 }
 
 #[tauri::command]
-pub async fn tts_speak(state: State<'_, AppState>, text: String, voice: Option<String>) -> Res<Speech> {
+pub async fn tts_speak(state: State<'_, AppState>, text: String, voice: Option<String>, lang: Option<String>) -> Res<Speech> {
     let settings = state.settings();
-    let voice = resolve_voice(&settings, voice.as_deref().unwrap_or(""));
-    let audio = tts::synthesize(&settings, &state.vieneu, &text, &voice).await.map_err(aerr)?;
+    let audio =
+        tts::synthesize(&settings, &state.vieneu, &text, voice.as_deref().unwrap_or(""), lang.as_deref()).await.map_err(aerr)?;
     Ok(encode_audio(audio))
 }
 
@@ -720,13 +780,10 @@ pub async fn export_audiobook(
     voice: Option<String>,
 ) -> Res<Option<String>> {
     let mode: ContentMode = mode.parse().map_err(aerr)?;
-    if mode == ContentMode::Bilingual {
-        return Err("Sách nói chỉ hỗ trợ bản gốc hoặc bản dịch.".into());
-    }
     let settings = state.settings();
     let book = state.library.load_book(&id).map_err(aerr)?;
     let tr = state.library.load_translation(&book, &settings.target_lang);
-    if mode == ContentMode::Translated && tr.translated_count() == 0 {
+    if mode != ContentMode::Original && tr.translated_count() == 0 {
         return Err("Sách chưa được dịch. Hãy dịch trước hoặc chọn bản gốc.".into());
     }
     let dir = {
@@ -736,13 +793,8 @@ pub async fn export_audiobook(
             .map_err(join_err)?
     };
     let Some(dir) = dir else { return Ok(None) };
-    let voice = voice.filter(|v| !v.is_empty()).unwrap_or_else(|| {
-        if mode == ContentMode::Original {
-            settings.tts_voice_original.clone()
-        } else {
-            settings.tts_voice.clone()
-        }
-    });
+    // Rỗng = chọn giọng theo ngôn ngữ từng đoạn (Cài đặt › Sách nói); khác rỗng = ép một giọng cho cả sách.
+    let voice = voice.unwrap_or_default();
     state.cancel_audiobook.store(false, Ordering::Relaxed);
     let out_dir = dir.clone();
     tauri::async_runtime::spawn(async move {
@@ -771,7 +823,7 @@ async fn run_audiobook(
     dir: &std::path::Path,
 ) -> anyhow::Result<()> {
     let state = app.state::<AppState>();
-    let voice = resolve_voice(settings, voice);
+    let book_lang = book.detect_language();
     let chapters = resolve_content(book, Some(tr), mode);
     let total = chapters.len();
     std::fs::create_dir_all(dir)?;
@@ -803,7 +855,8 @@ async fn run_audiobook(
             );
             !state.cancel_audiobook.load(Ordering::Relaxed)
         };
-        let audio = tts::synthesize_long_with(settings, &state.vieneu, &c.paragraphs, &voice, &progress).await?;
+        let langs = tts::chapter_langs(book_lang.as_deref(), &settings.target_lang, mode, &c.paragraphs);
+        let audio = tts::synthesize_long_with(settings, &state.vieneu, &c.paragraphs, voice, &langs, &progress).await?;
         let file = dir.join(format!("{:02} - {}.{}", i + 1, safe_name(&c.title), audio.extension()));
         std::fs::write(file, &audio.bytes)?;
     }

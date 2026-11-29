@@ -6,7 +6,14 @@ Ghi chú của mục khớp với phiên bản được dùng làm nội dung Re
 ## [Chưa phát hành]
 
 ### Mới
+- Giọng tiếng Anh **Kokoro** (offline, 54 giọng, nhóm Mỹ/Anh kèm điểm chất lượng); tiếng Việt vẫn dùng VieNeu.
+- Giọng đọc chọn **theo ngôn ngữ** của sách/đoạn; sách song ngữ khi xuất sách nói đổi giọng theo đoạn.
+- Thành phần tải thêm `voice-en-kokoro` (~190 MB), ô chọn trong wizard lần đầu, gợi ý tải đúng lúc khi bấm 🎧 ở sách tiếng Anh.
+- Cài đặt › Giới thiệu › Giấy phép bên thứ ba.
 - Đổi/di chuyển thư mục thư viện sang ổ khác (Cài đặt → Thư viện và bước "Thư viện" của wizard), có tiến độ; lỗi giữa chừng không mất dữ liệu.
+
+### Đổi
+- Cài đặt giọng: `tts_voice` / `tts_voice_original` thành `tts_voices` theo ngôn ngữ (tự di trú).
 
 ### Sửa
 - Giọng Windows được chọn đúng theo tên (David, Zira, Mark… nghe khác nhau).

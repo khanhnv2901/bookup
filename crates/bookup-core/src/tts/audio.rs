@@ -95,3 +95,35 @@ mod tests {
         assert!(mp3.starts_with(&[0xFF]) || mp3.starts_with(b"ID3"));
     }
 }
+
+/// Đổi tần số lấy mẫu PCM s16le mono bằng nội suy tuyến tính (đủ cho lời nói; dùng cho giọng hệ thống).
+pub fn resample_s16(pcm: &[u8], from: u32, to: u32) -> Vec<u8> {
+    if from == to || from == 0 || pcm.len() < 4 {
+        return pcm.to_vec();
+    }
+    let src: Vec<i16> = pcm.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes(*b)).collect();
+    let n = (src.len() as u64 * to as u64 / from as u64) as usize;
+    let mut out = Vec::with_capacity(n * 2);
+    for i in 0..n {
+        let pos = i as f64 * from as f64 / to as f64;
+        let k = pos as usize;
+        let frac = pos - k as f64;
+        let a = src[k.min(src.len() - 1)] as f64;
+        let b = src[(k + 1).min(src.len() - 1)] as f64;
+        out.extend_from_slice(&((a + (b - a) * frac).round() as i16).to_le_bytes());
+    }
+    out
+}
+
+#[cfg(test)]
+mod resample_tests {
+    use super::*;
+
+    #[test]
+    fn doi_tan_so() {
+        let pcm: Vec<u8> = (0..2205i16).flat_map(|i| (i * 10).to_le_bytes()).collect();
+        let out = resample_s16(&pcm, 22050, 24000);
+        assert_eq!(out.len() / 2, 2400);
+        assert_eq!(resample_s16(&pcm, 24000, 24000), pcm);
+    }
+}

@@ -1,6 +1,6 @@
 # Thiết kế: Giọng đọc tiếng Anh bằng Kokoro
 
-Phiên bản 1.0 — 2026-11-29. Bổ sung cho `TTS-VieNeu.md` và `DISTRIBUTION.md`.
+Phiên bản 1.1 — 2026-11-29 (thêm §10: thực hiện S8, chỗ khác thiết kế, số đo thật). Bổ sung cho `TTS-VieNeu.md` và `DISTRIBUTION.md`.
 
 **Quyết định của người dùng:** đọc tiếng Anh bằng **Kokoro**; tiếng Việt vẫn là **VieNeu**. Giọng hệ thống chỉ còn là dự phòng.
 
@@ -97,4 +97,50 @@ Khớp với `DISTRIBUTION.md` §4:
 ## 9. Chia việc
 
 - **S7 (đang chạy)**: chỉ thêm `kokoro-onnx==0.6.1` vào gói runtime và mục `voice-en-kokoro` vào `components.json` + workflow mirror mô hình (§4). Không làm engine.
-- **S8 (sau khi S7 merge)**: toàn bộ phần còn lại — sidecar hai engine, settings/di trú, nhận diện ngôn ngữ, Tauri, UI, giấy phép, kiểm thử §8.
+- **S8 (đã làm, xem §10)**: toàn bộ phần còn lại — sidecar hai engine, settings/di trú, nhận diện ngôn ngữ, Tauri, UI, giấy phép, kiểm thử §8.
+
+---
+
+## 10. Thực hiện (S8) — chỗ khác thiết kế và kết quả kiểm chứng
+
+Cập nhật 2026-11-29 (S8). Phần trên giữ nguyên làm thiết kế; dưới đây là những gì **khác** khi làm thật.
+
+### 10.1 Khác thiết kế
+
+- **Tên module/kiểu**: giữ `tts::vieneu` và `VieneuService`, thêm `pub type VoiceService = VieneuService` (và `tts::Engine { Vieneu, Kokoro }`). Đổi tên hẳn module sẽ làm phình diff mà không đổi hành vi; việc này để dọn dẹp sau.
+- **Nạp lười thật sự**: sidecar khởi động không nạp engine nào. `GET /health?load=<engine>` (và mọi yêu cầu cần engine đó) kích hoạt nạp nền; trạng thái từng engine ở `engines.<tên>.status` = `idle | loading | downloading | ok | error | not_installed`. Các trường gốc của `/health` (`status`, `progress`, `mode`, `sample_rate`) phản chiếu VieNeu để tương thích bản cũ; Rust đọc `engines` và rơi về trường gốc nếu server không có (server `external` cũ). Cờ `--preload vieneu,kokoro` để nạp ngay khi khởi động (CI dùng `--preload vieneu` cho smoke test).
+- **`not_installed` tự hồi phục**: Kokoro chưa có file mô hình thì báo `not_installed`; tải xong thành phần, lần gọi `?load=kokoro` kế tiếp tự nạp, **không cần khởi động lại sidecar**. Cài/gỡ/thay `voice-en-kokoro` (và `voice-vieneu`) vẫn dừng sidecar trước vì nó đang giữ file mở.
+- **Danh mục giọng Kokoro cố định trong Rust** (`tts::kokoro_catalog()`, 28 giọng tiếng Anh với điểm theo VOICES.md): UI liệt kê và nghe thử được trước khi mô hình được nạp; sidecar vẫn trả `/v1/voices?engine=kokoro` (id, `lang` = `en-us|en-gb`, `gender`, `grade`) và lỗi nếu chọn giọng không có. Chỉ liệt kê giọng tiếng Anh (`a*`/`b*`); các giọng ngoài tiếng Anh chưa dùng ở v1.
+- **Không có tùy chọn chất lượng (§4)**: chỉ phát hành `kokoro-v1.0.fp16.onnx`. Số đo ở §10.2 cho thấy bản int8 **chậm hơn fp16 ~6 lần** trên máy đo (không có VNNI) nên không thể là lựa chọn "máy yếu"; sidecar vẫn nhận file `int8`/`fp32` nếu có trong thư mục (ưu tiên fp16) để mở đường sau này.
+- **Thiếu thành phần → lỗi có kiểu**: `tts::NeedsComponent { id, message }`; Tauri trả chuỗi lỗi `need-component:<id>:<thông báo>` để UI hiện hộp thoại "Tải giọng tiếng Anh (190 MB)" (kèm nút "Dùng giọng hệ thống") thay vì tự lặng lẽ đọc bằng giọng khác. Lỗi khác của engine neural vẫn rơi về giọng hệ thống **cùng ngôn ngữ** (Kokoro → tiếng Anh).
+- **Nhận diện ngôn ngữ**: `whatlang` trả độ tin cậy thấp một cách bất ngờ với câu tiếng Anh ngắn (≈0,32 cho một câu 14 từ), nên ngưỡng là `is_reliable() || confidence > 0,25`, và đoạn < 12 chữ cái không được nhận diện (chọn theo chế độ: gốc → ngôn ngữ sách; dịch → `target_lang`; song ngữ → đoạn chẵn là gốc, lẻ là dịch). Ngôn ngữ cả sách lấy mẫu ~6000 ký tự từ các đoạn dài; `Book.language` lưu vào `book.json`, sách cũ được tính lại và ghi lại ở lần mở đầu tiên (`Library::load_book`).
+- **Xuất sách nói song ngữ**: `export_audiobook` nhận cả chế độ `bilingual`; mỗi đoạn dùng giọng theo ngôn ngữ của đoạn, ghép PCM 24 kHz (khoảng lặng 350 ms) rồi mã hóa MP3. Giọng hệ thống trong sách nói dài: WAV từng đoạn được giải ra PCM và nội suy về 24 kHz (`audio::resample_s16`) để nối được với đoạn neural. `speed` = `1 + tts_rate/100` (0,5–2,0) chỉ Kokoro dùng; nghe trực tiếp vẫn dùng `playbackRate` ở UI.
+- **Wizard**: ô Kokoro là hộp chọn riêng (mặc định chọn), tải tuần tự sau gói VieNeu; mẫu nghe thử `ui/assets/voice-sample-kokoro.mp3` do chính Kokoro `af_heart` sinh ra.
+- **Giấy phép**: command `third_party_licenses` đọc `components/voice-vieneu/LICENSES/` (README, `pip-licenses.md`, từng file LICENSE; espeak-ng GPL-3.0 xếp đầu) và các file `.txt/.md` ở `components/voice-en-kokoro/`; hiển thị ở Cài đặt › Giới thiệu › Giấy phép bên thứ ba.
+- **CI**: `build_pack.py` chép `voice_server.py` + `vieneu_server.py` (alias); smoke test dùng `--preload vieneu` và kiểm thêm một câu `kokoro:af_heart` ở chế độ `--fake`. Workflow kích hoạt theo `sidecar/*.py`.
+- **Lỗi có sẵn: liệt kê giọng WinRT từ nhiều luồng**: `winrt::system_voices()` gây `STATUS_ACCESS_VIOLATION` khi gọi lần hai từ một luồng khác sau khi luồng đầu đã thoát (tái hiện bằng test tối giản, không liên quan Kokoro). Vì chọn giọng theo ngôn ngữ gọi hàm này cho mỗi đoạn, `tts::system_voices()` nay nhớ tạm kết quả 30 giây (chỉ lần đầu chạm WinRT). Nguyên nhân gốc trong `winrt.rs` chưa tìm ra; `speak_wav` từ nhiều luồng chưa được kiểm.
+- **Lỗi có sẵn trên `main` đã sửa kèm**: `ui/js/settings.js` có ký tự xuống dòng thật bên trong chuỗi `split('\n')` (nút "Kiểm tra cập nhật") làm cả module báo `SyntaxError` và UI không khởi động được.
+
+### 10.2 Kết quả kiểm chứng thật (máy: Intel i5-10500T 6 nhân/12 luồng 2,3 GHz, Windows 10, Python 3.12.7, onnxruntime 1.32.0)
+
+Gói: `voice-vieneu-windows-x86_64` từ Release nháp `components-test` (bản cũ chưa có `kokoro-onnx`, nên cài thêm `kokoro-onnx==0.6.1` vào đúng Python của gói — tương đương gói CI mới), mô hình `kokoro-v1.0.fp16.onnx` + `voices-v1.0.bin` tải từ release kokoro-onnx, sha256 khớp giá trị ghim trong `build_pack.py`. Không cài `espeak-ng` hệ thống (máy không có `espeak-ng`/`espeak` trong PATH): Kokoro vẫn phiên âm được nhờ `espeakng-loader` đi kèm wheel.
+
+| Phép đo | Kết quả |
+|---|---|
+| Khởi động sidecar + nạp Kokoro (fp16) | 3,1 giây |
+| Đọc 4 đoạn tiếng Anh (~140 ký tự/đoạn) qua Rust → HTTP, `af_heart` | 30,5 giây âm thanh trong 14,4 giây → **RTF 0,47** |
+| Như trên, `bm_george` | 32,9 giây âm thanh trong 13,9 giây → **RTF 0,42** |
+| Python trực tiếp, fp16, 3 lần (đã làm nóng) | `af_heart` 0,79 / 0,47 / 0,48; `bm_george` 0,51 / 0,53 / 0,62 |
+| Python trực tiếp, **int8**, 3 lần | `af_heart` 4,7 / 3,9 / 3,4; `bm_george` 3,2 / 2,9 / 2,9 (chậm hơn thời gian thực; CPU này không có VNNI và onnxruntime báo thiếu nhiều kernel CPU) |
+| Nạp VieNeu v3turbo (lần đầu, gồm tải mô hình ~450 MB từ Hugging Face) | ~62 giây |
+| Xuất sách nói **song ngữ** (4 đoạn Anh/Việt xen kẽ, đổi giọng Kokoro ↔ VieNeu theo đoạn) | 102 giây gồm cả lần nạp VieNeu ở trên → MP3 216 KB; ngôn ngữ từng đoạn nhận diện đúng `[en, vi, en, vi]` |
+
+Ghi chú: RTF dưới 1 nghĩa là tổng hợp nhanh hơn thời gian thực; 0,4–0,6 nghĩa là 1 giờ sách nói mất khoảng 25–35 phút tổng hợp trên CPU này. Các tệp kết quả (WAV `af_heart`, `bm_george`, MP3 song ngữ) nằm ngoài repo.
+
+### 10.3 Chưa kiểm chứng
+
+- Chưa chạy gói CI **mới** (có `kokoro-onnx` + `LICENSES/` dựng sẵn) trên macOS/Linux; CI `voice-pack.yml` sẽ kiểm khi chạy.
+- Chưa thử trên máy Windows "sạch" hoàn toàn (không có Visual C++ runtime…); chỉ xác nhận không có `espeak-ng` hệ thống trên máy đo.
+- Màn "Giấy phép bên thứ ba" chỉ kiểm bằng mock; với `LICENSES/` thật cần gói CI mới.
+- Giọng hệ thống macOS/Linux trong sách nói song ngữ (phần của S5) chưa chạy thật ở đây.
+- Giao diện Tauri thật chưa chạy bằng tay; UI được kiểm bằng `mock.js` trong trình duyệt.

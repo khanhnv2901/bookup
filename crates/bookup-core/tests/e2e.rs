@@ -189,7 +189,7 @@ async fn nhap_dich_nghe_xuat_va_doi_thu_muc() {
     // 3. Audio bằng sidecar --fake
     let svc = VieneuService::new(&lib_root, &settings);
     let all = resolve_content(&epub_book, Some(&tr), ContentMode::Translated);
-    let a = tts::synthesize_long_with(&settings, &svc, &all[0].paragraphs, "Hải Đăng", &|_, _| true).await.unwrap();
+    let a = tts::synthesize_long_with(&settings, &svc, &all[0].paragraphs, "Hải Đăng", &[], &|_, _| true).await.unwrap();
     svc.shutdown();
     match a.mime {
         "audio/mpeg" => assert!(a.bytes.starts_with(b"ID3") || a.bytes[0] == 0xFF, "MP3 sai header"),

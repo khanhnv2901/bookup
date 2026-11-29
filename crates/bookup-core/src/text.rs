@@ -383,3 +383,86 @@ mod tests {
         assert_eq!(slugify("Đắc Nhân Tâm: Bản đầy đủ"), "dac-nhan-tam-ban-day-du");
     }
 }
+
+// ---------- nhận diện ngôn ngữ (docs/TTS-Kokoro.md §3) ----------
+
+/// Đổi mã ISO 639-3 của `whatlang` sang ISO 639-1 cho các ngôn ngữ thường gặp; còn lại giữ mã 3 ký tự.
+fn iso1(lang: whatlang::Lang) -> String {
+    use whatlang::Lang::*;
+    match lang {
+        Eng => "en",
+        Vie => "vi",
+        Cmn => "zh",
+        Jpn => "ja",
+        Kor => "ko",
+        Fra => "fr",
+        Deu => "de",
+        Spa => "es",
+        Ita => "it",
+        Por => "pt",
+        Rus => "ru",
+        Nld => "nl",
+        Pol => "pl",
+        Tur => "tr",
+        Ukr => "uk",
+        Ara => "ar",
+        Hin => "hi",
+        Tha => "th",
+        Ind => "id",
+        Swe => "sv",
+        other => return other.code().to_string(),
+    }
+    .to_string()
+}
+
+/// Đoán ngôn ngữ của một đoạn chữ (mã ISO 639-1). Trả `None` khi quá ngắn hoặc không đủ tin cậy.
+pub fn detect_lang(text: &str) -> Option<String> {
+    let t = text.trim();
+    if t.chars().filter(|c| c.is_alphabetic()).count() < 12 {
+        return None;
+    }
+    let info = whatlang::detect(t)?;
+    (info.is_reliable() || info.confidence() > 0.25).then(|| iso1(info.lang()))
+}
+
+/// Ngôn ngữ của cả sách: lấy mẫu vài đoạn đầu/giữa/cuối (tối đa ~6000 ký tự) rồi đoán.
+pub fn detect_book_lang<'a>(paragraphs: impl Iterator<Item = &'a String>) -> Option<String> {
+    let all: Vec<&String> = paragraphs.filter(|p| p.chars().count() >= 40).collect();
+    if all.is_empty() {
+        return None;
+    }
+    let step = (all.len() / 40).max(1);
+    let mut sample = String::new();
+    for p in all.iter().step_by(step) {
+        sample.push_str(p);
+        sample.push('\n');
+        if sample.len() > 6000 {
+            break;
+        }
+    }
+    let info = whatlang::detect(&sample)?;
+    Some(iso1(info.lang()))
+}
+
+/// Mã ngôn ngữ chuẩn hóa về 2 ký tự đầu, chữ thường: "en-US" → "en", "vi-VN" → "vi".
+pub fn lang_base(code: &str) -> String {
+    let c = code.trim().to_ascii_lowercase();
+    c.split(['-', '_']).next().unwrap_or("").to_string()
+}
+
+#[cfg(test)]
+mod lang_tests {
+    use super::*;
+
+    #[test]
+    fn nhan_dien_anh_viet_trung() {
+        assert_eq!(
+            detect_lang("She opened the window and listened to the rain falling softly on the garden.").as_deref(),
+            Some("en")
+        );
+        assert_eq!(detect_lang("Hôm nay trời đẹp nên chúng tôi cùng nhau đi dạo quanh hồ Hoàn Kiếm.").as_deref(), Some("vi"));
+        assert_eq!(detect_lang("今天天气很好，我们一起去公园散步，然后在湖边喝茶聊天。").as_deref(), Some("zh"));
+        assert_eq!(detect_lang("Hi"), None);
+        assert_eq!(lang_base("en-US"), "en");
+    }
+}

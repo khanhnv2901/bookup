@@ -107,15 +107,15 @@ Cài `pip install vieneu` trên máy người dùng dễ hỏng (thiếu Python,
 
 1. Lấy Python độc lập (python-build-standalone 3.12, bản `install_only`) cho từng nền tảng.
 2. `pip install vieneu==<bản đã kiểm chứng>` **thẳng vào Python đó** (không dùng venv để thư mục di chuyển được).
-3. Chép `sidecar/vieneu_server.py`.
+3. Chép `sidecar/voice_server.py` và `sidecar/vieneu_server.py` (alias tên cũ).
 4. Chạy kiểm thử khói: khởi động sidecar `--fake` và một lần tổng hợp thật ngắn (nếu runner đủ RAM).
 5. Nén `tar.zst`, tính sha256, đính kèm vào release, cập nhật `components.json`.
 
-Trên máy người dùng: app tải gói → giải nén vào `<data>/components/voice-vieneu/` → chạy `<pack>/python/bin/python3 vieneu_server.py` (Windows: `python\python.exe`; app luôn chạy bản `vieneu_server.py` nhúng trong app, không phải bản trong gói, để cập nhật sidecar không cần dựng lại gói). Mô hình tải từ Hugging Face ngay sau khi cài gói (pha `model` của `component-progress`), vào `<data>/vieneu/hf` (`HF_HOME`). Sidecar báo tiến độ qua `/health` → `{"status":"downloading","progress":0.42}`: nó theo dõi dung lượng cache HF so với `--size-hint-mb` (Turbo 450, Nano 282), không phụ thuộc cách `vieneu` tải.
+Trên máy người dùng: app tải gói → giải nén vào `<data>/components/voice-vieneu/` → chạy `<pack>/python/bin/python3 voice_server.py` (Windows: `python\python.exe`; app luôn chạy bản `voice_server.py` nhúng trong app, không phải bản trong gói, để cập nhật sidecar không cần dựng lại gói). Mô hình tải từ Hugging Face ngay sau khi cài gói (pha `model` của `component-progress`), vào `<data>/vieneu/hf` (`HF_HOME`). Sidecar báo tiến độ qua `/health` → `{"status":"downloading","progress":0.42}`: nó theo dõi dung lượng cache HF so với `--size-hint-mb` (Turbo 450, Nano 282), không phụ thuộc cách `vieneu` tải.
 
 **Triển khai (`voice-pack.yml` + `.github/scripts/build_pack.py`, `make_manifest.py`):**
 - Python: python-build-standalone 3.12 `install_only` (bản mới nhất của release `astral-sh/python-build-standalone`); pip cài `vieneu==3.8.5`. macOS Intel ghim thêm `numba==0.62.1 llvmlite==0.45.1` vì numba mới nhất không còn wheel x86_64.
-- Gói runtime còn có `kokoro-onnx==0.6.1` (cùng Python với `vieneu`; engine Kokoro do S8 làm). Smoke test `import kokoro_onnx` và phiên âm bằng espeak-ng đi kèm wheel `espeakng-loader` (không cần cài gì vào hệ thống) trên cả 4 nền tảng. Thư mục `LICENSES/` trong gói: báo cáo `pip-licenses` (md + json), file LICENSE từng gói, và `espeak-ng.COPYING.txt` (GPL-3.0-or-later; wheel không kèm giấy phép nên CI tải từ nguồn chính thức).
+- Gói runtime còn có `kokoro-onnx==0.6.1` (cùng Python với `vieneu`; engine Kokoro: S8, `TTS-Kokoro.md`). Smoke test `import kokoro_onnx` và phiên âm bằng espeak-ng đi kèm wheel `espeakng-loader` (không cần cài gì vào hệ thống) trên cả 4 nền tảng. Thư mục `LICENSES/` trong gói: báo cáo `pip-licenses` (md + json), file LICENSE từng gói, và `espeak-ng.COPYING.txt` (GPL-3.0-or-later; wheel không kèm giấy phép nên CI tải từ nguồn chính thức).
 - Thành phần `voice-en-kokoro` (`build_pack.py kokoro`): tải 2 file mô hình từ release `model-files-v1.1` của kokoro-onnx, kiểm sha256 ghim sẵn trong script (lệch → CI lỗi), đóng `tar.zst` mirror trên Release của BookUp, cài vào `components/voice-en-kokoro/`; khóa nền tảng `any`.
 - Kiểm thử khói: `--fake` (bắt buộc) và tổng hợp thật mô hình Nano (tải ~280 MB; chỉ cảnh báo nếu hỏng vì lỗi mạng Hugging Face).
 - Job `publish` sinh `components.json`, ký bằng `tauri signer sign` nếu có secret `TAURI_SIGNING_PRIVATE_KEY` (không có → cảnh báo, manifest không ký, app sẽ từ chối), rồi tạo/cập nhật Release `release_tag`. Push lên `main` (đổi sidecar/script) chỉ kiểm tra dựng; phát hành thật chỉ khi chạy thủ công (`workflow_dispatch`, tùy chọn `draft`).

@@ -36,7 +36,7 @@ const progress = new Map();     // id -> Progress
 for (const s of SAMPLE_BOOKS) {
   books.set(s.id, {
     id: s.id, title: s.title, author: s.author, source_file: `C:\\Sach\\${s.title}.${s.format}`,
-    format: s.format, imported_at: '2026-11-20T08:30:00+07:00', ocr_pages: s.ocr_pages,
+    format: s.format, imported_at: '2026-11-20T08:30:00+07:00', ocr_pages: s.ocr_pages, language: s.vi ? 'en' : 'vi',
     chapters: s.chapters.map((c) => ({ title: c.title, paragraphs: [...c.p] })),
   });
   const tr = { lang: 'vi', chapter_titles: s.chapters.map(() => null), chapters: s.chapters.map((c) => c.p.map(() => null)) };
@@ -56,25 +56,37 @@ let settings = {
   openai_base_url: 'https://api.openai.com/v1', openai_api_key: '', openai_model: 'gpt-4o-mini',
   tts_engine: 'vieneu', vieneu_mode: 'managed', vieneu_model: 'v3turbo', vieneu_precision: 'fp32',
   vieneu_url: 'http://127.0.0.1:8000', vieneu_api_key: '',
-  tts_voice: 'Hải Đăng', tts_voice_original: 'Hải Đăng', tts_rate: 0,
+  tts_voices: { vi: 'vieneu:Hải Đăng', en: 'kokoro:af_heart' }, tts_rate: 0,
   ocr: { engine: 'auto', tesseract_path: '', tesseract_langs: 'eng', windows_lang: '', min_chars_per_page: 30 },
 };
 
 // Giả lập VieNeu: bắt đầu ở trạng thái "chưa cài" để xem được luồng cài đặt.
+const vi = (id, label, custom = false) => ({ id: `vieneu:${id}`, label, custom, engine: 'vieneu', lang: 'vi', gender: '', grade: '' });
 const VIENEU_VOICES = [
-  { id: 'Hải Đăng', label: '⭐ Hải Đăng — Nam · Bắc · Phong cách tự nhiên', custom: false },
-  { id: 'Trúc Ly', label: '⭐ Trúc Ly — Nữ · Bắc · Phong cách tự nhiên', custom: false },
-  { id: 'Thiện Minh', label: '⭐ Thiện Minh — Nam · Bắc · Phong cách kể chuyện', custom: false },
-  { id: 'Quang Sơn', label: 'Quang Sơn — Nam · Trung · Phong cách tự nhiên', custom: false },
-  { id: 'Ngọc Trân', label: 'Ngọc Trân — Nữ · Trung · Phong cách tự nhiên', custom: false },
-  { id: 'Thái Sơn', label: 'Thái Sơn — Nam · Nam · Phong cách kể chuyện', custom: false },
-  { id: 'Kim Thanh', label: 'Kim Thanh — Nữ · Nam · Phong cách đọc truyện', custom: false },
+  vi('Hải Đăng', '⭐ Hải Đăng — Nam · Bắc · Phong cách tự nhiên'),
+  vi('Trúc Ly', '⭐ Trúc Ly — Nữ · Bắc · Phong cách tự nhiên'),
+  vi('Thiện Minh', '⭐ Thiện Minh — Nam · Bắc · Phong cách kể chuyện'),
+  vi('Quang Sơn', 'Quang Sơn — Nam · Trung · Phong cách tự nhiên'),
+  vi('Ngọc Trân', 'Ngọc Trân — Nữ · Trung · Phong cách tự nhiên'),
+  vi('Thái Sơn', 'Thái Sơn — Nam · Nam · Phong cách kể chuyện'),
+  vi('Kim Thanh', 'Kim Thanh — Nữ · Nam · Phong cách đọc truyện'),
 ];
+// Danh mục giọng Kokoro (cố định, như backend thật): [tên, điểm]
+const KOKORO_VOICES = [
+  ['af_heart', 'A'], ['af_bella', 'A-'], ['af_nicole', 'B-'], ['af_aoede', 'C+'], ['af_kore', 'C+'], ['af_sarah', 'C+'], ['af_alloy', 'C'], ['af_nova', 'C'],
+  ['am_fenrir', 'C+'], ['am_michael', 'C+'], ['am_puck', 'C+'], ['am_echo', 'D'], ['am_adam', 'F+'],
+  ['bf_emma', 'B-'], ['bf_isabella', 'C'], ['bf_alice', 'D'], ['bm_fable', 'C'], ['bm_george', 'C'], ['bm_lewis', 'D+'],
+].map(([n, g]) => ({
+  id: `kokoro:${n}`, label: n.slice(3).replace(/^./, (c) => c.toUpperCase()), custom: false, engine: 'kokoro',
+  lang: n[0] === 'a' ? 'en-us' : 'en-gb', gender: n[1] === 'f' ? 'female' : 'male', grade: g,
+}));
+const kokoro = { installed: false, running: false };
 const vieneu = { installed: false, installing: false, running: false, loading: false, customVoices: [] };
 const vieneuStatus = () => ({
   installed: settings.vieneu_mode === 'external' || vieneu.installed,
   running: vieneu.running, loading: vieneu.loading, installing: vieneu.installing,
   url: vieneu.running ? 'http://127.0.0.1:51234' : null, mode: settings.vieneu_mode, error: null,
+  kokoro: { installed: kokoro.installed, running: kokoro.running, loading: false, error: null },
 });
 async function vieneuEnsure() {
   if (!vieneuStatus().installed) throw new Error('VieNeu chưa được cài. Hãy bấm «Cài VieNeu» trong Cài đặt › Sách nói.');
@@ -96,6 +108,9 @@ const comps = [
   { id: 'voice-vieneu', title: 'Giọng đọc tiếng Việt VieNeu', description: 'Đọc sách thành tiếng Việt tự nhiên, chạy hoàn toàn trên máy bạn, không cần mạng sau khi tải.',
     license: 'Apache-2.0 (mã nguồn VieNeu-TTS); xem model card của mô hình', version: '3.8.5-1', installedVersion: null, state: 'absent', available: true,
     size: 183500000, extraDownloadMb: 450, installedBytes: 0 },
+  { id: 'voice-en-kokoro', title: 'Giọng đọc tiếng Anh Kokoro', description: 'Đọc sách tiếng Anh tự nhiên (54 giọng, chủ yếu Mỹ và Anh), chạy ngoại tuyến trên CPU.',
+    license: 'Apache-2.0 (Kokoro-82M); espeak-ng GPL-3.0 đi kèm gói giọng đọc', version: '1.0-fp16', installedVersion: null, state: 'absent', available: true,
+    size: 192000000, extraDownloadMb: 0, installedBytes: 0 },
   { id: 'ocr-latin', title: 'Nhận diện chữ (Anh, Pháp, Đức…)', description: 'Đọc chữ trong sách scan và ảnh (chữ Latin), chạy ngoại tuyến.',
     license: 'MIT/Apache-2.0 (ocrs)', version: '1', installedVersion: null, state: 'absent', available: true, size: 12300000, extraDownloadMb: 0, installedBytes: 0 },
 ];
@@ -131,6 +146,7 @@ async function compInstallMock(id) {
     }
     vieneu.installed = true;
   }
+  if (id === 'voice-en-kokoro') kokoro.installed = true;
   Object.assign(c, { installedVersion: c.version, state: 'installed', installedBytes: c.size * 2 });
   finish({ ok: true });
 }
@@ -230,7 +246,16 @@ export async function invoke(cmd, args = {}) {
     case 'ocr_status': return { tesseract_path: null, tesseract_langs: [], windows_available: true, windows_langs: ['vi-VN', 'en-US'], active: 'windows' };
     case 'tts_voices': return {
       vieneu: vieneu.installed ? clone([...VIENEU_VOICES, ...vieneu.customVoices]) : [],
+      kokoro: clone(KOKORO_VOICES),
       system: clone(SYSTEM_VOICES),
+    };
+    case 'third_party_licenses': return {
+      installed: vieneu.installed,
+      sections: vieneu.installed ? [
+        { title: 'Tổng quan', text: 'Giấy phép của các thành phần trong gói giọng đọc BookUp.\n- espeak-ng (GPL-3.0-or-later): https://github.com/espeak-ng/espeak-ng\n- Python: giấy phép PSF.' },
+        { title: 'espeak-ng.COPYING', text: 'GNU GENERAL PUBLIC LICENSE\nVersion 3, 29 June 2007\n(… nội dung mô phỏng …)' },
+        { title: 'kokoro-onnx-0.6.1', text: 'MIT License\n(… nội dung mô phỏng …)' },
+      ] : [],
     };
     case 'components_list': return { components: clone(comps), installing: compBusy, platform: 'windows-x86_64' };
     case 'component_install':
@@ -241,6 +266,7 @@ export async function invoke(cmd, args = {}) {
       const c = comps.find((x) => x.id === args.id); const freed = c.installedBytes;
       Object.assign(c, { installedVersion: null, state: 'absent', installedBytes: 0 });
       if (c.id === 'voice-vieneu') { vieneu.installed = false; vieneu.running = false; }
+      if (c.id === 'voice-en-kokoro') { kokoro.installed = false; kokoro.running = false; }
       return freed;
     }
     case 'take_pending_open_files': return [];
@@ -309,8 +335,13 @@ export async function invoke(cmd, args = {}) {
     case 'translate_text': await sleep(500); return '(Bản dịch thử) Xin chào, đây là câu dịch mẫu.';
     case 'tts_speak': {
       // Chưa cài VieNeu: bản thật rơi về giọng Windows; mock bắt chước bằng speechSynthesis.
-      if (vieneuStatus().installed && !String(args.voice || '').startsWith('Microsoft')) await vieneuEnsure();
-      const json = JSON.stringify({ text: args.text, voice: args.voice || '' });
+      const lang = args.lang || 'vi';
+      const voice = args.voice || settings.tts_voices[lang] || '';
+      if (voice.startsWith('kokoro:')) {
+        if (!kokoro.installed) throw new Error('need-component:voice-en-kokoro:Chưa có giọng tiếng Anh (Kokoro). Hãy tải thành phần «Giọng tiếng Anh» (~190 MB).');
+        if (!kokoro.running) { await sleep(1200); kokoro.running = true; }
+      } else if (vieneuStatus().installed && !voice.startsWith('Microsoft')) await vieneuEnsure();
+      const json = JSON.stringify({ text: args.text, voice, lang });
       const bytes = new TextEncoder().encode(json);
       let bin = ''; bytes.forEach((b) => { bin += String.fromCharCode(b); });
       return { mime: 'application/x-mock-speech', base64: btoa(bin) };
@@ -379,7 +410,7 @@ async function importBook(path) {
 /** Đối tượng giống HTMLAudioElement. Nếu trình duyệt không có giọng thì giả lập thời lượng bằng bộ đếm giờ. */
 class MockAudio {
   constructor(payload) {
-    this.text = payload.text; this.voice = payload.voice || '';
+    this.text = payload.text; this.voice = payload.voice || ''; this.langCode = payload.lang || '';
     this.playbackRate = 1; this.onended = null; this.onerror = null;
     this._timer = null; this._utt = null; this._paused = false; this._done = false; this._remain = 0;
   }
@@ -392,7 +423,7 @@ class MockAudio {
     const ss = typeof speechSynthesis !== 'undefined' ? speechSynthesis : null;
     if (this._paused && this._utt && ss) { this._paused = false; ss.resume(); return; }
     if (this._paused && !this._utt) { this._paused = false; this._timer = setTimeout(() => this._finish(), this._remain); return; }
-    const lang = (this.voice.match(/^[a-z]{2}-[A-Z]{2}/) || ['vi-VN'])[0];
+    const lang = (this.voice.match(/^[a-z]{2}-[A-Z]{2}/) || [this.langCode === 'en' ? 'en-US' : 'vi-VN'])[0];
     const estimate = Math.max(800, (this.text.length / 15) * 1000 / this.playbackRate);
     const voices = ss ? ss.getVoices() : [];
     if (ss && voices.length) {

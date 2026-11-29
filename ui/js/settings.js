@@ -3,7 +3,7 @@ import { api } from './api.js';
 import { state } from './state.js';
 import { h, clear, icon, toastError, toast, errMsg, store } from './util.js';
 import { topbar } from './chrome.js';
-import { groupVoices } from './voices.js';
+import { groupVoices, groupKokoro, systemFor } from './voices.js';
 import { componentsPanel } from './components.js';
 import { libraryPanel } from './libloc.js';
 import { checkUpdateManually } from './updates.js';
@@ -22,7 +22,7 @@ export async function renderSettings(host) {
   try {
     [s, ocr, voices, vstat] = await Promise.all([
       api.getSettings(), api.ocrStatus().catch(() => null),
-      api.ttsVoices().catch(() => ({ vieneu: [], system: [] })),
+      api.ttsVoices().catch(() => ({ vieneu: [], kokoro: [], system: [] })),
       api.vieneuStatus().catch(() => null)]);
   } catch (e) { toastError('Không tải được cài đặt', e); return; }
   state.settings = s;
@@ -96,16 +96,21 @@ function paint(inner, s, ocr, voices) {
   // ---- Sách nói ----
   const sys = (voices.system || []).map((v) => [v.name, `${v.name} (${v.lang})`]);
   const vn = voices.vieneu || [];
-  const vieneuSel = (key) => {
-    const groups = groupVoices(vn);
-    const cur = s[key];
-    const known = vn.some((v) => v.id === cur) || sys.some(([n]) => n === cur);
-    return h('select', { onchange: (e) => { s[key] = e.target.value; dirty(); } },
+  s.tts_voices = s.tts_voices || {};
+  // Ô chọn giọng cho một ngôn ngữ: giọng neural của engine (VieNeu / Kokoro) + giọng hệ thống cùng ngôn ngữ.
+  const voiceSel = (lang) => {
+    const cur = s.tts_voices[lang] || '';
+    const groups = lang === 'vi' ? groupVoices(vn) : lang === 'en' ? groupKokoro(voices.kokoro) : [];
+    const sysList = systemFor(voices.system, lang);
+    const known = groups.some((g) => g.voices.some((v) => v.id === cur)) || sysList.some((v) => v.name === cur);
+    return h('select', { onchange: (e) => { s.tts_voices[lang] = e.target.value; dirty(); } },
       !known && cur ? h('option', { value: cur, selected: true }, cur) : null,
       ...groups.map((g) => h('optgroup', { label: g.label }, g.voices.map((v) => h('option', { value: v.id, selected: v.id === cur }, v.label)))),
-      sys.length ? h('optgroup', { label: 'Giọng Windows' }, sys.map(([n, l]) => h('option', { value: n, selected: n === cur }, l))) : null);
+      sysList.length ? h('optgroup', { label: 'Giọng hệ thống' }, sysList.map((v) => h('option', { value: v.name, selected: v.name === cur }, `${v.name} (${v.lang})`))) : null);
   };
-  const winSel = (key) => sel(s, key, withCurrent(sys, s[key]));
+  // Giọng hệ thống thuần (engine "windows" / dự phòng): mọi giọng, nhóm theo ngôn ngữ đang chọn.
+  const winSel = (lang) => h('select', { onchange: (e) => { s.tts_voices[lang] = e.target.value; dirty(); } },
+    ...withCurrent(sys, s.tts_voices[lang]).map(([n, l]) => h('option', { value: n, selected: n === s.tts_voices[lang] }, l)));
   const rateOut = h('span', null, `${s.tts_rate > 0 ? '+' : ''}${s.tts_rate}%`);
   const rate = h('input', { type: 'range', min: -25, max: 100, step: 5, value: s.tts_rate, oninput: (e) => { s.tts_rate = Number(e.target.value); rateOut.textContent = `${s.tts_rate > 0 ? '+' : ''}${s.tts_rate}%`; dirty(); } });
   const repaint = () => paint(inner, s, ocr, voices);
@@ -117,18 +122,24 @@ function paint(inner, s, ocr, voices) {
 
   const st = vstat || { installed: false, running: false, loading: false, installing: false, error: null };
   const external = s.vieneu_mode === 'external';
-  const listenOut = h('div', { class: 'result' });
-  const listen = h('button', { class: 'btn', onclick: async () => {
-    listen.disabled = true; listenOut.className = 'result';
-    listenOut.textContent = s.tts_engine !== 'windows' && !st.running ? 'Đang khởi động giọng đọc… (lần đầu có thể mất vài chục giây)' : 'Đang tạo giọng…';
-    try {
-      await api.saveSettings(s); state.settings = s;
-      const { makeAudio } = await import('./api.js');
-      const a = await makeAudio(await api.ttsSpeak('Xin chào, đây là giọng đọc thử của BookUp.', s.tts_voice));
-      a.onended = () => { listen.disabled = false; listenOut.textContent = ''; };
-      await a.play(); listenOut.textContent = 'Đang phát…';
-    } catch (e) { listen.disabled = false; listenOut.className = 'result err'; listenOut.textContent = errMsg(e); }
-  } }, icon('headphones'), 'Nghe thử');
+  const SAMPLES = { vi: 'Xin chào, đây là giọng đọc thử của BookUp.', en: 'Hello, this is a sample of the BookUp reading voice.' };
+  const listenFor = (lang) => {
+    const out = h('div', { class: 'result' });
+    const kokoroOff = lang === 'en' && s.tts_engine !== 'windows' && String(s.tts_voices.en || '').startsWith('kokoro:') && !(st.kokoro && st.kokoro.installed);
+    const btn = h('button', { class: 'btn', disabled: kokoroOff, title: kokoroOff ? 'Hãy tải giọng tiếng Anh trước.' : '', onclick: async () => {
+      btn.disabled = true; out.className = 'result';
+      const running = lang === 'en' ? st.kokoro && st.kokoro.running : st.running;
+      out.textContent = s.tts_engine !== 'windows' && !running ? 'Đang khởi động giọng đọc… (lần đầu có thể mất vài chục giây)' : 'Đang tạo giọng…';
+      try {
+        await api.saveSettings(s); state.settings = s;
+        const { makeAudio } = await import('./api.js');
+        const a = await makeAudio(await api.ttsSpeak(SAMPLES[lang] || SAMPLES.en, s.tts_voices[lang], lang));
+        a.onended = () => { btn.disabled = false; out.textContent = ''; };
+        await a.play(); out.textContent = 'Đang phát…';
+      } catch (e) { btn.disabled = false; out.className = 'result err'; out.textContent = errMsg(e).replace(/^need-component:[\w-]+:/, ''); }
+    } }, icon('headphones'), 'Nghe thử');
+    return [h('div', { class: 'row-inline' }, btn), out];
+  };
 
   // Khối trạng thái VieNeu
   let label; let kind = '';
@@ -184,21 +195,49 @@ function paint(inner, s, ocr, voices) {
     } catch (e) { cloneOut.className = 'result err'; cloneOut.textContent = errMsg(e); cloneBtn.disabled = false; }
   } }, icon('headphones'), 'Thêm giọng của tôi');
 
+  // Khối Kokoro (tiếng Anh): trạng thái thành phần + nút tải
+  const ks = st.kokoro || { installed: false, running: false, loading: false, error: null };
+  let klabel; let kkind = '';
+  if (external) { klabel = 'Dùng server ngoài'; }
+  else if (ks.running) { klabel = 'Sẵn sàng'; kkind = 'ok'; }
+  else if (ks.loading) klabel = 'Đang nạp mô hình…';
+  else if (ks.error) { klabel = `Lỗi: ${ks.error.split('\n')[0]}`; kkind = 'err'; }
+  else if (!ks.installed) klabel = 'Chưa tải';
+  else klabel = 'Đã tải, sẽ tự nạp khi cần';
+  const kokoroBtn = !ks.installed && !external
+    ? h('button', { class: 'btn btn-primary', onclick: async () => {
+      const { installDialog, KOKORO_ID, refreshComponents } = await import('./components.js');
+      const r = await installDialog(KOKORO_ID, { intro: 'Giọng tiếng Anh Kokoro (~190 MB): chất lượng cao, chạy ngoại tuyến. Chỉ tải một lần.', okLabel: 'Tải giọng tiếng Anh (190 MB)' });
+      if (r === 'done') { await refreshComponents(); await reload(); }
+    } }, icon('download'), 'Tải giọng tiếng Anh (190 MB)')
+    : null;
+  const kokoroBox = h('div', { class: 'status-box' },
+    h('div', null, h('b', null, 'Kokoro: '), h('span', { class: kkind ? `result ${kkind}` : '', style: { margin: 0 } }, klabel)),
+    h('div', { class: 'hint' }, 'Mô hình Kokoro-82M (Apache-2.0), chạy ngoại tuyến trên CPU. Điểm A/B/C trong danh sách là chất lượng theo đánh giá của tác giả mô hình; nên dùng giọng điểm cao.'));
+
   const isV = s.tts_engine !== 'windows';
   const pTts = h('section', { class: 'panel' }, h('h2', null, 'Sách nói'),
-    h('p', { class: 'desc' }, 'VieNeu-TTS là mô hình tiếng Việt chạy ngoại tuyến ngay trên máy, đọc được cả tiếng Anh. Giọng Windows dùng làm dự phòng.'),
-    field('Engine', sel(s, 'tts_engine', [['vieneu', 'VieNeu (ngoại tuyến, khuyên dùng)'], ['windows', 'Giọng Windows']], repaint)),
-    isV ? vnBox : null,
-    isV ? vieneuFields : null,
-    field('Giọng đọc bản dịch', isV ? vieneuSel('tts_voice') : winSel('tts_voice')),
-    field('Giọng đọc bản gốc', isV ? vieneuSel('tts_voice_original') : winSel('tts_voice_original')),
+    h('p', { class: 'desc' }, 'Tiếng Việt đọc bằng VieNeu, tiếng Anh đọc bằng Kokoro — cả hai chạy ngoại tuyến ngay trên máy. BookUp tự chọn giọng theo ngôn ngữ của từng đoạn (sách song ngữ đổi giọng theo đoạn). Giọng hệ thống dùng làm dự phòng.'),
+    field('Engine', sel(s, 'tts_engine', [['vieneu', 'VieNeu + Kokoro (ngoại tuyến, khuyên dùng)'], ['windows', 'Giọng hệ thống']], repaint)),
+    isV ? h('div', { class: 'subpanel' },
+      h('h3', null, 'Giọng tiếng Việt — VieNeu'),
+      vnBox, vieneuFields,
+      field('Giọng đọc tiếng Việt', voiceSel('vi')),
+      ...listenFor('vi'),
+      h('div', { style: { marginTop: '14px' } },
+        field('Nhân bản giọng', h('div', { class: 'row-inline' }, cloneName, cloneBtn),
+          'Chọn một đoạn thu 3–8 giây của một người nói, ít tạp âm. Giọng mới xuất hiện trong danh sách giọng. Chỉ nhân bản giọng của chính bạn hoặc giọng bạn được phép dùng.'),
+        cloneOut)) : null,
+    isV ? h('div', { class: 'subpanel', style: { marginTop: '18px' } },
+      h('h3', null, 'Giọng tiếng Anh — Kokoro'),
+      kokoroBox,
+      kokoroBtn ? h('div', { class: 'row-inline' }, kokoroBtn) : null,
+      field('Giọng đọc tiếng Anh', voiceSel('en')),
+      ...listenFor('en')) : null,
+    !isV ? field('Giọng đọc tiếng Việt', winSel('vi')) : null,
+    !isV ? field('Giọng đọc tiếng Anh', winSel('en')) : null,
     field('Tốc độ nghe', h('div', { class: 'row-inline' }, rate, rateOut),
-      'Áp dụng khi nghe trong app (đổi tốc độ phát, giữ nguyên cao độ). File sách nói xuất ra luôn ở tốc độ gốc.'),
-    h('div', { class: 'row-inline' }, listen), listenOut,
-    isV ? h('div', { style: { marginTop: '14px' } },
-      field('Nhân bản giọng', h('div', { class: 'row-inline' }, cloneName, cloneBtn),
-        'Chọn một đoạn thu 3–8 giây của một người nói, ít tạp âm. Giọng mới xuất hiện trong danh sách giọng. Chỉ nhân bản giọng của chính bạn hoặc giọng bạn được phép dùng.'),
-      cloneOut) : null);
+      'Nghe trong app: đổi tốc độ phát, giữ nguyên cao độ. Xuất sách nói: Kokoro đọc đúng tốc độ này (chất lượng tốt hơn kéo giãn), VieNeu giữ tốc độ gốc.'));
 
   // ---- OCR ----
   const o = s.ocr;
@@ -240,7 +279,8 @@ function paint(inner, s, ocr, voices) {
   } }, 'Kiểm tra cập nhật');
   const pAbout = h('section', { class: 'panel' }, h('h2', null, 'Giới thiệu'),
     h('p', { class: 'desc' }, 'BookUp tự kiểm tra bản mới khi khởi động (tối đa một lần mỗi ngày).'),
-    h('div', { class: 'row-inline' }, updBtn), updOut);
+    h('div', { class: 'row-inline' }, updBtn), updOut,
+    licensesBlock());
 
   const pSec = h('section', { class: 'panel' }, h('h2', null, 'Bảo mật'),
     h('div', { class: 'note' }, 'Khóa API được lưu ',
@@ -252,4 +292,31 @@ function paint(inner, s, ocr, voices) {
 
 function withCurrent(opts, cur) {
   return opts.some(([v]) => v === cur) || !cur ? opts : [[cur, cur], ...opts];
+}
+
+/** "Giới thiệu › Giấy phép bên thứ ba": nội dung LICENSES/ trong gói giọng đọc (docs/TTS-Kokoro.md §7). */
+function licensesBlock() {
+  const box = h('div', { class: 'licenses' });
+  const det = h('details', { class: 'licenses-det', style: { marginTop: '12px' } },
+    h('summary', null, 'Giấy phép bên thứ ba'), box);
+  let loaded = false;
+  det.addEventListener('toggle', async () => {
+    if (!det.open || loaded) return;
+    loaded = true;
+    clear(box).append(h('div', { class: 'result' }, 'Đang tải…'));
+    try {
+      const r = await api.thirdPartyLicenses();
+      clear(box);
+      box.append(h('p', { class: 'desc' }, 'BookUp dùng các thành phần mã nguồn mở bên dưới (chạy trong tiến trình riêng, giao tiếp qua HTTP trên máy bạn). Gồm cả espeak-ng (GPL-3.0-or-later, qua gói espeakng-loader) dùng để phát âm tiếng Anh cho Kokoro; mã nguồn: https://github.com/espeak-ng/espeak-ng và https://github.com/thewh1teagle/espeakng-loader.'));
+      if (!r.installed || !r.sections.length) {
+        box.append(h('div', { class: 'note' }, 'Chưa cài gói giọng đọc nên chưa có danh sách giấy phép chi tiết. Sau khi tải gói giọng đọc ở mục “Thành phần”, nội dung đầy đủ sẽ hiện ở đây.'));
+        return;
+      }
+      for (const sec of r.sections) {
+        box.append(h('details', { style: { margin: '6px 0' } }, h('summary', null, sec.title),
+          h('pre', { class: 'code', style: { maxHeight: '260px', overflow: 'auto', whiteSpace: 'pre-wrap', padding: '8px 10px' } }, sec.text)));
+      }
+    } catch (e) { loaded = false; clear(box).append(h('div', { class: 'result err' }, errMsg(e))); }
+  });
+  return det;
 }

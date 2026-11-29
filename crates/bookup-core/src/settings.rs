@@ -1,7 +1,10 @@
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
-/// Giọng VieNeu mặc định.
-pub const DEFAULT_VOICE: &str = "Hải Đăng";
+/// Giọng VieNeu mặc định (id có tiền tố engine).
+pub const DEFAULT_VOICE: &str = "vieneu:Hải Đăng";
+/// Giọng Kokoro mặc định cho tiếng Anh.
+pub const DEFAULT_VOICE_EN: &str = "kokoro:af_heart";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -29,12 +32,15 @@ pub struct Settings {
     pub vieneu_url: String,
     /// Khóa API cho server external (tùy chọn).
     pub vieneu_api_key: String,
-    /// Giọng đọc bản dịch.
-    pub tts_voice: String,
-    /// Giọng đọc bản gốc (VieNeu song ngữ Việt–Anh nên mặc định cũng là giọng VieNeu).
-    pub tts_voice_original: String,
-    /// Tốc độ, % (-50..100). VieNeu bỏ qua tham số tốc độ → UI áp dụng bằng playbackRate.
+    /// Giọng đọc theo ngôn ngữ (ISO 639-1 → id giọng): `vieneu:<tên>` | `kokoro:<tên>` | tên giọng hệ thống.
+    pub tts_voices: BTreeMap<String, String>,
+    /// Tốc độ, % (-50..100). Nghe trực tiếp: UI dùng playbackRate; xuất sách nói: Kokoro dùng `speed`, VieNeu bỏ qua.
     pub tts_rate: i32,
+    /// Trường cũ (trước khi có `tts_voices`): chỉ đọc để di trú, không ghi lại.
+    #[serde(skip_serializing)]
+    pub tts_voice: Option<String>,
+    #[serde(skip_serializing)]
+    pub tts_voice_original: Option<String>,
 
     pub ocr: OcrSettings,
 }
@@ -85,25 +91,75 @@ impl Default for Settings {
             vieneu_precision: "fp32".into(),
             vieneu_url: "http://127.0.0.1:8000".into(),
             vieneu_api_key: String::new(),
-            tts_voice: DEFAULT_VOICE.into(),
-            tts_voice_original: DEFAULT_VOICE.into(),
+            tts_voices: default_voices(),
             tts_rate: 0,
+            tts_voice: None,
+            tts_voice_original: None,
             ocr: OcrSettings::default(),
         }
     }
 }
 
+fn default_voices() -> BTreeMap<String, String> {
+    BTreeMap::from([("vi".to_string(), DEFAULT_VOICE.to_string()), ("en".to_string(), DEFAULT_VOICE_EN.to_string())])
+}
+
+/// Giọng này thuộc engine nào của sidecar?
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VoiceKind {
+    Vieneu,
+    Kokoro,
+    /// Không có tiền tố: tên giọng hệ thống (hoặc giọng VieNeu kiểu cũ — lõi tra danh sách giọng hệ thống để biết).
+    Plain,
+}
+
+/// Tách id giọng: `("kokoro", "af_heart")`. Không tiền tố → `Plain`.
+pub fn split_voice(id: &str) -> (VoiceKind, &str) {
+    if let Some(n) = id.strip_prefix("vieneu:") {
+        (VoiceKind::Vieneu, n)
+    } else if let Some(n) = id.strip_prefix("kokoro:") {
+        (VoiceKind::Kokoro, n)
+    } else {
+        (VoiceKind::Plain, id)
+    }
+}
+
 impl Settings {
-    /// Đưa settings cũ (Edge TTS) về dạng hiện tại: `"edge"` → `"vieneu"`, id giọng Edge
-    /// (vd `vi-VN-HoaiMyNeural`) → giọng VieNeu mặc định. Gọi sau khi đọc từ đĩa.
+    /// Giọng cho một ngôn ngữ (mã ISO 639-1 hoặc thẻ như "en-US"). `None` nếu chưa đặt.
+    pub fn voice_for(&self, lang: &str) -> Option<&str> {
+        self.tts_voices.get(&crate::text::lang_base(lang)).map(|s| s.as_str()).filter(|v| !v.is_empty())
+    }
+
+    /// Đưa settings cũ về dạng hiện tại: Edge → VieNeu; `tts_voice`/`tts_voice_original` → `tts_voices`;
+    /// id VieNeu không tiền tố → `vieneu:<tên>`. Gọi sau khi đọc từ đĩa.
     pub fn normalize(&mut self) {
         if self.tts_engine != "windows" {
             self.tts_engine = "vieneu".into();
         }
-        for v in [&mut self.tts_voice, &mut self.tts_voice_original] {
-            if v.is_empty() || is_edge_voice_id(v) {
-                *v = DEFAULT_VOICE.into();
+        // Di trú trường cũ (một lần: sau khi lưu lại chúng biến mất).
+        if let Some(v) = self.tts_voice.take() {
+            if !v.is_empty() && !is_edge_voice_id(&v) {
+                let id = legacy_voice_id(&v);
+                self.tts_voices.insert("vi".into(), id);
             }
+        }
+        if let Some(v) = self.tts_voice_original.take() {
+            // Giọng bản gốc cũ là giọng VieNeu (đọc được tiếng Anh) hoặc giọng hệ thống: chỉ giữ giọng hệ thống tiếng Anh.
+            if !v.is_empty()
+                && !is_edge_voice_id(&v)
+                && split_voice(&v).0 == VoiceKind::Plain
+                && crate::tts::system_lang_of(&v).is_some_and(|l| crate::text::lang_base(&l) == "en")
+            {
+                self.tts_voices.insert("en".into(), v);
+            }
+        }
+        for (lang, v) in self.tts_voices.iter_mut() {
+            if v.is_empty() || is_edge_voice_id(v) {
+                *v = if lang == "en" { DEFAULT_VOICE_EN } else { DEFAULT_VOICE }.into();
+            }
+        }
+        for (lang, def) in default_voices() {
+            self.tts_voices.entry(lang).or_insert(def);
         }
         if self.vieneu_mode != "external" {
             self.vieneu_mode = "managed".into();
@@ -114,6 +170,15 @@ impl Settings {
         if self.vieneu_precision != "int8" {
             self.vieneu_precision = "fp32".into();
         }
+    }
+}
+
+/// Id giọng kiểu cũ → id có tiền tố: tên giọng hệ thống giữ nguyên, còn lại là giọng VieNeu.
+fn legacy_voice_id(v: &str) -> String {
+    if split_voice(v).0 != VoiceKind::Plain || crate::tts::system_lang_of(v).is_some() {
+        v.to_string()
+    } else {
+        format!("vieneu:{v}")
     }
 }
 
@@ -132,18 +197,45 @@ mod tests {
         let mut s: Settings = serde_json::from_str(old).unwrap();
         s.normalize();
         assert_eq!(s.tts_engine, "vieneu");
-        assert_eq!(s.tts_voice, DEFAULT_VOICE);
-        assert_eq!(s.tts_voice_original, DEFAULT_VOICE);
+        assert_eq!(s.voice_for("vi"), Some(DEFAULT_VOICE));
+        assert_eq!(s.voice_for("en"), Some(DEFAULT_VOICE_EN));
         assert_eq!(s.tts_rate, 10);
         assert_eq!(s.translator, "claude");
         assert_eq!(s.vieneu_mode, "managed");
     }
 
     #[test]
-    fn giong_windows_va_vieneu_duoc_giu() {
-        let mut s: Settings = serde_json::from_str(r#"{"tts_engine":"windows","tts_voice":"Microsoft An"}"#).unwrap();
+    fn di_tru_tts_voice_cu_sang_tts_voices() {
+        let mut s: Settings = serde_json::from_str(r#"{"tts_voice":"Ngọc Lan","tts_voice_original":"Hải Đăng"}"#).unwrap();
+        s.normalize();
+        assert_eq!(s.voice_for("vi"), Some("vieneu:Ngọc Lan"));
+        assert_eq!(s.voice_for("en"), Some(DEFAULT_VOICE_EN)); // giọng VieNeu không phải giọng tiếng Anh → bỏ
+        let json = serde_json::to_string(&s).unwrap();
+        assert!(!json.contains("tts_voice\""), "{json}");
+        assert!(json.contains("tts_voices"));
+        // Đọc lại bản đã di trú vẫn giữ nguyên.
+        let mut s2: Settings = serde_json::from_str(&json).unwrap();
+        s2.normalize();
+        assert_eq!(s2.voice_for("vi"), Some("vieneu:Ngọc Lan"));
+    }
+
+    #[test]
+    fn mac_dinh_va_tach_id_giong() {
+        let mut s = Settings::default();
+        s.normalize();
+        assert_eq!(s.voice_for("en-US"), Some("kokoro:af_heart"));
+        assert_eq!(s.voice_for("fr"), None);
+        assert_eq!(split_voice("kokoro:bm_george"), (VoiceKind::Kokoro, "bm_george"));
+        assert_eq!(split_voice("vieneu:Hải Đăng"), (VoiceKind::Vieneu, "Hải Đăng"));
+        assert_eq!(split_voice("Microsoft An"), (VoiceKind::Plain, "Microsoft An"));
+    }
+
+    #[test]
+    fn engine_windows_duoc_giu() {
+        let mut s: Settings = serde_json::from_str(r#"{"tts_engine":"windows","tts_voices":{"vi":"Microsoft An"}}"#).unwrap();
         s.normalize();
         assert_eq!(s.tts_engine, "windows");
-        assert_eq!(s.tts_voice, "Microsoft An");
+        assert_eq!(s.voice_for("vi"), Some("Microsoft An"));
+        assert_eq!(s.voice_for("en"), Some(DEFAULT_VOICE_EN));
     }
 }

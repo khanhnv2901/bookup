@@ -267,3 +267,6 @@ a { color: var(--accent); }
 .wiz-opt { display: grid; gap: 6px; justify-items: start; }
 .wiz-drop { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); cursor: pointer; font-size: 18px; padding: 28px; margin-top: 14px; }
 .wiz-drop:hover { filter: brightness(.97); }
+
+.subpanel { border-top: 1px solid var(--border, rgba(128,128,128,.25)); padding-top: 10px; margin-top: 12px; }
+.subpanel h3 { margin: 0 0 6px; font-size: 15px; }

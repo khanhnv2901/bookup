@@ -26,6 +26,7 @@ fn sample_book() -> Book {
         format: "txt".into(),
         imported_at: "2026-01-01T00:00:00+07:00".into(),
         ocr_pages: 0,
+        language: Some("vi".into()),
         chapters: (1..=3)
             .map(|c| Chapter {
                 title: format!("Chương {c}: Khởi đầu"), paragraphs: (1..=4).map(|p| para(c * 10 + p)).collect()

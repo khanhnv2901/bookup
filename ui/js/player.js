@@ -1,11 +1,12 @@
 // Trình phát sách nói: phát từng đoạn qua tts_speak, tải trước 2 đoạn kế tiếp, tự sang chương sau.
 import { api, makeAudio } from './api.js';
-import { state, emit, on, chapterOriginal, ttsItem } from './state.js';
+import { state, emit, on, chapterOriginal, ttsItem, originalLang, targetLang } from './state.js';
 import { h, clear, icon, toast, toastError, errMsg, $ } from './util.js';
-import { groupVoices } from './voices.js';
-import { installDialog, VOICE_ID, refreshComponents } from './components.js';
+import { groupVoices, groupKokoro, systemFor } from './voices.js';
+import { installDialog, VOICE_ID, KOKORO_ID, refreshComponents, needComponent } from './components.js';
 
 let offered = false;      // chỉ gợi ý tải giọng một lần mỗi phiên
+let offeredKokoro = false;
 
 let open = false;
 let playing = false;
@@ -13,9 +14,9 @@ let idx = 0;                 // đoạn hiện tại trong chương đang đọc
 let cur = null;              // { audio }
 let token = 0;               // tăng mỗi khi huỷ/đổi, để bỏ kết quả bất đồng bộ cũ
 let rate = 1;
-let voiceOverride = '';
+let voiceOverrides = {};     // lang -> id giọng người dùng chọn tạm trong trình phát
 let voices = null;
-let engine = { installed: true, running: true, starting: false };  // trạng thái VieNeu cho trình phát
+let engine = { installed: true, running: true, starting: false, kokoroInstalled: true, kokoroRunning: true };  // trạng thái VieNeu / Kokoro cho trình phát
 let cache = new Map();       // key -> Promise<audio>
 let abJob = null;            // { chapter, total, message }
 
@@ -35,20 +36,55 @@ function rateFromSettings() {
   return RATES.reduce((a, b) => (Math.abs(b - want) < Math.abs(a - want) ? b : a), 1);
 }
 
-/** Khởi động giọng đọc VieNeu ngay khi mở trình phát để đoạn đầu không phải chờ nạp mô hình. */
+/** Ngôn ngữ đang được đọc theo chế độ xem: gốc → ngôn ngữ sách; dịch → ngôn ngữ đích; song ngữ → cả hai. */
+function playerLangs() {
+  const o = originalLang(); const t = targetLang();
+  if (state.mode === 'original') return [o];
+  if (state.mode === 'translated') return [t];
+  return o === t ? [o] : [o, t];
+}
+const isRunning = (lang) => (lang === 'en' ? engine.kokoroRunning : engine.running);
+
+/** Hộp thoại gợi ý tải thành phần giọng đúng lúc; trả true nếu đã tải xong (hoặc đã đổi sang giọng hệ thống). */
+async function offerComponent(id, lang) {
+  const isK = id === KOKORO_ID;
+  const r = await installDialog(id, {
+    intro: isK
+      ? 'Để đọc sách tiếng Anh, BookUp cần tải giọng Kokoro (~190 MB). Chỉ tải một lần, sau đó nghe được cả khi không có mạng.'
+      : 'Để đọc sách thành tiếng Việt, BookUp cần tải giọng đọc (gói chạy và mô hình, tổng cộng vài trăm MB). Chỉ tải một lần, sau đó nghe được cả khi không có mạng.',
+    okLabel: isK ? 'Tải giọng tiếng Anh (190 MB)' : 'Tải ngay',
+    altLabel: 'Dùng giọng hệ thống',
+  });
+  if (r === 'done') { await refreshComponents(); await loadVoices(true); return true; }
+  if (r === 'alt') {
+    const sys = systemFor(voices?.system, lang)[0];
+    if (sys && state.settings) {
+      state.settings.tts_voices = { ...(state.settings.tts_voices || {}), [lang]: sys.name };
+      try { await api.saveSettings(state.settings); } catch { /* bỏ qua */ }
+      cache.clear(); paint(); return true;
+    }
+    toast('Máy chưa có giọng hệ thống cho ngôn ngữ này.', { kind: 'error' });
+  }
+  return false;
+}
+
+/** Khởi động giọng đọc ngay khi mở trình phát để đoạn đầu không phải chờ nạp mô hình; gợi ý tải đúng lúc. */
 async function warmUp() {
   if (state.settings?.tts_engine === 'windows') return;
+  const langs = playerLangs();
   try {
     const st = await api.vieneuStatus();
     engine.installed = st.installed; engine.running = st.running;
+    engine.kokoroInstalled = !!st.kokoro?.installed; engine.kokoroRunning = !!st.kokoro?.running;
+    const usesKokoro = String(state.settings?.tts_voices?.en || '').startsWith('kokoro:');
+    if (langs.includes('en') && usesKokoro && !engine.kokoroInstalled && st.mode !== 'external' && !offeredKokoro) {
+      offeredKokoro = true;
+      if (await offerComponent(KOKORO_ID, 'en')) return warmUp();
+    }
+    if (!langs.includes('vi')) { paint(); return; }
     if (!st.installed && st.mode !== 'external' && !offered) {
       offered = true;
-      const r = await installDialog(VOICE_ID, {
-        intro: 'Để đọc sách thành tiếng Việt, BookUp cần tải giọng đọc (gói chạy và mô hình, tổng cộng vài trăm MB). Chỉ tải một lần, sau đó nghe được cả khi không có mạng.',
-        altLabel: 'Dùng giọng hệ thống',
-      });
-      if (r === 'done') { await refreshComponents(); loadVoices(true); return warmUp(); }
-      if (r === 'alt') { state.settings.tts_engine = 'windows'; try { await api.saveSettings(state.settings); } catch { /* bỏ qua */ } paint(); return; }
+      if (await offerComponent(VOICE_ID, 'vi')) return warmUp();
     }
     if (st.installed && !st.running && !engine.starting) {
       engine.starting = true; paint();
@@ -62,19 +98,19 @@ export function closePlayer() { open = false; stopPlayback(); paint(); }
 
 async function loadVoices(force = false) {
   if (voices && !force) return;
-  try { voices = await api.ttsVoices(); paint(); } catch (e) { toastError('Không tải được danh sách giọng', e); voices = voices || { vieneu: [], system: [] }; }
+  try { voices = await api.ttsVoices(); paint(); } catch (e) { toastError('Không tải được danh sách giọng', e); voices = voices || { vieneu: [], kokoro: [], system: [] }; }
 }
 
 // ---------- phát ----------
-function keyFor(ch, i, voice, text) { return `${ch}|${i}|${voice}|${text.length}|${text.slice(0, 24)}`; }
+function keyFor(ch, i, voice, lang, text) { return `${ch}|${i}|${voice}|${lang}|${text.length}|${text.slice(0, 24)}`; }
 
 function fetchAudio(ch, i) {
   const it = ttsItem(ch, i);
   if (!it.text) return null;
-  const voice = voiceOverride || it.voice;
-  const k = keyFor(ch, i, voice, it.text);
+  const voice = voiceOverrides[it.lang] || it.voice;
+  const k = keyFor(ch, i, voice, it.lang, it.text);
   if (!cache.has(k)) {
-    const p = api.ttsSpeak(it.text, voice).then(makeAudio);
+    const p = api.ttsSpeak(it.text, voice, it.lang).then(makeAudio);
     p.catch(() => cache.delete(k));
     cache.set(k, p);
     if (cache.size > 8) cache.delete(cache.keys().next().value);
@@ -105,9 +141,10 @@ async function playIndex(i) {
   try {
     // Lần đầu có thể phải khởi động sidecar (nạp mô hình ~20–60 giây): báo rõ thay vì im lặng.
     const pending = fetchAudio(ch, idx);
-    if (pending && !engine.running && state.settings?.tts_engine !== 'windows') { engine.starting = true; paint(); }
+    const lang = ttsItem(ch, idx).lang;
+    if (pending && !isRunning(lang) && state.settings?.tts_engine !== 'windows') { engine.starting = true; paint(); }
     let audio;
-    try { audio = await pending; } finally { if (engine.starting) { engine.starting = false; engine.running = true; paint(); } }
+    try { audio = await pending; } finally { if (engine.starting) { engine.starting = false; if (lang === 'en') engine.kokoroRunning = true; else engine.running = true; paint(); } }
     if (my !== token) return;
     cur = { audio };
     audio.playbackRate = rate;
@@ -118,6 +155,12 @@ async function playIndex(i) {
   } catch (e) {
     if (my !== token) return;
     playing = false; paint();
+    const need = needComponent(e);
+    if (need) {
+      engine.starting = false;
+      if (await offerComponent(need.id, need.id === KOKORO_ID ? 'en' : 'vi')) return playIndex(i);
+      return;
+    }
     toastError('Sách nói gặp lỗi', e);
   }
 }
@@ -191,19 +234,27 @@ export function paint() {
   if (!open || state.view === 'library') { clear(hostEl); return; }
   const len = chapterOriginal(state.chapter).length;
   const it = state.book ? ttsItem(state.chapter, Math.min(idx, Math.max(0, len - 1))) : { text: '', voice: '' };
-  const groups = voices ? groupVoices(voices.vieneu) : [];
-  const sel = h('select', { 'aria-label': 'Giọng đọc', onchange: (e) => { voiceOverride = e.target.value; cache.clear(); if (playing) playIndex(idx); } },
-    h('option', { value: '' }, 'Giọng theo chế độ xem'),
-    ...(voices ? [
-      ...groups.map((g) => h('optgroup', { label: `VieNeu · ${g.label}` }, g.voices.map((v) => h('option', { value: v.id, selected: v.id === voiceOverride }, v.label)))),
-      ...(voices.system.length ? [h('optgroup', { label: 'Giọng Windows' }, voices.system.map((v) => h('option', { value: v.name, selected: v.name === voiceOverride }, `${v.name} (${v.lang})`)))] : []),
-    ] : []));
+  // Ô chọn giọng: chỉ giọng của ngôn ngữ đang đọc; song ngữ hiện hai ô (gốc / dịch).
+  const voiceSel = (lang) => {
+    const cur = voiceOverrides[lang] || '';
+    const sysList = systemFor(voices?.system, lang);
+    const groups = !voices ? []
+      : lang === 'vi' ? groupVoices(voices.vieneu).map((g) => ({ label: `VieNeu · ${g.label}`, voices: g.voices }))
+        : lang === 'en' ? groupKokoro(voices.kokoro).map((g) => ({ label: `Kokoro · ${g.label}`, voices: g.voices }))
+          : [];
+    return h('select', { 'aria-label': `Giọng đọc (${lang})`, title: `Giọng đọc tiếng ${lang === 'vi' ? 'Việt' : lang === 'en' ? 'Anh' : lang}`,
+      onchange: (e) => { voiceOverrides[lang] = e.target.value; cache.clear(); if (playing) playIndex(idx); } },
+    h('option', { value: '' }, `Giọng mặc định (${lang})`),
+    ...groups.map((g) => h('optgroup', { label: g.label }, g.voices.map((v) => h('option', { value: v.id, selected: v.id === cur }, v.label)))),
+    ...(sysList.length ? [h('optgroup', { label: 'Giọng hệ thống' }, sysList.map((v) => h('option', { value: v.name, selected: v.name === cur }, `${v.name} (${v.lang})`)))] : []));
+  };
+  const sels = playerLangs().map(voiceSel);
   const spd = h('select', { 'aria-label': 'Tốc độ', onchange: (e) => { rate = Number(e.target.value); if (cur?.audio) cur.audio.playbackRate = rate; } },
     RATES.map((r) => h('option', { value: r, selected: r === rate }, `${r}×`)));
   const ab = abJob
     ? h('div', { class: 'ab' }, h('span', { class: 'spinner' }), h('span', null, abJob.message),
       h('button', { class: 'btn btn-sm', onclick: () => api.cancelAudiobook().catch((e) => toastError('Không hủy được', e)) }, 'Hủy'))
-    : h('button', { class: 'btn btn-sm', title: 'Tạo file âm thanh cho từng chương (MP3; WAV với giọng Windows)', onclick: exportMp3 }, icon('download', 15), 'Xuất sách nói');
+    : h('button', { class: 'btn btn-sm', title: 'Tạo file MP3 cho từng chương, đọc bằng giọng đã chọn trong Cài đặt › Sách nói (song ngữ: đoạn nào giọng đó)', onclick: exportMp3 }, icon('download', 15), 'Xuất sách nói');
 
   clear(hostEl).append(h('div', { class: 'player', role: 'region', 'aria-label': 'Trình phát sách nói' },
     h('div', { class: 'tool-group' },
@@ -213,16 +264,16 @@ export function paint() {
     h('div', { class: 'now' }, h('b', null, it.text ? it.text.slice(0, 90) : '—'),
       h('small', null, engine.starting
         ? h('span', null, h('span', { class: 'spinner' }), ' Đang khởi động giọng đọc… (lần đầu có thể mất vài chục giây)')
-        : `Chương ${state.chapter + 1} · đoạn ${Math.min(idx + 1, len)}/${len} · ${it.translated ? 'bản dịch' : 'bản gốc'}${!engine.installed && state.settings?.tts_engine !== 'windows' ? ' · chưa cài VieNeu (đang dùng giọng Windows)' : ''}`)),
-    sel, spd, ab,
+        : `Chương ${state.chapter + 1} · đoạn ${Math.min(idx + 1, len)}/${len} · ${it.translated ? 'bản dịch' : 'bản gốc'}${it.lang === 'vi' && !engine.installed && state.settings?.tts_engine !== 'windows' ? ' · chưa cài VieNeu (đang dùng giọng Windows)' : ''}${it.lang === 'en' && !engine.kokoroInstalled && state.settings?.tts_engine !== 'windows' ? ' · chưa tải giọng tiếng Anh' : ''}`)),
+    ...sels, spd, ab,
     h('button', { class: 'btn btn-icon btn-ghost', title: 'Đóng trình phát', 'aria-label': 'Đóng trình phát', onclick: closePlayer }, icon('x'))));
 }
 
 async function exportMp3() {
   if (!state.book) return;
-  const mode = state.mode === 'original' ? 'original' : 'translated';
+  const mode = state.mode; // original | translated | bilingual
   try {
-    const dir = await api.exportAudiobook(state.book.id, mode, voiceOverride || undefined);
+    const dir = await api.exportAudiobook(state.book.id, mode);
     if (dir) { abJob = { chapter: 0, total: state.book.chapters.length, message: 'Đang bắt đầu…' }; paint(); }
   } catch (e) { toastError('Không xuất được sách nói', e); }
 }

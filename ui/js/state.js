@@ -57,14 +57,20 @@ export function skinParagraphs(ci = state.chapter) {
   return o.map((p, i) => t[i] || p);
 }
 
-/** Văn bản + giọng cho TTS của đoạn i, theo chế độ đang xem. */
+/** Ngôn ngữ của bản gốc (Book.language, mặc định 'en' khi chưa nhận diện được) và của bản dịch. */
+export const originalLang = () => state.book?.language || 'en';
+export const targetLang = () => state.settings?.target_lang || 'vi';
+
+/** Văn bản + ngôn ngữ + giọng cho TTS của đoạn i, theo chế độ đang xem. `voice` rỗng = backend chọn theo `lang`. */
 export function ttsItem(ci, i) {
   const o = chapterOriginal(ci)[i];
   const t = chapterTranslated(ci)[i];
   const translated = state.mode !== 'original' && !!t;
+  const lang = translated ? targetLang() : originalLang();
   return {
     text: translated ? t : o,
     translated,
-    voice: translated ? state.settings?.tts_voice : state.settings?.tts_voice_original,
+    lang,
+    voice: state.settings?.tts_voices?.[lang] || '',
   };
 }

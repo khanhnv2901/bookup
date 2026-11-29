@@ -19,12 +19,20 @@ pub struct Book {
     /// Số trang phải OCR (trang scan / ảnh).
     #[serde(default)]
     pub ocr_pages: usize,
+    /// Ngôn ngữ chính của sách (ISO 639-1, đoán lúc nhập; sách cũ được tính lại khi mở).
+    #[serde(default)]
+    pub language: Option<String>,
     pub chapters: Vec<Chapter>,
 }
 
 impl Book {
     pub fn paragraph_count(&self) -> usize {
         self.chapters.iter().map(|c| c.paragraphs.len()).sum()
+    }
+
+    /// Ngôn ngữ của sách: dùng giá trị đã lưu, chưa có thì đoán từ nội dung.
+    pub fn detect_language(&self) -> Option<String> {
+        self.language.clone().or_else(|| crate::text::detect_book_lang(self.chapters.iter().flat_map(|c| c.paragraphs.iter())))
     }
 
     pub fn word_count(&self) -> usize {
@@ -85,6 +93,8 @@ pub struct BookMeta {
     pub paragraphs: usize,
     pub words: usize,
     pub ocr_pages: usize,
+    #[serde(default)]
+    pub language: Option<String>,
     /// lang -> % đã dịch
     pub translations: Vec<(String, u8)>,
     pub progress: Option<Progress>,

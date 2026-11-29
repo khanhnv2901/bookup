@@ -19,7 +19,7 @@ async fn giong_he_thong_chon_theo_ten_va_id() {
     let svc = VieneuService::new(tmp.path(), &s);
     let say = |v: String| {
         let (s, svc) = (&s, &svc);
-        async move { tts::synthesize(s, svc, "Hello world, this is a voice test.", &v).await.unwrap().bytes }
+        async move { tts::synthesize(s, svc, "Hello world, this is a voice test.", &v, None).await.unwrap().bytes }
     };
     let a = say(first.name.clone()).await;
     let b = say(second.name.clone()).await;
