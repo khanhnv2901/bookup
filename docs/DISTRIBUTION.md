@@ -203,7 +203,16 @@ SemVer, nguồn duy nhất là `[workspace.package] version`; script/CI đồng 
 
 Mở file bằng "Mở bằng BookUp" → app nhận đường dẫn qua tham số dòng lệnh / sự kiện mở file (macOS `RunEvent::Opened`) → nhập sách và mở luôn màn hình đọc. Chỉ cho phép một tiến trình (`tauri-plugin-single-instance`): mở file khi app đang chạy thì chuyển file vào cửa sổ hiện có.
 
-(Tên trường phải kiểm lại theo phiên bản Tauri 2 thực tế khi làm.)
+**Đã kiểm theo Tauri 2.12 và triển khai ở `src-tauri/tauri.conf.json`** — khác bản tham chiếu trên:
+
+- `resources` là `{ "resources/pdfium/*": "pdfium/" }` tính từ `src-tauri/`; thư mục chỉ chứa `README.md` trong git, `scripts/fetch-pdfium.*` (S5) tải thư viện vào đó trước khi build (`release.yml` gọi script nếu có).
+- `deb.depends` = `libwebkit2gtk-4.1-0`, `libgtk-3-0`; `rpm.depends` = `webkit2gtk4.1`, `gtk3` (thêm vào so với `[]`).
+- Thêm `plugins.updater` (`pubkey`, `endpoints`, `windows.installMode: "passive"`) và `publisher`, `category`, `license`.
+- Updater: `tauri-plugin-updater` + `tauri-plugin-single-instance` (đăng ký đầu tiên). Hợp đồng UI ở `DESIGN.md` §7.3–7.4 (`open-files`, `take_pending_open_files`, `check_update`, `install_update`, `update-available`, `update-progress`). Chưa nối UI: S7/UI cần gọi `take_pending_open_files` lúc khởi động, nghe `open-files`, và dựng hộp thoại cập nhật.
+- Khóa updater: khóa công khai trong config; khóa riêng chỉ ở GitHub Secret. Mất khóa thì mọi bản đã cài không cập nhật được nữa, phải cài lại tay.
+- Phiên bản: `scripts/sync-version.mjs` (`--check` / `--tag`), ghi chú từ `scripts/changelog-notes.mjs`.
+- Chưa có bản Windows ARM64 trong `release.yml` (thêm một dòng ma trận khi cần); trang tải ghi x64 chạy giả lập trên Windows ARM.
+- Trang tải: `site/`, workflow `pages.yml` (cần bật Pages nguồn "GitHub Actions"). Ảnh trong §2.1 hướng dẫn mở lần đầu là hình minh họa vẽ SVG, không phải ảnh chụp thật.
 
 ## 10. Chia việc (sau khi PR VieNeu của S4 được merge)
 

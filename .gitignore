@@ -3,3 +3,7 @@
 src-tauri/gen/
 *.log
 /samples/out/
+src-tauri/resources/pdfium/*
+!src-tauri/resources/pdfium/README.md
+src-tauri/tauri.sign.conf.json
+src-tauri/tauri.noupdater.conf.json

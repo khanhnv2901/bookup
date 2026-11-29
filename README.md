@@ -21,6 +21,28 @@ Thiết kế chi tiết: [`docs/DESIGN.md`](docs/DESIGN.md).
 | `ui` | Giao diện HTML/CSS/JS thuần (không cần Node, không bundler) |
 | `sidecar` | `vieneu_server.py`: server HTTP nhỏ bọc gói Python `vieneu` (được nhúng vào app và ghi ra khi cài) |
 
+## Cài đặt (người dùng)
+
+Vào trang tải <https://khanhnv2901.github.io/bookup/>, bấm nút tải đúng hệ điều hành rồi chạy file vừa tải:
+
+| Hệ điều hành | File | Cài |
+|---|---|---|
+| Windows 10/11 | `BookUp_<ver>_x64-setup.exe` (hoặc `.msi`) | Bấm đúp → Tiếp → Cài. Cài cho người dùng hiện tại, không cần quyền quản trị |
+| macOS 12+ | `BookUp_<ver>_universal.dmg` | Kéo vào Applications |
+| Linux x86-64 | `.AppImage`, `.deb`, `.rpm` | AppImage: cho phép chạy rồi bấm đúp; deb/rpm: mở bằng trình cài phần mềm |
+
+Bản hiện tại **chưa ký số** nên lần mở đầu Windows SmartScreen ("More info → Run anyway") và macOS Gatekeeper (chuột phải → Open) sẽ cảnh báo; hướng dẫn có hình ở trang tải. App tự kiểm tra bản mới (tối đa mỗi ngày một lần) và tự cập nhật.
+
+## Phát hành (người bảo trì)
+
+1. Sửa `[workspace.package] version` trong `Cargo.toml`, chạy `node scripts/sync-version.mjs` (đồng bộ sang `src-tauri/tauri.conf.json`) và thêm mục `## [x.y.z]` vào `CHANGELOG.md`.
+2. Commit, rồi `git tag vx.y.z && git push origin vx.y.z`. Workflow `release.yml` build Windows, macOS (universal) và Linux, tạo **Release nháp** kèm `latest.json` cho updater. (Chạy thử không cần tag: Actions → release → Run workflow.)
+3. Kiểm tra các file trong Release nháp rồi bấm **Publish**. Trang tải và updater lấy bản "latest" đã publish.
+
+Cấu hình một lần: GitHub Secrets `TAURI_SIGNING_PRIVATE_KEY` (+ `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` nếu khóa có mật khẩu) — khóa riêng ký gói cập nhật, khóa công khai nằm trong `tauri.conf.json`; Settings → Pages → Source = "GitHub Actions" cho trang tải. Secret ký số tùy chọn (khi có thì workflow tự ký, không cần sửa): `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID`; `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`, `AZURE_TENANT_ID`, `AZURE_TRUSTED_SIGNING_ENDPOINT`, `AZURE_TRUSTED_SIGNING_ACCOUNT`, `AZURE_TRUSTED_SIGNING_PROFILE`.
+
+Build trình cài ở máy dev (cần Node): `npx @tauri-apps/cli@2 build --bundles nsis` (đặt `TAURI_SIGNING_PRIVATE_KEY` trỏ tới file khóa riêng nếu `createUpdaterArtifacts` bật).
+
 ## Build và chạy
 
 Yêu cầu: Windows 10/11 (có WebView2 — sẵn trong Windows 11 và hầu hết Windows 10), Rust stable (toolchain MSVC).
@@ -62,7 +84,7 @@ Dự phòng: **giọng Windows** (chọn "Giọng Windows" ở Cài đặt, ho�
 - Sách nói VieNeu: lần đầu cần cài (vài phút) và tải mô hình; tốc độ tổng hợp phụ thuộc CPU (xem số đo ở `docs/TTS-VieNeu.md`). Giọng Windows chọn theo ngôn ngữ, không phân biệt từng giọng cùng ngôn ngữ. Edge TTS đã bỏ vì máy chủ trả 403.
 - Dịch bằng Claude / OpenAI-compatible chưa được thử với key thật.
 - Chỉ Windows được hỗ trợ đầy đủ (OCR Windows, giọng Windows, `explorer`); nơi khác biên dịch được nhưng thiếu các tính năng đó.
-- Chưa có installer (`bundle.active = false`); chạy trực tiếp file exe.
+- Trình cài đặt chưa ký số (xem "Cài đặt"): Windows/macOS cảnh báo ở lần mở đầu.
 - PDF scan lớn OCR khá chậm; EPUB dựng từ ảnh scan có thể thành rất nhiều "chương" (mỗi trang một mục).
 
 ## Giấy phép
