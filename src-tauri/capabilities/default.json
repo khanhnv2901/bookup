@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "Quyền cho cửa sổ chính",
   "windows": ["main"],
-  "permissions": ["core:default", "core:window:allow-set-title", "dialog:default"]
+  "permissions": ["core:default", "core:window:allow-set-title", "dialog:default", "updater:default"]
 }
