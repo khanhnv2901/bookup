@@ -47,7 +47,7 @@ enum Cmd {
         #[arg(short, long)]
         output: PathBuf,
     },
-    /// Tạo sách nói (MP3) cho một chương
+    /// Tạo sách nói (MP3 với VieNeu, WAV với giọng Windows) cho một chương
     Speak {
         id: String,
         #[arg(long)]
@@ -62,6 +62,13 @@ enum Cmd {
     },
     /// Trạng thái OCR
     OcrStatus,
+    /// Cài môi trường VieNeu-TTS (venv + gói vieneu) vào thư mục dữ liệu
+    VieneuSetup,
+    /// Trạng thái VieNeu; thêm --voices để khởi động sidecar và liệt kê giọng
+    VieneuStatus {
+        #[arg(long)]
+        voices: bool,
+    },
     /// Liệt kê định dạng xuất
     Formats,
 }
@@ -154,9 +161,38 @@ async fn run(cli: Cli) -> Result<()> {
             let voice = voice.unwrap_or_else(|| {
                 if mode == ContentMode::Original { settings.tts_voice_original.clone() } else { settings.tts_voice.clone() }
             });
-            let audio = tts::synthesize_long(&settings, &c.paragraphs, &voice).await?;
+            let svc = tts::VieneuService::new(lib.root(), &settings);
+            let started = std::time::Instant::now();
+            let result = tts::synthesize_long_with(&settings, &svc, &c.paragraphs, &voice, &|d, t| {
+                eprintln!("  đoạn {d}/{t}");
+                true
+            })
+            .await;
+            svc.shutdown();
+            let audio = result?;
             std::fs::write(&output, &audio.bytes)?;
-            println!("{} ({} byte, {})", output.display(), audio.bytes.len(), audio.mime);
+            println!(
+                "{} ({} byte, {}, {:.1} giây)",
+                output.display(),
+                audio.bytes.len(),
+                audio.mime,
+                started.elapsed().as_secs_f64()
+            );
+        }
+        Cmd::VieneuSetup => {
+            let root = lib.root().to_path_buf();
+            tokio::task::spawn_blocking(move || tts::vieneu::setup(&root, |l| println!("{l}"))).await??;
+        }
+        Cmd::VieneuStatus { voices } => {
+            let svc = tts::VieneuService::new(lib.root(), &settings);
+            if voices {
+                let v = svc.voices().await?;
+                for x in &v {
+                    println!("{}\t{}{}", x.id, x.label, if x.custom { "\t(của bạn)" } else { "" });
+                }
+            }
+            print_json(&svc.status().await)?;
+            svc.shutdown();
         }
         Cmd::OcrStatus => print_json(&ocr::status(&settings.ocr))?,
         Cmd::Formats => {

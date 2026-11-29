@@ -23,8 +23,8 @@ Phiên bản tài liệu: 1.0 — 2026-11-29. Tài liệu này là **nguồn s�
 
 | # | Tính năng | Ghi chú |
 |---|-----------|---------|
-| A1 | Sách nói: đọc to bản gốc hoặc bản dịch | Edge neural TTS online (Hoài My, Nam Minh), dự phòng giọng Windows offline |
-| A2 | Xuất sách nói ra file MP3 theo chương | |
+| A1 | Sách nói: đọc to bản gốc hoặc bản dịch | VieNeu-TTS chạy offline trên máy (sidecar Python), dự phòng giọng Windows; xem `docs/TTS-VieNeu.md` |
+| A2 | Xuất sách nói ra file theo chương | MP3 64 kbps (VieNeu) hoặc WAV (giọng Windows) |
 | A3 | Xuất bản mềm: TXT, MD, HTML, EPUB | |
 | A4 | Xuất "ngụy trang": XLSX, CSV (Google Sheets), .py, .ts, .java, .sql, .log, .json, .eml, biên bản họp | Xem §8 |
 | A5 | Chế độ ngụy trang ngay trong app (skin): Excel, VS Code, Word, Outlook, Terminal, Teams-chat | Xem §9 |
@@ -51,7 +51,7 @@ Phiên bản tài liệu: 1.0 — 2026-11-29. Tài liệu này là **nguồn s�
 | Ngôn ngữ | Rust (edition 2021, toolchain stable MSVC) | Yêu cầu |
 | Giao diện | **Tauri 2** + HTML/CSS/JS thuần (không bundler, không framework) | Skin ngụy trang cần giống thật → HTML/CSS dễ nhất; build bằng `cargo` thuần, không cần Node |
 | Dịch | **Google free mặc định + LLM tùy chọn** (Claude / OpenAI-compatible) | Miễn phí ngay, chất lượng cao khi có key |
-| TTS | **Edge TTS online**, dự phòng giọng Windows | Giọng Việt tự nhiên, miễn phí |
+| TTS | **VieNeu-TTS** (offline, sidecar Python, cài trong app), dự phòng giọng Windows | Giọng Việt tự nhiên, miễn phí, không cần mạng sau khi cài. Edge TTS đã bỏ vì máy chủ trả 403. Chi tiết: `docs/TTS-VieNeu.md` |
 | OCR | Tesseract CLI (nếu cài) → Windows.Media.Ocr | Không bắt buộc cài thêm |
 | Render PDF scan | Windows.Data.Pdf (WinRT) | Có sẵn trong Windows, render mọi PDF (kể cả CCITT/JBIG2/JPX) |
 | Lưu trữ | File JSON trong `%APPDATA%\BookUp` | Đơn giản, dễ debug, không cần DB |
@@ -75,10 +75,11 @@ bookup/
 │  │     ├─ ocr.rs             # chọn engine OCR, Tesseract CLI
 │  │     ├─ winrt.rs           # (Windows) render PDF, Windows OCR, giọng Windows
 │  │     ├─ translate.rs       # Google / Claude / OpenAI-compatible
-│  │     ├─ tts.rs             # Edge TTS (WebSocket) + Windows
+│  │     ├─ tts.rs, tts/{vieneu,audio}.rs   # VieNeu (sidecar HTTP) + Windows; WAV/MP3
 │  │     ├─ import/{mod,pdf,epub,docx,html,images}.rs
 │  │     └─ export/{mod,plain,disguise}.rs
 │  └─ bookup-cli/              # CLI để test lõi không cần GUI
+├─ sidecar/vieneu_server.py    # server HTTP nhỏ bọc gói Python `vieneu` (nhúng vào bookup-core bằng include_str!)
 ├─ src-tauri/                  # app desktop (Tauri 2)
 │  ├─ Cargo.toml, build.rs, tauri.conf.json
 │  ├─ capabilities/default.json
@@ -94,11 +95,11 @@ bookup/
 
 `bookup-core` và `bookup-cli` **biên dịch sạch và chạy được thật** trên Windows (rustc stable MSVC). `cargo test -p bookup-core`: 8 unit test + 12 test tích hợp (`tests/pipeline.rs`) xanh, 2 test mạng `#[ignore]`. `cargo clippy -p bookup-core -p bookup-cli --all-targets` chỉ còn 2 gợi ý nhỏ (`chunks_exact`).
 
-- Đã kiểm tra API thật của các crate (bản nháp đoán đúng gần hết, không phải đổi version): `pdf-extract 0.7`, `lopdf 0.34` (`get_toc`), `windows 0.58` WinRT, `tokio-tungstenite 0.24`, `rust_xlsxwriter 0.79` đều giữ nguyên.
+- Đã kiểm tra API thật của các crate (bản nháp đoán đúng gần hết, không phải đổi version): `pdf-extract 0.7`, `lopdf 0.34` (`get_toc`), `windows 0.58` WinRT, `rust_xlsxwriter 0.79` đều giữ nguyên.
 - Workspace: member `src-tauri` đã được S3 thêm lại vào `Cargo.toml` gốc (xem §3.2).
 - Đã thêm so với bản nháp: `export/disguise.rs`, `bookup-cli`, `translate::translate_chapter` (luồng §7.5 dùng chung cho CLI và Tauri), `tts::system_voices()` / `tts::SystemVoice` (đa nền tảng; trả rỗng ngoài Windows — thay cho `winrt::system_voices()` vốn là `pub(crate)`).
 - Lỗi đã sửa khi chạy thật: `html::decode_entities` panic khi gặp ký tự đa byte (`»`) ngay sau `&`; `split_sentences` gộp nhầm câu CJK ngắn; docstring Python chứa dấu gạch chéo ngược làm hỏng cú pháp → dùng docstring thô `r"""`.
-- **Chưa chạy được: Edge TTS** — endpoint trả `403 Forbidden` (xem §6.4). Giọng Windows hoạt động (WAV) nhưng máy thử chưa có giọng `vi-VN`.
+- ~~Edge TTS~~ — đã bỏ (máy chủ trả `403`); thay bằng VieNeu-TTS, xem §3.3 và `docs/TTS-VieNeu.md`.
 - Chưa kiểm chứng: Claude / OpenAI-compatible (không có key), Tesseract (chưa cài; Windows OCR đã chạy thật với PDF scan), `bookup speak` ra MP3.
 - Project Gutenberg đang bảo trì (503) lúc thử, nên dùng sách public domain (1915) từ archive.org: `aliceinwonderlan00gersrich` (EPUB 152 "chương" vì mỗi trang scan là một spine item; PDF 168 trang có text layer + 25 trang OCR bằng Windows OCR).
 
@@ -106,7 +107,7 @@ bookup/
 
 App Tauri 2 (`src-tauri`, package `bookup-app`) **biên dịch sạch và chạy thật**: `cargo run -p bookup-app`. Đã kiểm thử đầu-cuối trong cửa sổ thật (điều khiển WebView2 qua CDP + hộp thoại hệ thống thật): nhập EPUB (kéo-thả giả lập bằng event `file-dropped`) và PDF có OCR Windows (progress hiện đúng), đọc, dịch chương bằng Google (✓ ở mục lục), `translate_book` + hủy (`translate-done` có `error` chứa "hủy"), `translate_text`, nghe bằng giọng Windows en-US (Edge 403 → tự rơi về Windows), skin Excel (`set_window_title` đổi tiêu đề cửa sổ), phím sếp F12/`` ` ``, xuất XLSX và EPUB tiếng Việt qua hộp thoại lưu thật (cả hai file mở/parse lại được; EPUB nhập lại vào app thấy tiếng Việt), xuất sách nói (hộp thoại chọn thư mục thật, WAV theo chương, hủy giữa chừng). `cargo test -p bookup-core` vẫn xanh.
 
-Chưa kiểm chứng: kéo-thả thật từ Explorer (chỉ phát lại event `file-dropped` từ JS; handler Rust `WindowEvent::DragDrop` đã biên dịch nhưng chưa thấy chạy), Edge TTS, Claude/OpenAI-compatible, Tesseract, giọng `vi-VN`, bản `--release`, mở file XLSX bằng Excel thật (chỉ kiểm tra ZIP/XML hợp lệ), phát âm thanh nghe bằng tai (chỉ xác nhận `Audio.play()` được gọi với blob WAV).
+Chưa kiểm chứng (tính đến S3): kéo-thả thật từ Explorer (chỉ phát lại event `file-dropped` từ JS; handler Rust `WindowEvent::DragDrop` đã biên dịch nhưng chưa thấy chạy), Edge TTS, Claude/OpenAI-compatible, Tesseract, giọng `vi-VN`, bản `--release`, mở file XLSX bằng Excel thật (chỉ kiểm tra ZIP/XML hợp lệ), phát âm thanh nghe bằng tai (chỉ xác nhận `Audio.play()` được gọi với blob WAV).
 
 Chỗ lệch / quyết định so với thiết kế gốc:
 
@@ -119,6 +120,11 @@ Chỗ lệch / quyết định so với thiết kế gốc:
 - **Crate**: `bookup-app` có `[lib]` (`bookup_app_lib`) + `[[bin]]` để `main.rs` chỉ gọi `run()`. `tauri-plugin-dialog` kéo theo `tauri-plugin-fs` (phụ thuộc bắc cầu, không cấp quyền fs cho frontend).
 - Icon tạo bằng `src-tauri/icons/make_icons.py` (Python thuần), có thể thay bằng icon thật.
 - Thư viện dùng `Library::default_root()` (`%APPDATA%\BookUp`), không dùng `app_data_dir` của Tauri, để CLI và app chung dữ liệu.
+
+
+### 3.3 Trạng thái sau thay Edge bằng VieNeu (2026-11-29)
+
+Edge TTS đã bị xóa (cùng `tokio-tungstenite`, `hex`); sách nói dùng VieNeu-TTS qua sidecar Python (`sidecar/vieneu_server.py`) hoặc giọng Windows. Cài đặt, vòng đời sidecar, command/event mới, UI: xem `docs/TTS-VieNeu.md`; kết quả kiểm thử thật và số đo tốc độ ở mục "Kết quả kiểm chứng" trong tài liệu đó. Việc chọn engine theo tên giọng nay nằm ở core (`resolve_voice` trong `src-tauri` chỉ còn chọn giọng mặc định). Giọng Windows vẫn được chọn theo *mã ngôn ngữ* nên các giọng cùng ngôn ngữ vẫn nghe giống nhau (hạn chế S3 ghi ở trên còn nguyên).
 
 ---
 
@@ -192,10 +198,16 @@ struct Settings {
     openai_base_url: String,      // mặc định "https://api.openai.com/v1"
     openai_api_key: String,
     openai_model: String,
-    tts_engine: String,           // "edge" | "windows"
-    tts_voice: String,            // giọng đọc bản dịch, mặc định "vi-VN-HoaiMyNeural"
-    tts_voice_original: String,   // giọng đọc bản gốc, mặc định "en-US-AriaNeural"
-    tts_rate: i32,                // % (-50..100)
+    tts_engine: String,           // "vieneu" (mặc định) | "windows"
+    vieneu_mode: String,          // "managed" | "external"
+    vieneu_model: String,         // "v3turbo" | "v3nano"
+    vieneu_precision: String,     // "fp32" | "int8"
+    vieneu_url: String,           // external
+    vieneu_api_key: String,       // external, tùy chọn
+    tts_voice: String,            // giọng đọc bản dịch, mặc định "Hải Đăng"
+    tts_voice_original: String,   // giọng đọc bản gốc, mặc định "Hải Đăng" (VieNeu song ngữ Việt–Anh)
+    tts_rate: i32,                // % (-50..100); áp dụng ở UI bằng playbackRate (VieNeu bỏ qua speed)
+    // settings cũ có "edge" tự được đọc thành "vieneu" (Settings::normalize)
     ocr: OcrSettings { engine /*auto|tesseract|windows|off*/, tesseract_path, tesseract_langs /*"eng"*/,
                        windows_lang /*"" = theo hệ thống*/, min_chars_per_page /*30*/ },
 }
@@ -270,22 +282,19 @@ Quy tắc chung:
 
 ### 6.4 Sách nói (`tts.rs`)
 
+> Thiết kế đầy đủ, quyết định và số đo: **`docs/TTS-VieNeu.md`**. Edge TTS (WebSocket) đã bị xóa: máy chủ Microsoft trả 403 từ khi thêm token chống lạm dụng mới và dự án không lách cơ chế đó.
+
 ```rust
-tts::synthesize(&Settings, text, voice).await -> Result<Audio{bytes, mime}>      // một đoạn
-tts::synthesize_long(&Settings, &[String], voice).await -> Result<Audio>         // cả chương
-tts::edge_voices() -> Vec<VoiceInfo{id,label,lang}>
-tts::system_voices() -> Vec<SystemVoice{name,lang}>                              // Windows; nơi khác rỗng
+tts::synthesize(&Settings, &VieneuService, text, voice).await -> Result<Audio{bytes, mime}>   // một đoạn → WAV
+tts::synthesize_long(&Settings, &VieneuService, &[String], voice).await -> Result<Audio>      // cả chương → MP3 (WAV với giọng Windows)
+tts::synthesize_long_with(.., on_chunk: &dyn Fn(done, total) -> bool)                          // có tiến độ + hủy
+tts::system_voices() -> Vec<SystemVoice{name,lang}>                                           // Windows; nơi khác rỗng
+tts::vieneu::{setup(root, on_line), VieneuService::{new, update_settings, ensure_running, status, voices, cached_voices, synthesize_pcm, add_voice, shutdown}}
 ```
 
-- **Edge TTS** (WebSocket `wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1`):
-  - Query: `TrustedClientToken=6A5AA1D4EAFF4E9FB37E23D68491D6F4`, `Sec-MS-GEC=<SHA256 hex HOA của "<ticks><token>">` với ticks = (unix + 11644473600) làm tròn xuống bội 300, nhân 10^7; `Sec-MS-GEC-Version=1-130.0.2849.68`; `ConnectionId=<uuid không gạch>`.
-  - Header: Origin `chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold`, User-Agent Edge 130, Cookie `muid=<32 hex>`.
-  - Gửi `speech.config` (outputFormat `audio-24khz-48kbitrate-mono-mp3`) rồi SSML (`<prosody rate='+N%'>`, escape XML). Nhận binary: 2 byte đầu = độ dài header (big-endian); header chứa `Path:audio` → phần sau là MP3. Dừng khi text chứa `Path:turn.end`. Timeout kết nối 15s, mỗi gói 30s.
-  - Chuỗi văn bản mỗi request ≤ ~2.500 ký tự. MP3 của nhiều request nối thẳng byte được.
-  - Microsoft có thể đổi giao thức; nếu lỗi 403, cập nhật `CHROMIUM_FULL_VERSION` theo dự án `edge-tts` (Python) mới nhất.
-  - **Tình trạng 2026-11-29: vẫn 403.** Đã cập nhật `CHROMIUM_FULL_VERSION` lên `143.0.3650.75` (khớp `edge-tts` 7.3.1) nhưng chưa đủ: bản `edge-tts` mới dùng `Sec-MS-GEC-Version=2-<ver>` và token v2 dạng `<16 hex>-<64 hex>` (SHA-256 + một băm CS64 tùy biến) thay cho SHA-256 thuần `1-<ver>` ở đây. Chưa port v2 (cần quyết định riêng vì là cơ chế chống lạm dụng của dịch vụ). Trong lúc đó `synthesize` rơi về giọng Windows; người dùng cần cài gói giọng `vi-VN` (Settings > Time & Language > Speech).
-- **Windows**: `SpeechSynthesizer` chọn giọng theo mã ngôn ngữ (`vi-VN` lấy từ tên giọng Edge), `SpeakingRate = 1 + rate/100`, trả WAV.
-- Edge lỗi → tự rơi về Windows; cả hai lỗi → báo cả hai lý do.
+- **VieNeu**: sidecar Python `sidecar/vieneu_server.py` (HTTP trên `127.0.0.1`, cổng ngẫu nhiên) nạp mô hình một lần; Rust khởi động lười, chờ `/health = ok`, gửi từng đoạn ≤ 400 ký tự (`POST /v1/audio/speech`, PCM 24 kHz), nối PCM rồi bọc WAV/MP3. Môi trường Python cài vào `%APPDATA%\BookUp\vieneu\` bằng nút "Cài VieNeu". Chế độ `external` trỏ tới server tương thích do người dùng tự chạy.
+- **Windows**: `SpeechSynthesizer` chọn giọng theo mã ngôn ngữ, `SpeakingRate = 1 + rate/100`, trả WAV. Chọn engine nằm trong core: giọng được chọn trùng tên một giọng Windows, hoặc `tts_engine = "windows"` → Windows; còn lại VieNeu.
+- VieNeu lỗi → rơi về giọng Windows (nếu có); cả hai lỗi → báo cả hai lý do.
 
 ### 6.5 Xuất (`export`)
 
@@ -330,7 +339,11 @@ Tất cả trả `Result<T, String>` (thông điệp lỗi tiếng Việt, đọ
 | `get_settings` | – | `Settings` | |
 | `save_settings` | `settings` | `()` | Ghi đĩa ngay |
 | `ocr_status` | – | `OcrStatus` | |
-| `tts_voices` | – | `{ edge: VoiceInfo[], system: SystemVoice[] }` | |
+| `tts_voices` | – | `{ vieneu: VoiceInfo{id,label,custom}[], system: SystemVoice[] }` | Giọng VieNeu lấy từ cache nếu sidecar chưa chạy |
+| `vieneu_status` | – | `{ installed, running, loading, installing, url?, mode, error? }` | |
+| `vieneu_setup` | – | `()` | Chạy nền; emit `vieneu-setup-progress { line, stage }`, `vieneu-setup-done { ok, error? }` |
+| `vieneu_start` | – | trạng thái như `vieneu_status` | Khởi động sidecar, chờ tới khi sẵn sàng |
+| `vieneu_add_voice` | `name`, `path?` | `VoiceInfo[]` | `path` rỗng → hộp thoại chọn file audio mẫu (nhân bản giọng) |
 | `list_books` | – | `BookMeta[]` | |
 | `pick_book_file` | – | `string \| null` | Hộp thoại mở, filter theo `SUPPORTED_EXTENSIONS` |
 | `pick_folder` | – | `string \| null` | Thư mục ảnh |
@@ -341,11 +354,11 @@ Tất cả trả `Result<T, String>` (thông điệp lỗi tiếng Việt, đọ
 | `translate_chapter` | `id`, `chapter` | `Translation` (toàn bộ, đã cập nhật) | Chỉ dịch đoạn còn `None`; emit `translate-progress` |
 | `translate_book` | `id` | `()` | Chạy nền (`tauri::async_runtime::spawn`), tuần tự từng chương; emit `translate-progress`, kết thúc emit `translate-done { bookId, ok, error? }` |
 | `cancel_translation` | – | `()` | Đặt cờ; dừng sau lô hiện tại |
-| `tts_speak` | `text`, `voice?` | `{ mime, base64 }` | |
+| `tts_speak` | `text`, `voice?` | `{ mime: "audio/wav", base64 }` | |
 | `save_progress` | `id`, `chapter`, `paragraph` | `()` | Frontend gọi có debounce ~1s |
 | `export_formats` | – | `FormatInfo[]` | |
 | `export_book` | `id`, `format`, `mode` | `string \| null` (đường dẫn đã lưu) | Hộp thoại lưu với `suggested_file_name`; null nếu hủy |
-| `export_audiobook` | `id`, `mode` (`original`/`translated`), `voice?` | `string \| null` (thư mục) | Chạy nền; mỗi chương một file `NN - <tên>.mp3`; emit `audiobook-progress`; hủy bằng `cancel_audiobook` |
+| `export_audiobook` | `id`, `mode` (`original`/`translated`), `voice?` | `string \| null` (thư mục) | Chạy nền; mỗi chương một file `NN - <tên>.mp3` (`.wav` với giọng Windows); emit `audiobook-progress` (theo từng đoạn); hủy bằng `cancel_audiobook` |
 | `cancel_audiobook` | – | `()` | |
 | `reveal_path` | `path` | `()` | `explorer /select,<path>` |
 | `set_window_title` | `title` | `()` | Dùng cho skin ngụy trang |
@@ -430,9 +443,9 @@ Nguyên tắc chung:
    - Lưu vị trí: đoạn đầu tiên đang nhìn thấy (IntersectionObserver), debounce 1s.
    - Chế độ Tiếng Việt khi chương chưa dịch: hiện bản gốc kèm banner "Chương này chưa dịch — [Dịch ngay]".
 3. **Trình phát sách nói** (thanh dưới cùng, hiện khi bấm 🎧)
-   - Play/Pause, đoạn trước/sau, chọn giọng (theo chế độ đang xem: gốc → `tts_voice_original`, dịch → `tts_voice`), tốc độ 0.75×–2×.
+   - Play/Pause, đoạn trước/sau, chọn giọng (theo chế độ đang xem: gốc → `tts_voice_original`, dịch → `tts_voice`; danh sách gom theo Bắc/Nam/Trung), tốc độ 0.75×–2× bằng `playbackRate` (giữ cao độ). Mở trình phát sẽ khởi động sẵn sidecar VieNeu; lần đầu hiện "Đang khởi động giọng đọc…".
    - Phát lần lượt từng đoạn: gọi `tts_speak`, phát bằng `Audio` từ blob URL; **tải trước 2 đoạn kế tiếp**; hết chương tự sang chương sau.
-   - Nút "Xuất MP3 cả sách" → `export_audiobook`.
+   - Nút "Xuất sách nói" → `export_audiobook`.
    - Phím tắt: Space (play/pause khi không gõ chữ).
 4. **Xuất** (hộp thoại)
    - Chọn nội dung: Gốc / Bản dịch / Song ngữ.
@@ -440,7 +453,7 @@ Nguyên tắc chung:
    - Xong: thông báo + nút "Mở thư mục" (`reveal_path`).
 5. **Cài đặt**
    - Dịch: chọn Google / Claude / OpenAI-compatible; trường key/model/base URL hiện theo lựa chọn; nút "Thử dịch" (dịch câu mẫu).
-   - Sách nói: engine, giọng bản dịch, giọng bản gốc, tốc độ, nút "Nghe thử".
+   - Sách nói: engine VieNeu/Windows; khối trạng thái VieNeu + nút "Cài VieNeu" (log trực tiếp), chế độ managed/external, model Turbo/Nano, fp32/int8; giọng bản dịch/bản gốc, tốc độ nghe, "Nghe thử", "Thêm giọng của tôi" (nhân bản giọng). Xem `docs/TTS-VieNeu.md` §5.
    - OCR: engine, đường dẫn Tesseract, ngôn ngữ; khối trạng thái từ `ocr_status` + hướng dẫn cài Tesseract.
    - Ghi chú bảo mật: key lưu không mã hóa trên máy.
 
@@ -513,7 +526,7 @@ bookup formats
 
 - **Unit test** (`cargo test -p bookup-core`): `text.rs` (ghép dòng, tách câu, tiêu đề, slug), `html.rs`, đường dẫn EPUB, parse JSON từ LLM, `resolve_content`, mỗi định dạng ngụy trang tạo ra file hợp lệ (xlsx mở lại được bằng zip, json parse được, csv đúng số cột).
 - **Fixture** trong `crates/bookup-core/tests/fixtures/`: tạo bằng code trong test (EPUB/DOCX tối giản sinh bằng `zip`), không commit sách có bản quyền. PDF mẫu: sinh bằng `lopdf` hoặc dùng PDF public domain nhỏ (Project Gutenberg).
-- **Test mạng** (Google, Edge TTS, Claude) đánh dấu `#[ignore]`, chạy tay: `cargo test -- --ignored`.
+- **Test mạng / nặng** (Google, Claude, cài + chạy VieNeu thật) đánh dấu `#[ignore]`, chạy tay: `cargo test -- --ignored`. Tích hợp Rust ↔ sidecar chạy trong CI bằng `--fake` (xem `docs/TTS-VieNeu.md` §6).
 - **Thủ công**: kịch bản trong §13 "Định nghĩa hoàn thành".
 
 ---
@@ -525,7 +538,7 @@ Thứ tự: **S1 và S2 chạy song song** (khác thư mục, không đụng nha
 ### S1 — Lõi + CLI (`crates/**`)
 - Cài/kiểm tra toolchain; làm `bookup-core` biên dịch sạch (`cargo clippy` không warning nghiêm trọng).
 - Viết `export/disguise.rs` theo §8.2; viết `bookup-cli` theo §11.
-- Test theo §12; chạy thử thật: nhập một EPUB và một PDF public domain, dịch 1 chương bằng Google, tạo MP3 bằng Edge TTS, xuất tất cả định dạng.
+- Test theo §12; chạy thử thật: nhập một EPUB và một PDF public domain, dịch 1 chương bằng Google, tạo sách nói (đã chuyển sang VieNeu), xuất tất cả định dạng.
 - Hoàn thành khi: `cargo test -p bookup-core` xanh; CLI làm được kịch bản trên; tài liệu §3.1 cập nhật lại trạng thái.
 - Không đụng `src-tauri/`, `ui/`.
 
@@ -545,7 +558,7 @@ Thứ tự: **S1 và S2 chạy song song** (khác thư mục, không đụng nha
 | Rủi ro | Giảm thiểu |
 |--------|-----------|
 | Google endpoint không chính thức bị chặn/giới hạn | Retry + backoff; người dùng chuyển sang Claude/OpenAI |
-| Edge TTS đổi giao thức (Sec-MS-GEC) | Hằng số tách riêng, dễ cập nhật; dự phòng giọng Windows |
+| Cài Python/`vieneu` hỏng, API `vieneu` đổi | Ghim phiên bản đã kiểm chứng; log cài đặt; chế độ external; dự phòng giọng Windows (rủi ro đầy đủ: `docs/TTS-VieNeu.md` §7) |
 | `pdf-extract` panic / sai encoding | `catch_unwind`; trang thiếu chữ được OCR |
 | PDF 2 cột, chú thích chân trang làm lộn đoạn | Chấp nhận ở v1; ghi nhận để cải thiện |
 | Windows OCR thiếu gói ngôn ngữ nguồn | Thông báo rõ + khuyên dùng Tesseract |

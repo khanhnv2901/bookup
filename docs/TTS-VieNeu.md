@@ -1,8 +1,8 @@
 # Thiết kế: Sách nói bằng VieNeu-TTS
 
-Phiên bản 1.0 — 2026-11-29. **Thay thế Edge TTS** trong `DESIGN.md` §2 và §6.4 (Edge bị máy chủ chặn 403 từ khi Microsoft thêm token chống lạm dụng mới; dự án không lách cơ chế đó). Khi tích hợp xong, cập nhật `DESIGN.md` §2, §5.1, §6.4, §7.3, §9.2 trỏ về tài liệu này.
+Phiên bản 1.1 — 2026-11-29 (đã triển khai và kiểm chứng; xem §8–§9). **Thay thế Edge TTS** trong `DESIGN.md` §2 và §6.4 (Edge bị máy chủ chặn 403 từ khi Microsoft thêm token chống lạm dụng mới; dự án không lách cơ chế đó). Khi tích hợp xong, cập nhật `DESIGN.md` §2, §5.1, §6.4, §7.3, §9.2 trỏ về tài liệu này.
 
-Nguồn: [github.com/pnnbao97/VieNeu-TTS](https://github.com/pnnbao97/VieNeu-TTS), [pypi.org/project/vieneu](https://pypi.org/project/vieneu/) (bản 3.8.5, 2026-11-19).
+Nguồn: [github.com/pnnbao97/VieNeu-TTS](https://github.com/pnnbao97/VieNeu-TTS), [pypi.org/project/vieneu](https://pypi.org/project/vieneu/) (bản 3.8.5, 2026-11-19, **bản đã kiểm chứng và được ghim** trong `tts::vieneu::VIENEU_VERSION`).
 
 ---
 
@@ -156,3 +156,38 @@ Settings cũ có `tts_engine = "edge"` → đọc vào thành `"vieneu"`.
 | int8 ra tiếng rè trên CPU cũ | Mặc định fp32; cảnh báo ở UI |
 | API SDK đổi giữa các bản | Ghim phiên bản `vieneu` đã kiểm chứng khi cài (`vieneu==<bản đã test>`) |
 | Giấy phép mô hình chưa rõ (README không ghi theo từng mô hình) | Kiểm tra model card trên Hugging Face trước khi phát hành, ghi vào README |
+
+---
+
+## 8. Thay đổi so với thiết kế (khi triển khai)
+
+- **API `vieneu` thật** khớp tài liệu ở các điểm chính: `Vieneu(mode="v3turbo"|"v3nano", ...)`, `list_preset_voices() -> [(label, id)]`, `infer(text, voice=...)`, `add_voice(name, ref_audio)`, `sample_rate` (Turbo 48 kHz, Nano 24 kHz). Khác biệt: nhãn giọng là `"⭐ Hải Đăng — Nam · Bắc · Phong cách tự nhiên"` (giới tính · vùng · phong cách) → UI gom Bắc/Nam/Trung bằng cách đọc nhãn này (`ui/js/voices.js`). Turbo có 25 giọng (model card nói 23). Sidecar gọi Turbo với `backend="onnx", precision=...`; `precision` không áp cho Nano. Watermark mặc định tắt (cần gói `resemble-perth` không cài).
+- **Cài đặt**: nhánh `uv` chưa chạy thật (máy thử không có `uv`); nhánh Python/venv/pip đã chạy thật. Gói cài khoảng 0,8 GB, **không kéo PyTorch** (onnxruntime, scipy, librosa...).
+- **Nhúng sidecar**: `sidecar/vieneu_server.py` được `include_str!` vào `bookup-core` (`tts::vieneu::SIDECAR_SOURCE`) và ghi ra `%APPDATA%\BookUpieneuieneu_server.py` khi cài và mỗi lần khởi động (nếu nội dung đổi), nên chạy được cả `cargo run` lẫn bản release.
+- **Giọng không có ở model hiện tại** (vd "Hải Đăng" không có ở Nano, tên giọng Nano khác) → sidecar dùng giọng mặc định của model thay vì trả lỗi (ghi log, header `X-Voice-Fallback`). Nếu không, đổi model sẽ làm hỏng việc đọc cho tới khi chọn lại giọng.
+- **Giọng nhân bản** lưu file mẫu + `manifest.json` trong `voices\custom\`, nạp lại (enroll) mỗi lần sidecar khởi động; không dùng `save_voices` (nó ghi đè file giọng trong gói pip).
+- **MP3**: `mp3lame-encoder` biên dịch được với MSVC. Dùng **64 kbps mono** (nhỏ hơn WAV 24 kHz ~6 lần); 128 kbps chỉ nhỏ hơn ~3 lần (tài liệu gốc ghi ~10 lần là sai).
+- **Giọng trong cache**: `tts_voices` không khởi động sidecar chỉ để liệt kê; đọc `voices-cache.json` (ghi sau lần lấy danh sách thật, theo model) khi sidecar chưa chạy.
+- `VieneuService::update_settings` (gọi từ `save_settings`) dừng sidecar khi đổi mode/model/precision/url; thêm `cached_voices`, `synthesize_long_with(on_chunk -> bool)` (tiến độ theo đoạn và hủy giữa chừng), biến môi trường `BOOKUP_VIENEU_PYTHON` / `BOOKUP_VIENEU_FAKE` (test, hoặc tự quản lý môi trường).
+- Chọn engine Windows nằm trong core theo tên giọng (xem DESIGN §6.4); `resolve_voice` ở Tauri chỉ còn chọn giọng mặc định.
+- Sidecar tự đặt stdout/stderr UTF-8 (trên console cp1252 log tiếng Việt từng làm nó sập khi khởi động).
+- CLI: thêm `bookup vieneu-setup`, `bookup vieneu-status [--voices]`; `speak` dùng VieNeu.
+
+## 9. Kết quả kiểm chứng (2026-11-29)
+
+Máy thử: Windows 10, Intel i5-10500T (6 nhân/12 luồng, **không có VNNI**), 32 GB RAM, Python 3.12, không có `uv`, `vieneu` 3.8.5.
+
+| Hạng mục | Kết quả |
+|----------|---------|
+| Cài (`bookup vieneu-setup`, pip, cache pip nóng) | 169 giây; lần cài trần đầu tiên 3 phút 27 giây; ~797 MB |
+| Nạp mô hình Turbo fp32 | 47,8 giây lần đầu (kèm tải trọng số từ Hugging Face); 8–11 giây khi trọng số đã có |
+| Nạp Nano | ~4 giây (không tính lần tải đầu) |
+| Tốc độ Turbo fp32 (RTF = thời gian xử lý / thời lượng audio; càng nhỏ càng nhanh) | tiếng Việt 0,9–1,5 (câu dài ~25 giây xử lý cho 23 giây audio); tiếng Anh 0,6–0,65 → **xấp xỉ thời gian thực, chậm hơn con số 0,6 của tài liệu**; phát liên tục cần tải trước hoặc chấp nhận chờ ở đoạn đầu |
+| Turbo int8 | tiếng Việt 0,75, tiếng Anh 0,47 (nhanh ~1,5–2×; chưa nghe bằng tai nên chưa xác nhận có rè hay không trên CPU không VNNI, biên độ/RMS bình thường) |
+| Nano | tiếng Việt 0,27, tiếng Anh 0,34 |
+| Xuất sách nói thật: "Mù Lòa", chương 1 (2.121 ký tự, 5 đoạn), giọng Hải Đăng, Turbo fp32 | 123,7 giây cho ~128 giây audio, MP3 1,03 MB |
+| `cargo test --workspace` | xanh; tích hợp Rust ↔ sidecar `--fake` chạy trong test thường; test thật `that_cai_va_tong_hop` (`#[ignore]`) đã chạy thật và qua |
+
+Chưa kiểm chứng: bấm "Cài VieNeu" và nghe trong cửa sổ app thật (đã kiểm hợp đồng command ở Rust + mock UI trong trình duyệt, chưa điều khiển WebView2); nhánh cài bằng `uv`; chế độ `external` với server chính thức của VieNeu (chỉ thử với sidecar của dự án); nhân bản giọng với file audio thật (chỉ thử đường HTTP với sidecar giả); nghe chất lượng giọng bằng tai; Windows fallback khi VieNeu lỗi.
+
+**Giấy phép mô hình** (đọc từ model card, 2026-11-29): `VieNeu-TTS-v3-Turbo` và `VieNeu-TTS-v3-Nano` đều **Apache-2.0**, gồm cả giọng có sẵn (có xác nhận người đọc mẫu đồng ý) và cho phép dùng thương mại; codec MOSS-Audio-Tokenizer-Nano Apache-2.0. Nhân bản giọng là trách nhiệm người dùng. Nano được model card ghi là bản xem trước.

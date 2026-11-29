@@ -8,7 +8,7 @@ use bookup_core::{
     model::resolve_content,
     ocr::{self, OcrStatus},
     translate::{self, Translator},
-    tts::{self, SystemVoice, VoiceInfo},
+    tts::{self, SystemVoice, VieneuStatus, VoiceInfo},
     Book, BookMeta, ContentMode, Settings, Translation,
 };
 use serde::Serialize;
@@ -65,8 +65,26 @@ struct AudiobookDone {
 }
 #[derive(Serialize)]
 pub struct Voices {
-    edge: Vec<VoiceInfo>,
+    vieneu: Vec<VoiceInfo>,
     system: Vec<SystemVoice>,
+}
+/// `VieneuStatus` của lõi + cờ đang cài (do app giữ).
+#[derive(Serialize)]
+pub struct VieneuStatusOut {
+    #[serde(flatten)]
+    status: VieneuStatus,
+    installing: bool,
+}
+#[derive(Serialize, Clone)]
+struct VieneuSetupProgress {
+    line: String,
+    stage: String,
+}
+#[derive(Serialize, Clone)]
+struct VieneuSetupDone {
+    ok: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<String>,
 }
 #[derive(Serialize)]
 pub struct Speech {
@@ -84,6 +102,7 @@ pub fn get_settings(state: State<'_, AppState>) -> Settings {
 #[tauri::command]
 pub fn save_settings(state: State<'_, AppState>, settings: Settings) -> Res<()> {
     state.library.save_settings(&settings).map_err(aerr)?;
+    state.vieneu.update_settings(&settings);
     *state.settings.lock().unwrap_or_else(|p| p.into_inner()) = settings;
     Ok(())
 }
@@ -94,10 +113,97 @@ pub async fn ocr_status(state: State<'_, AppState>) -> Res<OcrStatus> {
     tokio::task::spawn_blocking(move || ocr::status(&s)).await.map_err(join_err)
 }
 
+/// Giọng VieNeu lấy từ cache (không khởi động sidecar) hoặc trực tiếp nếu sidecar đang chạy.
 #[tauri::command]
-pub async fn tts_voices() -> Res<Voices> {
+pub async fn tts_voices(state: State<'_, AppState>) -> Res<Voices> {
     let system = tokio::task::spawn_blocking(tts::system_voices).await.map_err(join_err)?;
-    Ok(Voices { edge: tts::edge_voices(), system })
+    let vieneu = if state.vieneu.status().await.running {
+        state.vieneu.voices().await.unwrap_or_else(|_| state.vieneu.cached_voices())
+    } else {
+        state.vieneu.cached_voices()
+    };
+    Ok(Voices { vieneu, system })
+}
+
+// ---------- VieNeu (docs/TTS-VieNeu.md §4) ----------
+
+async fn vieneu_status_out(state: &AppState) -> VieneuStatusOut {
+    VieneuStatusOut { status: state.vieneu.status().await, installing: state.vieneu_installing.load(Ordering::Relaxed) }
+}
+
+#[tauri::command]
+pub async fn vieneu_status(state: State<'_, AppState>) -> Res<VieneuStatusOut> {
+    Ok(vieneu_status_out(&state).await)
+}
+
+/// Cài môi trường VieNeu chạy nền; tiến độ qua `vieneu-setup-progress`, kết quả qua `vieneu-setup-done`.
+#[tauri::command]
+pub fn vieneu_setup(app: AppHandle, state: State<'_, AppState>) -> Res<()> {
+    if state.vieneu_installing.swap(true, Ordering::SeqCst) {
+        return Err("VieNeu đang được cài, vui lòng chờ.".into());
+    }
+    // Venv sắp bị thay → dừng sidecar đang chạy (nếu có).
+    state.vieneu.shutdown();
+    let root = state.library.root().to_path_buf();
+    tauri::async_runtime::spawn(async move {
+        let handle = app.clone();
+        let result = tokio::task::spawn_blocking(move || {
+            let stage = std::sync::Mutex::new("start".to_string());
+            tts::vieneu::setup(&root, |line| {
+                let mut st = stage.lock().unwrap_or_else(|p| p.into_inner());
+                if line.starts_with("Tạo môi trường") {
+                    *st = "venv".into();
+                } else if line.starts_with("Cài vieneu") {
+                    *st = "install".into();
+                } else if line.starts_with("Kiểm tra") {
+                    *st = "verify".into();
+                }
+                let _ = handle.emit("vieneu-setup-progress", VieneuSetupProgress { line: line.to_string(), stage: st.clone() });
+            })
+        })
+        .await;
+        let done = match result {
+            Ok(Ok(())) => VieneuSetupDone { ok: true, error: None },
+            Ok(Err(e)) => VieneuSetupDone { ok: false, error: Some(format!("{e:#}")) },
+            Err(e) => VieneuSetupDone { ok: false, error: Some(join_err(e)) },
+        };
+        app.state::<AppState>().vieneu_installing.store(false, Ordering::SeqCst);
+        let _ = app.emit("vieneu-setup-done", done);
+    });
+    Ok(())
+}
+
+/// Khởi động sidecar (nếu chưa chạy) và chờ tới khi sẵn sàng.
+#[tauri::command]
+pub async fn vieneu_start(state: State<'_, AppState>) -> Res<VieneuStatusOut> {
+    state.vieneu.ensure_running().await.map_err(aerr)?;
+    Ok(vieneu_status_out(&state).await)
+}
+
+/// Thêm giọng nhân bản. `path` rỗng → mở hộp thoại chọn file audio mẫu (3–8 giây).
+#[tauri::command]
+pub async fn vieneu_add_voice(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    name: String,
+    path: Option<String>,
+) -> Res<Vec<VoiceInfo>> {
+    let path = match path.filter(|p| !p.is_empty()) {
+        Some(p) => Some(PathBuf::from(p)),
+        None => tokio::task::spawn_blocking(move || {
+            app.dialog()
+                .file()
+                .add_filter("Audio mẫu", &["wav", "mp3", "flac", "ogg", "m4a"])
+                .blocking_pick_file()
+                .and_then(|f| f.into_path().ok())
+        })
+        .await
+        .map_err(join_err)?,
+    };
+    if let Some(p) = path {
+        state.vieneu.add_voice(&name, &p).await.map_err(aerr)?;
+    }
+    state.vieneu.voices().await.map_err(aerr)
 }
 
 // ---------- thư viện ----------
@@ -297,20 +403,10 @@ pub async fn translate_text(state: State<'_, AppState>, text: String) -> Res<Str
 
 // ---------- sách nói ----------
 
-/// `voice` có thể là id Edge (vd `vi-VN-HoaiMyNeural`) hoặc `name` giọng Windows
-/// (vd `Microsoft David - English (United States)`). Giọng Windows được tìm theo tên, rồi
-/// ép dùng engine Windows với mã ngôn ngữ của nó (core chọn giọng Windows theo ngôn ngữ).
-async fn resolve_voice(settings: &Settings, voice: &str) -> (Settings, String) {
-    let mut s = settings.clone();
-    if voice.is_empty() {
-        return (s, String::new());
-    }
-    let sys = tokio::task::spawn_blocking(tts::system_voices).await.unwrap_or_default();
-    if let Some(v) = sys.into_iter().find(|v| v.name == voice) {
-        s.tts_engine = "windows".into();
-        return (s, v.lang);
-    }
-    (s, voice.to_string())
+/// Giọng cần dùng: rỗng → giọng bản dịch trong cài đặt. Việc chọn engine (VieNeu hay Windows, theo
+/// tên giọng) nằm trong `tts::synthesize`, nên ở đây không cần ép engine như bản Edge trước đây.
+fn resolve_voice(settings: &Settings, voice: &str) -> String {
+    if voice.is_empty() { settings.tts_voice.clone() } else { voice.to_string() }
 }
 
 fn encode_audio(a: tts::Audio) -> Speech {
@@ -319,8 +415,9 @@ fn encode_audio(a: tts::Audio) -> Speech {
 
 #[tauri::command]
 pub async fn tts_speak(state: State<'_, AppState>, text: String, voice: Option<String>) -> Res<Speech> {
-    let (settings, voice) = resolve_voice(&state.settings(), voice.as_deref().unwrap_or("")).await;
-    let audio = tts::synthesize(&settings, &text, &voice).await.map_err(aerr)?;
+    let settings = state.settings();
+    let voice = resolve_voice(&settings, voice.as_deref().unwrap_or(""));
+    let audio = tts::synthesize(&settings, &state.vieneu, &text, &voice).await.map_err(aerr)?;
     Ok(encode_audio(audio))
 }
 
@@ -447,7 +544,7 @@ async fn run_audiobook(
     dir: &std::path::Path,
 ) -> anyhow::Result<()> {
     let state = app.state::<AppState>();
-    let (settings, voice) = resolve_voice(settings, voice).await;
+    let voice = resolve_voice(settings, voice);
     let chapters = resolve_content(book, Some(tr), mode);
     let total = chapters.len();
     std::fs::create_dir_all(dir)?;
@@ -467,7 +564,19 @@ async fn run_audiobook(
         if c.paragraphs.is_empty() {
             continue;
         }
-        let audio = tts::synthesize_long(&settings, &c.paragraphs, &voice).await?;
+        let progress = |done: usize, parts: usize| {
+            let _ = app.emit(
+                "audiobook-progress",
+                AudiobookProgress {
+                    book_id: book.id.clone(),
+                    chapter: i,
+                    total,
+                    message: format!("Chương {}/{}: {} (đoạn {done}/{parts})", i + 1, total, c.title),
+                },
+            );
+            !state.cancel_audiobook.load(Ordering::Relaxed)
+        };
+        let audio = tts::synthesize_long_with(settings, &state.vieneu, &c.paragraphs, &voice, &progress).await?;
         let file = dir.join(format!("{:02} - {}.{}", i + 1, safe_name(&c.title), audio.extension()));
         std::fs::write(file, &audio.bytes)?;
     }

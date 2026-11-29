@@ -48,6 +48,12 @@ export const api = {
   // GIẢ ĐỊNH NGOÀI HỢP ĐỒNG §7.3 (cho nút "Thử dịch" ở Cài đặt): translate_text { text } -> string
   translateText: (text) => call('translate_text', { text }),
   // ---- sách nói ----
+  // VieNeu (docs/TTS-VieNeu.md §4)
+  vieneuStatus: () => call('vieneu_status'),
+  vieneuSetup: () => call('vieneu_setup'),
+  vieneuStart: () => call('vieneu_start'),
+  /** path trống → app mở hộp thoại chọn file audio mẫu. Trả về danh sách giọng mới. */
+  vieneuAddVoice: (name, path) => call('vieneu_add_voice', path ? { name, path } : { name }),
   ttsSpeak: (text, voice) => call('tts_speak', voice ? { text, voice } : { text }),
   exportFormats: () => call('export_formats'),
   exportBook: (id, format, mode) => call('export_book', { id, format, mode }),
@@ -61,6 +67,8 @@ export const api = {
   onImportProgress: (cb) => on('import-progress', cb),
   onTranslateProgress: (cb) => on('translate-progress', cb),
   onTranslateDone: (cb) => on('translate-done', cb),
+  onVieneuSetupProgress: (cb) => on('vieneu-setup-progress', cb),
+  onVieneuSetupDone: (cb) => on('vieneu-setup-done', cb),
   onAudiobookProgress: (cb) => on('audiobook-progress', cb),
   onAudiobookDone: (cb) => on('audiobook-done', cb),
   onFileDropped: (cb) => on('file-dropped', cb),
@@ -79,6 +87,8 @@ export async function makeAudio(res) {
   const url = URL.createObjectURL(new Blob([bytes], { type: res.mime }));
   const a = new Audio(url);
   a.preload = 'auto';
+  a.preservesPitch = true; // đổi tốc độ bằng playbackRate nhưng giữ cao độ (VieNeu bỏ qua tham số speed)
+  a.mozPreservesPitch = true; a.webkitPreservesPitch = true;
   a.addEventListener('ended', () => URL.revokeObjectURL(url), { once: true });
   a._url = url;
   return a;
