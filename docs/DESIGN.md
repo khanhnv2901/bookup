@@ -95,7 +95,7 @@ bookup/
 `bookup-core` và `bookup-cli` **biên dịch sạch và chạy được thật** trên Windows (rustc stable MSVC). `cargo test -p bookup-core`: 8 unit test + 12 test tích hợp (`tests/pipeline.rs`) xanh, 2 test mạng `#[ignore]`. `cargo clippy -p bookup-core -p bookup-cli --all-targets` chỉ còn 2 gợi ý nhỏ (`chunks_exact`).
 
 - Đã kiểm tra API thật của các crate (bản nháp đoán đúng gần hết, không phải đổi version): `pdf-extract 0.7`, `lopdf 0.34` (`get_toc`), `windows 0.58` WinRT, `tokio-tungstenite 0.24`, `rust_xlsxwriter 0.79` đều giữ nguyên.
-- Workspace: **member `src-tauri` tạm bị bỏ khỏi `Cargo.toml` gốc** (thư mục chưa tồn tại); S3 thêm lại `"src-tauri"` khi tạo.
+- Workspace: member `src-tauri` đã được S3 thêm lại vào `Cargo.toml` gốc (xem §3.2).
 - Đã thêm so với bản nháp: `export/disguise.rs`, `bookup-cli`, `translate::translate_chapter` (luồng §7.5 dùng chung cho CLI và Tauri), `tts::system_voices()` / `tts::SystemVoice` (đa nền tảng; trả rỗng ngoài Windows — thay cho `winrt::system_voices()` vốn là `pub(crate)`).
 - Lỗi đã sửa khi chạy thật: `html::decode_entities` panic khi gặp ký tự đa byte (`»`) ngay sau `&`; `split_sentences` gộp nhầm câu CJK ngắn; docstring Python chứa dấu gạch chéo ngược làm hỏng cú pháp → dùng docstring thô `r"""`.
 - **Chưa chạy được: Edge TTS** — endpoint trả `403 Forbidden` (xem §6.4). Giọng Windows hoạt động (WAV) nhưng máy thử chưa có giọng `vi-VN`.
