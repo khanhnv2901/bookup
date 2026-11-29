@@ -63,8 +63,8 @@ Xem UI bằng trình duyệt thường (dữ liệu giả, không cần Rust): m
 
 Mặc định dùng **VieNeu-TTS**, mô hình đọc tiếng Việt (và Anh) chạy trên CPU, không cần mạng sau khi cài. Cài một lần trong app:
 
-1. **Cài đặt → Sách nói → Cài VieNeu.** BookUp tạo môi trường Python riêng trong `%APPDATA%\BookUp\vieneu\` và cài gói `vieneu` (bản ghim đã kiểm chứng). Cần `uv` hoặc Python 3.10–3.13 trên máy; nếu thiếu, app chỉ hướng dẫn chứ không tự cài phần mềm hệ thống (`winget install astral-sh.uv`). Tải khoảng 0,8 GB trên đĩa.
-2. Lần đọc đầu tiên, `vieneu` tải trọng số từ Hugging Face (vài trăm MB) và nạp mô hình (vài chục giây); sau đó giữ sẵn trong RAM suốt phiên và tự tắt khi thoát app. Mở trình phát 🎧 sẽ khởi động sẵn.
+1. **Một nút bấm, không gõ lệnh:** trong wizard lần đầu, hoặc khi bấm 🎧 lần đầu, hoặc **Cài đặt → Thành phần → Giọng đọc tiếng Việt VieNeu → Tải**. App tải gói dựng sẵn (Python + `vieneu`, đã kiểm thử trên CI) cho Windows/macOS/Linux, rồi tải mô hình, có thanh tiến độ và tiếp tục được khi mất mạng. Gói và mô hình nằm trong thư mục dữ liệu của BookUp, gỡ được ở cùng màn hình. (Cách nâng cao: **Cài đặt → Sách nói → Cài VieNeu (nâng cao)** tạo môi trường Python riêng, tự tải `uv`.)
+2. Mô hình được tải từ Hugging Face ngay sau khi cài gói (vài trăm MB) và nạp vào RAM (vài chục giây); sau đó giữ sẵn suốt phiên và tự tắt khi thoát app. Mở trình phát 🎧 sẽ khởi động sẵn.
 3. Chọn giọng (gom theo Bắc/Nam/Trung; mặc định "Hải Đăng") và model: **Turbo** (chất lượng, 48 kHz) hoặc **Nano** (nhẹ, nhanh, hợp máy yếu). `int8` nhanh hơn nhưng cần CPU có VNNI, CPU cũ có thể ra tiếng rè.
 4. **Thêm giọng của tôi**: chọn một file WAV/MP3 3–8 giây, một người nói, ít tạp âm, để nhân bản giọng.
 
@@ -90,3 +90,7 @@ Dự phòng: **giọng Windows** (chọn "Giọng Windows" ở Cài đặt, ho�
 ## Giấy phép
 
 MIT.
+
+## Thành phần tải thêm và gói dựng sẵn
+
+Giọng đọc VieNeu và gói nhận diện chữ `ocr-latin` là *thành phần tải thêm* (`crates/bookup-core/src/components.rs`): manifest `components.json` có chữ ký minisign (khóa updater), tải có tiếp tục (Range, `.part`), kiểm sha256, giải nén `tar.zst` atomic vào `<dữ liệu>/components/<id>/`. Thiết kế: [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md) §4. Workflow [`voice-pack.yml`](.github/workflows/voice-pack.yml) dựng 4 gói giọng (Windows x64, macOS Apple Silicon/Intel, Linux x64) và gói OCR rồi đẩy lên Release; ký manifest cần secret `TAURI_SIGNING_PRIVATE_KEY` (và `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`). Test cục bộ không cần GitHub: `BOOKUP_COMPONENTS_DIR=<thư mục có components.json và gói>`.

@@ -1,8 +1,11 @@
 //! VieNeu-TTS qua sidecar Python nói HTTP trên localhost (docs/TTS-VieNeu.md §2).
 //!
-//! - [`setup`]: cài môi trường Python (venv + gói `vieneu`) vào `<root>/vieneu/`.
+//! - Gói dựng sẵn (ưu tiên): thành phần `voice-vieneu` (Python + `vieneu`) do `components::Manager` tải về
+//!   `<root>/components/voice-vieneu/` (docs/DISTRIBUTION.md §4.4).
+//! - [`setup`]: dự phòng — cài môi trường Python (venv + gói `vieneu`) vào `<root>/vieneu/`, tự tải `uv`.
 //! - [`VieneuService`]: khởi động lười / dừng sidecar, gọi HTTP (tổng hợp, danh sách giọng, thêm giọng).
 
+use super::vieneu_uv;
 use crate::settings::Settings;
 use anyhow::{anyhow, bail, Context, Result};
 use serde::Serialize;
@@ -19,7 +22,10 @@ pub const SIDECAR_SOURCE: &str = include_str!("../../../../sidecar/vieneu_server
 /// Tần số lấy mẫu BookUp yêu cầu từ sidecar.
 pub const SAMPLE_RATE: u32 = 24_000;
 
+/// Thời gian chờ nạp mô hình khi không có tiến triển; đang tải mô hình thì đồng hồ được đặt lại.
 const START_TIMEOUT: Duration = Duration::from_secs(180);
+/// Id thành phần gói giọng đọc dựng sẵn.
+pub const PACK_ID: &str = "voice-vieneu";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(300);
 
 #[cfg(windows)]
@@ -51,6 +57,10 @@ pub struct VieneuStatus {
     pub url: Option<String>,
     pub mode: String,
     pub error: Option<String>,
+    /// Đang tải mô hình từ Hugging Face: tiến độ 0–1 (sidecar báo qua `/health`).
+    pub download_progress: Option<f64>,
+    /// `pack` (gói dựng sẵn) | `venv` (cài dự phòng) | `external` | `none`.
+    pub source: String,
 }
 
 // ---------- thư mục & cài đặt ----------
@@ -73,10 +83,32 @@ fn sidecar_path(root: &Path) -> PathBuf {
     dir(root).join("vieneu_server.py")
 }
 
-/// Đã cài môi trường managed (venv có Python và cài `vieneu` thành công)?
+/// Python trong gói dựng sẵn (`<root>/components/voice-vieneu/python/…`), nếu đã tải.
+pub fn pack_python(root: &Path) -> Option<PathBuf> {
+    let p = root.join("components").join(PACK_ID).join("python");
+    let exe = if cfg!(windows) { p.join("python.exe") } else { p.join("bin").join("python3") };
+    exe.exists().then_some(exe)
+}
+
+/// Thư mục cache mô hình Hugging Face của BookUp.
+pub fn hf_home(root: &Path) -> PathBuf {
+    dir(root).join("hf")
+}
+
+/// Python dùng để chạy sidecar: `BOOKUP_VIENEU_PYTHON` > gói dựng sẵn > venv dự phòng.
+fn managed_python(root: &Path) -> Option<(PathBuf, &'static str)> {
+    if let Some(p) = std::env::var_os("BOOKUP_VIENEU_PYTHON") {
+        return Some((PathBuf::from(p), "venv"));
+    }
+    if let Some(p) = pack_python(root) {
+        return Some((p, "pack"));
+    }
+    (venv_python(root).exists() && marker(root).exists()).then(|| (venv_python(root), "venv"))
+}
+
+/// Đã cài môi trường managed (gói dựng sẵn, hoặc venv dự phòng cài `vieneu` thành công)?
 pub fn is_installed(root: &Path) -> bool {
-    // `BOOKUP_VIENEU_PYTHON`: dùng Python có sẵn (test, hoặc người dùng tự quản lý môi trường).
-    std::env::var_os("BOOKUP_VIENEU_PYTHON").is_some() || (venv_python(root).exists() && marker(root).exists())
+    managed_python(root).is_some()
 }
 
 /// Ghi `vieneu_server.py` ra đĩa (chỉ khi nội dung khác) và trả về đường dẫn.
@@ -181,14 +213,18 @@ pub fn setup(root: &Path, on_line: impl Fn(&str) + Sync) -> Result<()> {
     let tool = if let Some(uv) = find_uv() {
         on_line(&format!("Dùng uv: {}", uv.display()));
         Tool::Uv(uv)
-    } else if let Some((py, pre)) = find_python() {
-        on_line(&format!("Dùng Python: {} {}", py.display(), pre.join(" ")));
-        Tool::Python(py, pre)
     } else {
-        bail!(
-            "Không tìm thấy uv hoặc Python 3.10–3.13. Hãy cài uv rồi bấm Cài lại:  winget install astral-sh.uv  \
-             (BookUp không tự cài phần mềm hệ thống)."
-        );
+        match vieneu_uv::ensure_uv(&base.join("tools"), &on_line) {
+            Ok(uv) => Tool::Uv(uv),
+            Err(e) => {
+                // Không tải được uv (mạng chặn GitHub…): thử Python hệ thống.
+                on_line(&format!("Không lấy được uv ({e:#}), thử Python hệ thống…"));
+                let (py, pre) = find_python().ok_or_else(|| {
+                    anyhow!("Không tải được công cụ cài đặt (uv) và máy không có Python 3.10–3.13. Hãy kiểm tra kết nối mạng rồi bấm Cài lại. Chi tiết: {e:#}")
+                })?;
+                Tool::Python(py, pre)
+            }
+        }
     };
 
     let venv = base.join("venv");
@@ -243,6 +279,15 @@ struct Inner {
 #[derive(Clone)]
 pub struct VieneuService {
     inner: Arc<Inner>,
+}
+
+/// Dung lượng ước lượng mô hình sẽ tải (MB), để tính % tiến độ tải mô hình.
+pub fn model_size_hint_mb(model: &str) -> u64 {
+    if model == "v3nano" {
+        282
+    } else {
+        450
+    }
 }
 
 fn sig_of(s: &Settings) -> String {
@@ -325,6 +370,8 @@ impl VieneuService {
         let mut st = VieneuStatus {
             installed: external || is_installed(&self.inner.root),
             mode: s.vieneu_mode.clone(),
+            source: if external { "external" } else { managed_python(&self.inner.root).map(|(_, k)| k).unwrap_or("none") }
+                .to_string(),
             error: lock(&self.inner.last_error).clone(),
             ..Default::default()
         };
@@ -337,6 +384,10 @@ impl VieneuService {
                         match h.get("status").and_then(|v| v.as_str()) {
                             Some("ok") => st.running = true,
                             Some("loading") => st.loading = true,
+                            Some("downloading") => {
+                                st.loading = true;
+                                st.download_progress = h.get("progress").and_then(|p| p.as_f64());
+                            }
                             _ => {}
                         }
                     }
@@ -407,19 +458,23 @@ impl VieneuService {
         std::fs::create_dir_all(&voices)?;
         let port = std::net::TcpListener::bind("127.0.0.1:0")?.local_addr()?.port();
         let log = std::fs::File::create(dir(root).join("server.log")).context("không tạo được server.log")?;
-        let python = std::env::var_os("BOOKUP_VIENEU_PYTHON").map(PathBuf::from).unwrap_or_else(|| venv_python(root));
+        let python = managed_python(root).map(|(p, _)| p).unwrap_or_else(|| venv_python(root));
         let mut cmd = Command::new(python);
         cmd.arg("-u")
             .arg(&script)
             .args(["--host", "127.0.0.1", "--port", &port.to_string()])
             .args(["--mode", &s.vieneu_model, "--precision", &s.vieneu_precision])
+            .args(["--size-hint-mb", &model_size_hint_mb(&s.vieneu_model).to_string()])
             .arg("--voices-dir")
             .arg(&voices)
             .args(["--parent-pid", &std::process::id().to_string()]);
         if std::env::var_os("BOOKUP_VIENEU_FAKE").is_some() {
             cmd.arg("--fake");
         }
-        cmd.env("PYTHONIOENCODING", "utf-8").env("PYTHONUTF8", "1").env("HF_HUB_DISABLE_SYMLINKS_WARNING", "1");
+        cmd.env("PYTHONIOENCODING", "utf-8")
+            .env("PYTHONUTF8", "1")
+            .env("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
+            .env("HF_HOME", hf_home(root));
         cmd.stdin(Stdio::null()).stdout(log.try_clone()?).stderr(log);
         quiet(&mut cmd);
         let child = cmd.spawn().context("không khởi động được sidecar VieNeu")?;
@@ -436,7 +491,14 @@ impl VieneuService {
     }
 
     async fn wait_ready(&self, url: &str) -> Result<String> {
-        let t0 = Instant::now();
+        self.wait_ready_with(url, &|_| {}).await
+    }
+
+    /// Chờ sidecar sẵn sàng; `on_progress` nhận tiến độ tải mô hình (0–1) khi có. Đồng hồ chờ được đặt lại
+    /// mỗi khi tiến độ tải tăng, nên mô hình lớn trên mạng chậm không bị coi là treo.
+    async fn wait_ready_with(&self, url: &str, on_progress: &(dyn Fn(f64) + Sync)) -> Result<String> {
+        let mut t0 = Instant::now();
+        let mut last_p = -1.0f64;
         loop {
             if !self.child_alive() {
                 let tail = self.server_log_tail();
@@ -451,6 +513,14 @@ impl VieneuService {
                         self.shutdown();
                         bail!("Không nạp được mô hình VieNeu: {msg}");
                     }
+                    Some("downloading") => {
+                        let p = h.get("progress").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                        if p > last_p {
+                            last_p = p;
+                            t0 = Instant::now();
+                        }
+                        on_progress(p);
+                    }
                     _ => {}
                 }
             }
@@ -464,6 +534,29 @@ impl VieneuService {
             }
             tokio::time::sleep(Duration::from_millis(500)).await;
         }
+    }
+
+    /// Khởi động sidecar và chờ mô hình tải/nạp xong, báo tiến độ tải mô hình (0–1). Dùng ngay sau khi cài gói giọng.
+    pub async fn warm_up(&self, on_progress: &(dyn Fn(f64) + Sync)) -> Result<()> {
+        let _guard = self.inner.start_lock.lock().await;
+        let r = async {
+            if !is_installed(&self.inner.root) {
+                bail!("VieNeu chưa được cài.");
+            }
+            let s = self.settings();
+            if s.vieneu_mode == "external" {
+                return Ok(());
+            }
+            self.shutdown();
+            let url = self.spawn(&s)?;
+            self.wait_ready_with(&url, on_progress).await.map(|_| ())
+        }
+        .await;
+        match &r {
+            Ok(_) => *lock(&self.inner.last_error) = None,
+            Err(e) => *lock(&self.inner.last_error) = Some(format!("{e:#}")),
+        }
+        r
     }
 
     /// Dừng sidecar (nếu có). An toàn khi gọi nhiều lần; dùng được từ luồng đồng bộ.

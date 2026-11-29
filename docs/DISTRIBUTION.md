@@ -59,6 +59,7 @@ Thiết kế CI hỗ trợ cả hai trường hợp: nếu secret ký số có m
 | id | Tên hiển thị | Dùng cho | Kích thước ước lượng | Khi nào gợi ý tải |
 |----|--------------|----------|----------------------|-------------------|
 | `voice-vieneu` | Giọng đọc tiếng Việt VieNeu | Sách nói (§ `TTS-VieNeu.md`) | runtime ~150–250 MB + mô hình (Turbo ~vài trăm MB, Nano ~282 MB) | Lần đầu bấm 🎧, hoặc trong wizard |
+| `voice-en-kokoro` | Giọng đọc tiếng Anh Kokoro | Sách nói tiếng Anh (docs/TTS-Kokoro.md) | ~192 MB (`kokoro-v1.0.fp16.onnx` + `voices-v1.0.bin`) | Lần đầu bấm 🎧 ở sách tiếng Anh (S8) |
 | `ocr-latin` | Nhận diện chữ (Anh, Pháp, Đức...) | Sách scan chữ Latin | ~10–15 MB | Lần đầu nhập sách scan |
 | `ocr-cjk` | Nhận diện chữ Trung/Nhật/Hàn | Sách scan CJK | ~20–60 MB | Khi OCR phát hiện ít chữ Latin hoặc người dùng chọn ngôn ngữ CJK |
 
@@ -66,7 +67,7 @@ Thiết kế CI hỗ trợ cả hai trường hợp: nếu secret ký số có m
 
 ### 4.2 Manifest
 
-`components.json` được CI xuất bản cùng mỗi release (asset trên GitHub Releases), app tải về và **xác minh chữ ký** (ed25519, dùng chung cặp khóa với updater, khóa công khai nhúng trong app):
+`components.json` + `components.json.sig` được CI (`voice-pack.yml`) xuất bản như asset của Release có tag cố định `components` (URL mặc định: `https://github.com/khanhnv2901/bookup/releases/download/components/components.json`). App tải về và **xác minh chữ ký**: định dạng **minisign** (ed25519, cùng loại với khóa updater của Tauri — `tauri signer sign` tạo ra `.sig` là base64 của file chữ ký minisign; hỗ trợ cả `Ed` lẫn `ED` băm trước BLAKE2b). Khóa công khai nhúng trong app (`crates/bookup-core/src/components.pub`) **chính là khóa công khai updater** trong `tauri.conf.json`; khóa riêng là secret `TAURI_SIGNING_PRIVATE_KEY` (+ `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`). Chưa kiểm tra "trusted comment" (chữ ký toàn cục) — chỉ chữ ký trên nội dung manifest. Thiếu hoặc sai chữ ký → app từ chối manifest (dùng bản cache đã xác minh nếu có).
 
 ```json
 {
@@ -82,7 +83,7 @@ Thiết kế CI hỗ trợ cả hai trường hợp: nếu secret ký số có m
       "macos-x86_64":  { "url": "...", "size": 0, "sha256": "..." },
       "linux-x86_64":  { "url": "...", "size": 0, "sha256": "..." }
     },
-    "post_install": { "download_models": [ { "repo": "pnnbao-ump/VieNeu-TTS-v3-Turbo", "size_hint": 0 } ] }
+    "extra_download_mb": 450
   }]
 }
 ```
@@ -91,9 +92,12 @@ Thiết kế CI hỗ trợ cả hai trường hợp: nếu secret ký số có m
 
 - Tải HTTP có **Range resume** (file `.part`), song song tối đa 1 thành phần, hiển thị %/tốc độ/ETA.
 - Kiểm tra `sha256` trước khi giải nén; sai → xóa và báo lỗi.
-- Giải nén `tar.zst` vào `<data>/components/<id>/<version>/` rồi đổi tên thư mục atomic; ghi `installed.json`.
+- Giải nén `tar.zst` vào `<data>/components/.staging/<id>.new/` rồi đổi tên thành `<data>/components/<id>/` (atomic, bản cũ được dời sang `.old` rồi xóa); ghi `<data>/components/installed.json` (`{components:{id:{version,installed_at,size_bytes}}}`). **Không có thư mục theo phiên bản** để các engine (vd `ocrs` đọc `components/ocr-latin/`) có đường dẫn cố định.
 - Gỡ thành phần: xóa thư mục; hiện dung lượng sẽ giải phóng.
-- Mirror: mỗi platform có thể có `urls: [...]` (GitHub trước, mirror sau).
+- Mirror: mỗi platform có thể có `urls: [...]` (GitHub trước, mirror sau); mỗi URL thử tối đa 4 lần (lùi dần) trước khi sang mirror kế.
+- Gói không phụ thuộc nền tảng (vd `ocr-latin`) dùng khóa `any`.
+- **Chế độ dev:** `BOOKUP_COMPONENTS_DIR=<thư mục>` đọc `components.json` và gói (đường dẫn tương đối) từ thư mục cục bộ, **bỏ qua chữ ký** nhưng vẫn kiểm sha256; `BOOKUP_COMPONENTS_URL` đổi URL manifest.
+- Hủy: `component_cancel` giữ `.part` (`<data>/components/.staging/<id>-<version>.part`) để lần sau tiếp tục.
 - Proxy hệ thống được tôn trọng (reqwest đọc biến môi trường; Windows đọc cấu hình proxy hệ thống nếu khả thi).
 - Thư mục dữ liệu theo OS (crate `dirs`): Windows `%APPDATA%\BookUp`, macOS `~/Library/Application Support/BookUp`, Linux `~/.local/share/BookUp`. Cho phép đổi vị trí thư viện (ổ khác) trong Cài đặt.
 
@@ -107,9 +111,17 @@ Cài `pip install vieneu` trên máy người dùng dễ hỏng (thiếu Python,
 4. Chạy kiểm thử khói: khởi động sidecar `--fake` và một lần tổng hợp thật ngắn (nếu runner đủ RAM).
 5. Nén `tar.zst`, tính sha256, đính kèm vào release, cập nhật `components.json`.
 
-Trên máy người dùng: app tải gói → giải nén → chạy `<pack>/python/bin/python3 vieneu_server.py` (Windows: `python.exe`). Mô hình tải từ Hugging Face lần đầu với tiến độ hiển thị (sidecar báo tiến độ qua `/health` → `{"status":"downloading","progress":0.42}`).
+Trên máy người dùng: app tải gói → giải nén vào `<data>/components/voice-vieneu/` → chạy `<pack>/python/bin/python3 vieneu_server.py` (Windows: `python\python.exe`; app luôn chạy bản `vieneu_server.py` nhúng trong app, không phải bản trong gói, để cập nhật sidecar không cần dựng lại gói). Mô hình tải từ Hugging Face ngay sau khi cài gói (pha `model` của `component-progress`), vào `<data>/vieneu/hf` (`HF_HOME`). Sidecar báo tiến độ qua `/health` → `{"status":"downloading","progress":0.42}`: nó theo dõi dung lượng cache HF so với `--size-hint-mb` (Turbo 450, Nano 282), không phụ thuộc cách `vieneu` tải.
 
-**Dự phòng** (gói chưa có cho nền tảng đó, hoặc người dùng chọn "Cài nâng cao"): luồng cài hiện tại của S4 (tạo môi trường Python + pip), nhưng **app tự tải `uv`** (một file thực thi từ GitHub release của astral-sh/uv, kiểm sha256 ghim sẵn) thay vì đòi máy có sẵn Python/uv. Vẫn không gõ lệnh.
+**Triển khai (`voice-pack.yml` + `.github/scripts/build_pack.py`, `make_manifest.py`):**
+- Python: python-build-standalone 3.12 `install_only` (bản mới nhất của release `astral-sh/python-build-standalone`); pip cài `vieneu==3.8.5`. macOS Intel ghim thêm `numba==0.62.1 llvmlite==0.45.1` vì numba mới nhất không còn wheel x86_64.
+- Gói runtime còn có `kokoro-onnx==0.6.1` (cùng Python với `vieneu`; engine Kokoro do S8 làm). Smoke test `import kokoro_onnx` và phiên âm bằng espeak-ng đi kèm wheel `espeakng-loader` (không cần cài gì vào hệ thống) trên cả 4 nền tảng. Thư mục `LICENSES/` trong gói: báo cáo `pip-licenses` (md + json), file LICENSE từng gói, và `espeak-ng.COPYING.txt` (GPL-3.0-or-later; wheel không kèm giấy phép nên CI tải từ nguồn chính thức).
+- Thành phần `voice-en-kokoro` (`build_pack.py kokoro`): tải 2 file mô hình từ release `model-files-v1.1` của kokoro-onnx, kiểm sha256 ghim sẵn trong script (lệch → CI lỗi), đóng `tar.zst` mirror trên Release của BookUp, cài vào `components/voice-en-kokoro/`; khóa nền tảng `any`.
+- Kiểm thử khói: `--fake` (bắt buộc) và tổng hợp thật mô hình Nano (tải ~280 MB; chỉ cảnh báo nếu hỏng vì lỗi mạng Hugging Face).
+- Job `publish` sinh `components.json`, ký bằng `tauri signer sign` nếu có secret `TAURI_SIGNING_PRIVATE_KEY` (không có → cảnh báo, manifest không ký, app sẽ từ chối), rồi tạo/cập nhật Release `release_tag`. Push lên `main` (đổi sidecar/script) chỉ kiểm tra dựng; phát hành thật chỉ khi chạy thủ công (`workflow_dispatch`, tùy chọn `draft`).
+- Gói `ocr-latin`: tải `text-detection.onnx` / `text-recognition.onnx` từ bucket của dự án `ocrs`, chuyển sang `.rten` bằng `rten-convert` và đóng gói **cả hai định dạng** (host cũ của `.rten` đã trả 403). `rten` 0.28 mặc định chỉ nạp `.onnx`; nạp `.rten` cần bật feature `rten_format` (đã kiểm chứng cả hai).
+
+**Dự phòng** (gói chưa có cho nền tảng đó, hoặc người dùng chọn "Cài nâng cao"): luồng cài venv của S4, nhưng **app tự tải `uv`** (`tts::vieneu_uv`, uv 0.13.10 từ GitHub release của astral-sh/uv, sha256 ghim sẵn cho 6 nền tảng; thứ tự: `uv` có sẵn trên máy → uv tự tải → Python hệ thống). Vẫn không gõ lệnh.
 
 ### 4.5 OCR đa nền tảng
 

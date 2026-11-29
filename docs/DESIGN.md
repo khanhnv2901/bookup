@@ -351,10 +351,15 @@ Tất cả trả `Result<T, String>` (thông điệp lỗi tiếng Việt, đọ
 | `save_settings` | `settings` | `()` | Ghi đĩa ngay |
 | `ocr_status` | – | `OcrStatus` | |
 | `tts_voices` | – | `{ vieneu: VoiceInfo{id,label,custom}[], system: SystemVoice[] }` | Giọng VieNeu lấy từ cache nếu sidecar chưa chạy |
-| `vieneu_status` | – | `{ installed, running, loading, installing, url?, mode, error? }` | |
+| `vieneu_status` | – | `{ installed, running, loading, installing, url?, mode, error?, download_progress?, source ("pack"\|"venv"\|"external"\|"none") }` | `download_progress` 0–1 khi sidecar đang tải mô hình |
 | `vieneu_setup` | – | `()` | Chạy nền; emit `vieneu-setup-progress { line, stage }`, `vieneu-setup-done { ok, error? }` |
 | `vieneu_start` | – | trạng thái như `vieneu_status` | Khởi động sidecar, chờ tới khi sẵn sàng |
 | `vieneu_add_voice` | `name`, `path?` | `VoiceInfo[]` | `path` rỗng → hộp thoại chọn file audio mẫu (nhân bản giọng) |
+| `components_list` | – | `{ components: ComponentInfo[], installing: string \| null, platform }` | Manifest đã xác minh chữ ký (hoặc cache khi offline). `ComponentInfo` (camelCase): `id, title, description, license, version, installedVersion?, state ("absent"\|"installed"\|"update"), available, size, extraDownloadMb, installedBytes` |
+| `component_install` | `id` | `()` | Chạy nền, một thành phần tại một thời điểm. Emit `component-progress`; kết thúc `component-done`. Với `voice-vieneu`: sau khi cài gói còn pha `model` (tải mô hình qua sidecar) |
+| `component_cancel` | – | `()` | Hủy tải đang chạy (giữ file `.part` để tiếp tục) |
+| `component_remove` | `id` | `number` (byte giải phóng) | `voice-vieneu` xóa cả cache mô hình; giữ giọng nhân bản |
+| `first_run` | – | `boolean` | `true` khi chưa có `settings.json` → UI hiện wizard (DISTRIBUTION §5) |
 | `list_books` | – | `BookMeta[]` | |
 | `pick_book_file` | – | `string \| null` | Hộp thoại mở, filter theo `SUPPORTED_EXTENSIONS` |
 | `pick_folder` | – | `string \| null` | Thư mục ảnh |
@@ -389,6 +394,8 @@ Tất cả trả `Result<T, String>` (thông điệp lỗi tiếng Việt, đọ
 | `audiobook-progress` | `{ bookId, chapter, total, message }` |
 | `audiobook-done` | `{ bookId, ok, path?, error? }` |
 | `file-dropped` | `{ paths: string[] }` |
+| `component-progress` | `{ id, phase ("manifest"\|"download"\|"verify"\|"extract"\|"model"), downloaded, total, percent (0–100), speedBps, etaSecs? }` |
+| `component-done` | `{ id, ok, error?, cancelled }` |
 | `open-files` | `{ paths: string[] }` — file được mở từ ngoài ("Mở bằng BookUp", tham số dòng lệnh, macOS Finder, bản thứ hai của app). UI xử lý như `file-dropped` (nhập rồi mở sách). File đến trước khi UI sẵn sàng được giữ lại; lấy bằng `take_pending_open_files` |
 | `update-available` | `{ currentVersion, version, notes?, date? }` — tự kiểm tra lúc khởi động (tối đa 1 lần/ngày) thấy bản mới và người dùng chưa chọn "Bỏ qua" |
 | `update-progress` | `{ phase: "downloading" \| "installing" \| "done", downloaded, total? }` (byte) |

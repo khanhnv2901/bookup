@@ -7,6 +7,7 @@ pub mod audio;
 #[cfg(unix)]
 pub mod system;
 pub mod vieneu;
+pub mod vieneu_uv;
 
 use crate::settings::Settings;
 use anyhow::{anyhow, bail, Result};

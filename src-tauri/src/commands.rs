@@ -3,6 +3,7 @@
 use crate::state::AppState;
 use base64::Engine as _;
 use bookup_core::{
+    components::{ComponentInfo, Progress},
     export::{self, FormatInfo},
     import::{self, SUPPORTED_EXTENSIONS},
     model::resolve_content,
@@ -204,6 +205,147 @@ pub async fn vieneu_add_voice(
         state.vieneu.add_voice(&name, &p).await.map_err(aerr)?;
     }
     state.vieneu.voices().await.map_err(aerr)
+}
+
+// ---------- thành phần tải thêm (DISTRIBUTION §4, DESIGN §7.3) ----------
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ComponentsOut {
+    components: Vec<ComponentInfo>,
+    /// Id thành phần đang tải/cài, nếu có.
+    installing: Option<String>,
+    platform: String,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct ComponentDone {
+    id: String,
+    ok: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<String>,
+    /// Đã hủy (không phải lỗi).
+    cancelled: bool,
+}
+
+fn busy(state: &AppState) -> Option<String> {
+    state.component_busy.lock().unwrap_or_else(|p| p.into_inner()).clone()
+}
+
+#[tauri::command]
+pub async fn components_list(state: State<'_, AppState>) -> Res<ComponentsOut> {
+    let components = state.components.list().await.map_err(|e| format!("Không lấy được danh sách thành phần: {e:#}"))?;
+    Ok(ComponentsOut { components, installing: busy(&state), platform: bookup_core::components::platform_key() })
+}
+
+/// Tải + cài một thành phần chạy nền. Tiến độ qua `component-progress`, kết quả qua `component-done`.
+#[tauri::command]
+pub fn component_install(app: AppHandle, state: State<'_, AppState>, id: String) -> Res<()> {
+    {
+        let mut b = state.component_busy.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(cur) = b.as_ref() {
+            return Err(format!("Đang tải \"{cur}\", vui lòng chờ xong hoặc hủy trước."));
+        }
+        *b = Some(id.clone());
+    }
+    state.cancel_component.store(false, Ordering::SeqCst);
+    tauri::async_runtime::spawn(async move {
+        let result = run_component_install(&app, &id).await;
+        let state = app.state::<AppState>();
+        let cancelled = state.cancel_component.load(Ordering::Relaxed);
+        *state.component_busy.lock().unwrap_or_else(|p| p.into_inner()) = None;
+        let done = match result {
+            Ok(()) => ComponentDone { id, ok: true, error: None, cancelled: false },
+            Err(e) => ComponentDone { id, ok: false, error: Some(format!("{e:#}")), cancelled },
+        };
+        let _ = app.emit("component-done", done);
+    });
+    Ok(())
+}
+
+async fn run_component_install(app: &AppHandle, id: &str) -> anyhow::Result<()> {
+    let state = app.state::<AppState>();
+    let emit = |p: &Progress| {
+        let _ = app.emit("component-progress", p.clone());
+    };
+    let is_voice = id == tts::vieneu::PACK_ID;
+    // Đã cài đúng phiên bản (vd lần trước chỉ lỗi ở bước tải mô hình) → bỏ qua tải gói.
+    let manifest = state.components.fetch_manifest().await?;
+    let current = manifest.components.iter().find(|c| c.id == id).map(|c| c.version.clone());
+    let up_to_date = current.is_some() && state.components.installed_version(id) == current;
+    if !up_to_date {
+        if is_voice {
+            state.vieneu.shutdown(); // gói cũ sắp bị thay
+        }
+        state.components.install(id, &state.cancel_component, &emit).await?;
+    }
+    if is_voice {
+        // Tải mô hình giọng đọc (Hugging Face) ngay để lần bấm 🎧 đầu tiên nghe được liền.
+        let pr = |p: f64| {
+            emit(&Progress {
+                id: id.to_string(),
+                phase: "model".into(),
+                downloaded: 0,
+                total: 0,
+                percent: (p * 100.0).min(100.0),
+                speed_bps: 0.0,
+                eta_secs: None,
+            })
+        };
+        pr(0.0);
+        tokio::select! {
+            r = state.vieneu.warm_up(&pr) => {
+                r.map_err(|e| anyhow::anyhow!("Đã cài gói giọng đọc nhưng chưa tải được mô hình: {e:#}"))?;
+            }
+            _ = wait_cancel(&state.cancel_component) => {
+                state.vieneu.shutdown();
+                anyhow::bail!("Đã hủy tải.");
+            }
+        }
+    }
+    Ok(())
+}
+
+async fn wait_cancel(flag: &std::sync::atomic::AtomicBool) {
+    while !flag.load(Ordering::Relaxed) {
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    }
+}
+
+#[tauri::command]
+pub fn component_cancel(state: State<'_, AppState>) {
+    state.cancel_component.store(true, Ordering::SeqCst);
+}
+
+/// Gỡ thành phần. Trả về số byte giải phóng.
+#[tauri::command]
+pub async fn component_remove(state: State<'_, AppState>, id: String) -> Res<u64> {
+    if let Some(cur) = busy(&state) {
+        return Err(format!("Đang tải \"{cur}\", hãy chờ xong hoặc hủy trước khi gỡ."));
+    }
+    let is_voice = id == tts::vieneu::PACK_ID;
+    if is_voice {
+        state.vieneu.shutdown();
+    }
+    let root = state.library.root().to_path_buf();
+    let freed = state.components.remove(&id).map_err(aerr)?;
+    // Mô hình đã tải (Hugging Face) của giọng đọc cũng được xóa để giải phóng dung lượng.
+    let extra = if is_voice {
+        let hf = tts::vieneu::hf_home(&root);
+        let n = bookup_core::components::dir_size(&hf);
+        let _ = std::fs::remove_dir_all(&hf);
+        n
+    } else {
+        0
+    };
+    Ok(freed + extra)
+}
+
+/// Lần chạy đầu tiên (chưa có settings.json) → hiện wizard.
+#[tauri::command]
+pub fn first_run(state: State<'_, AppState>) -> bool {
+    !state.library.root().join("settings.json").exists()
 }
 
 // ---------- thư viện ----------
