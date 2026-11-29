@@ -110,6 +110,7 @@ pub fn import_file(path: &Path, ocr: &OcrSettings, progress: ProgressFn) -> Resu
     let short = uuid::Uuid::new_v4().simple().to_string();
     let id = format!("{}-{}", crate::text::slugify(&title), &short[..6]);
 
+    let language = crate::text::detect_book_lang(chapters.iter().flat_map(|c| c.paragraphs.iter()));
     Ok(Book {
         id,
         title,
@@ -118,6 +119,7 @@ pub fn import_file(path: &Path, ocr: &OcrSettings, progress: ProgressFn) -> Resu
         format: format.to_string(),
         imported_at: chrono::Local::now().to_rfc3339(),
         ocr_pages: imported.ocr_pages,
+        language,
         chapters,
     })
 }
