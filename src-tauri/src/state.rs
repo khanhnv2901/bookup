@@ -17,11 +17,14 @@ pub struct AppState {
     /// Id thành phần đang tải/cài (chỉ một thành phần tại một thời điểm).
     pub component_busy: Mutex<Option<String>>,
     pub cancel_component: AtomicBool,
+    /// Đang di chuyển thư viện sang thư mục khác (chặn thao tác ghi song song).
+    pub library_moving: AtomicBool,
+    pub cancel_library_move: AtomicBool,
 }
 
 impl AppState {
     pub fn new() -> anyhow::Result<Self> {
-        let library = Library::open(Library::default_root())?;
+        let library = Library::open(Library::configured_root())?;
         let settings = library.load_settings();
         let vieneu = VieneuService::new(library.root(), &settings);
         let components = Manager::new(library.root());
@@ -35,6 +38,8 @@ impl AppState {
             components,
             component_busy: Mutex::new(None),
             cancel_component: AtomicBool::new(false),
+            library_moving: AtomicBool::new(false),
+            cancel_library_move: AtomicBool::new(false),
         })
     }
 

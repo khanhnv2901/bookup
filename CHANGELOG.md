@@ -5,6 +5,13 @@ Ghi chú của mục khớp với phiên bản được dùng làm nội dung Re
 
 ## [Chưa phát hành]
 
+### Mới
+- Đổi/di chuyển thư mục thư viện sang ổ khác (Cài đặt → Thư viện và bước "Thư viện" của wizard), có tiến độ; lỗi giữa chừng không mất dữ liệu.
+
+### Sửa
+- Giọng Windows được chọn đúng theo tên (David, Zira, Mark… nghe khác nhau).
+- Sửa chữ "null" hiện trong một số hộp thoại và tiêu đề "Cần tải voice-vieneu".
+
 ## [0.1.0]
 
 Bản đầu tiên.

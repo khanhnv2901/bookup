@@ -172,7 +172,7 @@ mod imp {
 
 #[cfg(unix)]
 pub fn system_voices() -> Vec<SystemVoice> {
-    imp::voices().into_iter().map(|v| SystemVoice { name: v.name, lang: v.lang }).collect()
+    imp::voices().into_iter().map(|v| SystemVoice { id: v.name.clone(), name: v.name, lang: v.lang }).collect()
 }
 
 #[cfg(unix)]

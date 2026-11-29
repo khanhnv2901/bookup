@@ -65,6 +65,11 @@ export const api = {
   componentCancel: () => call('component_cancel'),
   componentRemove: (id) => call('component_remove', { id }),
   firstRun: () => call('first_run'),
+  // ---- vị trí thư viện (DISTRIBUTION §5) ----
+  libraryInfo: () => call('library_info'),
+  libraryMove: (path) => call('library_move', { path }),
+  libraryMoveCancel: () => call('library_move_cancel'),
+  restartApp: () => call('restart_app'),
   ttsSpeak: (text, voice) => call('tts_speak', voice ? { text, voice } : { text }),
   exportFormats: () => call('export_formats'),
   exportBook: (id, format, mode) => call('export_book', { id, format, mode }),
@@ -87,6 +92,8 @@ export const api = {
   onComponentDone: (cb) => on('component-done', cb),
   onAudiobookProgress: (cb) => on('audiobook-progress', cb),
   onAudiobookDone: (cb) => on('audiobook-done', cb),
+  onLibraryMoveProgress: (cb) => on('library-move-progress', cb),
+  onLibraryMoveDone: (cb) => on('library-move-done', cb),
   onFileDropped: (cb) => on('file-dropped', cb),
 };
 

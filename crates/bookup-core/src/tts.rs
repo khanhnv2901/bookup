@@ -40,6 +40,8 @@ impl Audio {
 pub struct SystemVoice {
     pub name: String,
     pub lang: String,
+    /// Id ổn định của giọng (Windows: VoiceInformation.Id; nơi khác: cùng tên).
+    pub id: String,
 }
 
 pub fn system_voices() -> Vec<SystemVoice> {
@@ -48,7 +50,7 @@ pub fn system_voices() -> Vec<SystemVoice> {
         crate::winrt::system_voices()
             .unwrap_or_default()
             .into_iter()
-            .map(|v| SystemVoice { name: v.name, lang: v.lang })
+            .map(|v| SystemVoice { name: v.name, lang: v.lang, id: v.id })
             .collect()
     }
     #[cfg(unix)]
@@ -68,7 +70,7 @@ fn effective_voice<'a>(settings: &'a Settings, voice: &'a str) -> &'a str {
 
 /// Nếu `voice` là tên một giọng hệ thống thì trả mã ngôn ngữ của nó.
 fn system_lang_of(voice: &str) -> Option<String> {
-    system_voices().into_iter().find(|v| v.name == voice).map(|v| v.lang)
+    system_voices().into_iter().find(|v| v.name == voice || v.id == voice).map(|v| v.lang)
 }
 
 /// Engine thực sự sẽ dùng: giọng được chọn là giọng hệ thống → hệ thống; engine = "windows" (tên cũ của "system") → hệ thống;

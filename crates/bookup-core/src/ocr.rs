@@ -59,7 +59,7 @@ pub struct OcrStatus {
 /// Thư mục mô hình `ocrs`: theo cài đặt, mặc định `<dữ liệu app>/components/ocr-latin`.
 pub fn ocrs_model_dir(s: &OcrSettings) -> PathBuf {
     if s.ocrs_model_dir.trim().is_empty() {
-        crate::library::Library::default_root().join("components").join(OCRS_COMPONENT_ID)
+        crate::library::Library::configured_root().join("components").join(OCRS_COMPONENT_ID)
     } else {
         PathBuf::from(s.ocrs_model_dir.trim())
     }
