@@ -49,7 +49,7 @@ pub fn export(
     format: &str,
     out: &Path,
 ) -> Result<()> {
-    if mode != ContentMode::Original && translation.map_or(true, |t| t.translated_count() == 0) {
+    if mode != ContentMode::Original && translation.is_none_or(|t| t.translated_count() == 0) {
         bail!("Sách chưa được dịch. Hãy dịch trước hoặc chọn xuất bản gốc.");
     }
     let chapters = resolve_content(book, translation, mode);
