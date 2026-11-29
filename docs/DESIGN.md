@@ -367,6 +367,10 @@ Tất cả trả `Result<T, String>` (thông điệp lỗi tiếng Việt, đọ
 | `cancel_audiobook` | – | `()` | |
 | `reveal_path` | `path` | `()` | `explorer /select,<path>` |
 | `set_window_title` | `title` | `()` | Dùng cho skin ngụy trang |
+| `take_pending_open_files` | – | `string[]` | Lấy (và xóa) file hệ điều hành yêu cầu mở trước khi UI sẵn sàng; **UI phải gọi một lần lúc khởi động**, sau đó file mới đến qua event `open-files` |
+| `check_update` | – | `UpdateInfo \| null` | Hỏi máy chủ cập nhật; `UpdateInfo = { currentVersion, version, notes?, date? }` |
+| `install_update` | – | `()` | Tải + cài bản mới + khởi động lại; tiến độ qua event `update-progress` |
+| `skip_update_version` | `version` | `()` | "Bỏ qua bản này": không tự báo lại đúng bản đó |
 | `translate_text` | `text` | `string` | **Bổ sung bởi S2** cho nút "Thử dịch" ở Cài đặt (§9.2.5): dịch một câu bằng translator hiện hành (UI đã `save_settings` ngay trước đó). Hợp đồng gốc không có command nào dịch văn bản tự do. |
 
 ### 7.4 Sự kiện (Rust → JS, `window.__TAURI__.event.listen`)
@@ -381,6 +385,9 @@ Tất cả trả `Result<T, String>` (thông điệp lỗi tiếng Việt, đọ
 | `file-dropped` | `{ paths: string[] }` |
 | `component-progress` | `{ id, phase ("manifest"\|"download"\|"verify"\|"extract"\|"model"), downloaded, total, percent (0–100), speedBps, etaSecs? }` |
 | `component-done` | `{ id, ok, error?, cancelled }` |
+| `open-files` | `{ paths: string[] }` — file được mở từ ngoài ("Mở bằng BookUp", tham số dòng lệnh, macOS Finder, bản thứ hai của app). UI xử lý như `file-dropped` (nhập rồi mở sách). File đến trước khi UI sẵn sàng được giữ lại; lấy bằng `take_pending_open_files` |
+| `update-available` | `{ currentVersion, version, notes?, date? }` — tự kiểm tra lúc khởi động (tối đa 1 lần/ngày) thấy bản mới và người dùng chưa chọn "Bỏ qua" |
+| `update-progress` | `{ phase: "downloading" \| "installing" \| "done", downloaded, total? }` (byte) |
 
 ### 7.5 Luồng dịch một chương (tham chiếu)
 

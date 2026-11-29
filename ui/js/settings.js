@@ -5,6 +5,7 @@ import { h, clear, icon, toastError, toast, errMsg, store } from './util.js';
 import { topbar } from './chrome.js';
 import { groupVoices } from './voices.js';
 import { componentsPanel } from './components.js';
+import { checkUpdateManually } from './updates.js';
 
 // Trạng thái cài đặt VieNeu giữ ngoài paint() để không mất khi vẽ lại.
 let vstat = null;
@@ -229,12 +230,24 @@ function paint(inner, s, ocr, voices) {
       h('div', null, h('span', { class: 'code' }, 'Esc'), ' — về giao diện đọc thường'),
       h('div', null, h('span', { class: 'code' }, '←'), ' ', h('span', { class: 'code' }, '→'), ' — chuyển chương trong skin; ', h('span', { class: 'code' }, 'Space'), ' — nghe/tạm dừng')));
 
+  const updOut = h('div', { class: 'result' });
+  const updBtn = h('button', { class: 'btn', onclick: async () => {
+    updBtn.disabled = true; updOut.className = 'result'; updOut.textContent = 'Đang kiểm tra…';
+    try { const has = await checkUpdateManually(); updOut.textContent = has ? '' : 'Bạn đang dùng bản mới nhất.'; }
+    catch (e) { updOut.className = 'result err'; updOut.textContent = errMsg(e).split('
+')[0]; }
+    finally { updBtn.disabled = false; }
+  } }, 'Kiểm tra cập nhật');
+  const pAbout = h('section', { class: 'panel' }, h('h2', null, 'Giới thiệu'),
+    h('p', { class: 'desc' }, 'BookUp tự kiểm tra bản mới khi khởi động (tối đa một lần mỗi ngày).'),
+    h('div', { class: 'row-inline' }, updBtn), updOut);
+
   const pSec = h('section', { class: 'panel' }, h('h2', null, 'Bảo mật'),
     h('div', { class: 'note' }, 'Khóa API được lưu ',
       h('b', null, 'không mã hóa'), ' trong file cài đặt trên máy bạn (settings.json). Chỉ dùng trên máy cá nhân, và không chia sẻ thư mục dữ liệu của BookUp.'),
     h('div', { class: 'row-inline', style: { marginTop: '10px' } }, savedMsg));
 
-  inner.append(h('h1', { style: { fontFamily: 'var(--font-read)', fontSize: '24px' } }, 'Cài đặt'), pTrans, pTts, componentsPanel(), pOcr, pDis, pSec);
+  inner.append(h('h1', { style: { fontFamily: 'var(--font-read)', fontSize: '24px' } }, 'Cài đặt'), pTrans, pTts, componentsPanel(), pOcr, pDis, pAbout, pSec);
 }
 
 function withCurrent(opts, cur) {

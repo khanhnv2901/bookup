@@ -132,7 +132,7 @@ export async function addFolder() {
   try { const p = await api.pickFolder(); if (p) await importPaths([p]); } catch (e) { toastError('Không mở được hộp thoại', e); }
 }
 
-export async function importPaths(paths) {
+export async function importPaths(paths, { openAfter = false } = {}) {
   if (importing) { toast('Đang nhập một sách khác, vui lòng đợi.'); return; }
   importing = true;
   if (state.view !== 'library') emit('goto', { view: 'library' });
@@ -153,6 +153,7 @@ export async function importPaths(paths) {
       }
       imp = null;
       await refreshBooks();
+      if (openAfter && p === paths[paths.length - 1]) { emit('open-book', { id: m.id }); continue; }
       toast(`Đã nhập "${m.title}".`, { kind: 'ok', action: { label: 'Đọc ngay', run: () => emit('open-book', { id: m.id }) } });
     } catch (e) {
       const msg = errMsg(e);

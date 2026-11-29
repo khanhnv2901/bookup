@@ -229,6 +229,10 @@ export async function invoke(cmd, args = {}) {
       if (c.id === 'voice-vieneu') { vieneu.installed = false; vieneu.running = false; }
       return freed;
     }
+    case 'take_pending_open_files': return [];
+    case 'check_update': return null;
+    case 'install_update': return null;
+    case 'skip_update_version': return null;
     case 'first_run': { const v = firstRunPending; firstRunPending = false; return v; }
     case 'vieneu_status': return vieneuStatus();
     case 'vieneu_setup':

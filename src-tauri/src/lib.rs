@@ -1,7 +1,9 @@
 //! BookUp — app desktop Tauri 2: nối `bookup_core` với frontend tĩnh `ui/`.
 
 mod commands;
+mod open_files;
 mod state;
+mod updater;
 
 use serde::Serialize;
 use tauri::{DragDropEvent, Emitter, Manager, RunEvent, WindowEvent};
@@ -20,11 +22,31 @@ pub fn run() {
         }
     };
     tauri::Builder::default()
+        // Phải đăng ký đầu tiên: bản chạy thứ hai chuyển tham số (file cần mở) cho bản đang chạy rồi thoát.
+        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            open_files::focus_main(app);
+            open_files::dispatch(app, open_files::files_from_args(argv.iter().skip(1)));
+        }))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(state)
+        .manage(open_files::OpenFiles::default())
+        .manage(updater::PendingUpdate::default())
+        .setup(|app| {
+            // Khởi động lạnh bằng "Mở bằng BookUp": file nằm trong tham số dòng lệnh.
+            open_files::dispatch(
+                app.handle(),
+                open_files::files_from_args(std::env::args().skip(1)),
+            );
+            updater::spawn_startup_check(app.handle().clone());
+            Ok(())
+        })
         .on_window_event(|window, event| {
             if let WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) = event {
-                let paths = paths.iter().map(|p| p.to_string_lossy().into_owned()).collect();
+                let paths = paths
+                    .iter()
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .collect();
                 let _ = window.emit("file-dropped", FileDropped { paths });
             }
         })
@@ -61,13 +83,29 @@ pub fn run() {
             commands::cancel_audiobook,
             commands::reveal_path,
             commands::set_window_title,
+            open_files::take_pending_open_files,
+            updater::check_update,
+            updater::install_update,
+            updater::skip_update_version,
         ])
         .build(tauri::generate_context!())
         .expect("lỗi khi khởi tạo BookUp")
         .run(|app, event| {
             // Tắt sidecar VieNeu khi thoát app (sidecar cũng tự thoát nếu app chết đột ngột).
-            if let RunEvent::Exit = event {
-                app.state::<state::AppState>().vieneu.shutdown();
+            match event {
+                RunEvent::Exit => app.state::<state::AppState>().vieneu.shutdown(),
+                // macOS: Finder gửi file qua sự kiện, không qua tham số dòng lệnh.
+                #[cfg(target_os = "macos")]
+                RunEvent::Opened { urls } => {
+                    let paths: Vec<String> = urls
+                        .iter()
+                        .filter_map(|u| u.to_file_path().ok())
+                        .map(|p| p.to_string_lossy().into_owned())
+                        .collect();
+                    open_files::focus_main(app);
+                    open_files::dispatch(app, open_files::files_from_args(paths));
+                }
+                _ => {}
             }
         });
 }

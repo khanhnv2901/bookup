@@ -2,7 +2,8 @@
 import { api, isMock } from './api.js';
 import { state, on } from './state.js';
 import { applyTheme } from './chrome.js';
-import { renderLibrary, setupDrop, addFile } from './library.js';
+import { renderLibrary, setupDrop, addFile, importPaths } from './library.js';
+import { setupUpdates } from './updates.js';
 import { renderReader, openBook, leaveReader, setupTranslateEvents, stepChapter } from './reader.js';
 import { renderSettings } from './settings.js';
 import { setupPlayerEvents, paint as paintPlayer, stopPlayback, playPause, isPlayerOpen } from './player.js';
@@ -36,6 +37,10 @@ async function boot() {
   window.addEventListener('beforeunload', leaveReader);
   await show('library');
   await initComponents();
+  setupUpdates();
+  // File mở từ hệ điều hành: lấy file đến trước khi UI sẵn sàng, rồi nghe event cho các file sau.
+  api.onOpenFiles(({ paths }) => { if (paths?.length) importPaths(paths, { openAfter: true }); });
+  try { const first = await api.takePendingOpenFiles(); if (first?.length) importPaths(first, { openAfter: true }); } catch (e) { console.error(e); }
   try { if (await api.firstRun()) await runWizard(() => addFile()); } catch (e) { console.error(e); }
   if (isMock) console.info('[BookUp] Chạy với dữ liệu mô phỏng (không có window.__TAURI__).');
 }
