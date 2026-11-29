@@ -110,7 +110,7 @@ export function progressView(id) {
 export function installDialog(id, { title, intro, okLabel = 'Tải ngay', altLabel = null } = {}) {
   return new Promise((resolve) => {
     const c = find(id);
-    const name = title || c?.title || id;
+    const name = title || c?.title || (id === VOICE_ID ? 'giọng đọc tiếng Việt' : id);
     let off = () => {};
     let state = 'ask';
     let errText = '';

@@ -55,7 +55,7 @@ cargo test -p bookup-core          # test lõi
 
 Không cần Tauri CLI hay Node. Frontend là thư mục `ui/` được nhúng thẳng vào file exe. Bản release tắt DevTools để `F12` dùng làm phím sếp.
 
-Thư viện và cài đặt nằm ở `%APPDATA%\BookUp\` (`settings.json`, `books\<id>\...`). API key lưu dạng văn bản thường trong `settings.json`.
+Thư viện và cài đặt mặc định nằm ở `%APPDATA%\BookUp\` (`settings.json`, `books\<id>\...`); đổi sang ổ khác ở **Cài đặt → Thư viện** (hoặc bước "Thư viện" của wizard): BookUp chép, kiểm tra rồi mới xóa bản cũ và ghi vị trí mới vào `location.json` trong thư mục mặc định. Biến `BOOKUP_DEFAULT_ROOT` đổi thư mục mặc định (chạy thử cô lập). API key lưu dạng văn bản thường trong `settings.json`.
 
 Xem UI bằng trình duyệt thường (dữ liệu giả, không cần Rust): mở `ui/index.html` qua một static server bất kỳ, ví dụ `python -m http.server -d ui`.
 
@@ -83,7 +83,7 @@ Dự phòng: **giọng hệ thống** (chọn "Giọng hệ thống" ở Cài đ
 
 ## Giới hạn hiện tại
 
-- Sách nói VieNeu: lần đầu cần cài (vài phút) và tải mô hình; tốc độ tổng hợp phụ thuộc CPU (xem số đo ở `docs/TTS-VieNeu.md`). Giọng Windows chọn theo ngôn ngữ, không phân biệt từng giọng cùng ngôn ngữ. Edge TTS đã bỏ vì máy chủ trả 403.
+- Sách nói VieNeu: lần đầu cần cài (vài phút) và tải mô hình; tốc độ tổng hợp phụ thuộc CPU (xem số đo ở `docs/TTS-VieNeu.md`). Giọng Windows chọn đúng theo tên (David/Zira/Mark...). Edge TTS đã bỏ vì máy chủ trả 403.
 - Dịch bằng Claude / OpenAI-compatible chưa được thử với key thật.
 - Chỉ Windows được hỗ trợ đầy đủ (OCR Windows, giọng Windows, `explorer`); nơi khác biên dịch được nhưng thiếu các tính năng đó.
 - Trình cài đặt chưa ký số (xem "Cài đặt"): Windows/macOS cảnh báo ở lần mở đầu.

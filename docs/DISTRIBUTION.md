@@ -153,7 +153,7 @@ Thay `winrt::PdfRenderer` bằng **pdfium** (crate `pdfium-render`, thư viện 
 Hiện khi chưa có `settings.json`. Mọi bước có "Để sau"; có thể mở lại từ Cài đặt.
 
 1. **Chào mừng** — 3 dòng giới thiệu BookUp làm được gì.
-2. **Thư viện** — "Sách của bạn sẽ lưu ở: …" [Đổi thư mục].
+2. **Thư viện** — "Sách của bạn sẽ lưu ở: …" [Đổi thư mục]. **Đã làm (S9)**: xem `DESIGN.md` §3.4 (`location.json`, `library::move_library`).
 3. **Giọng đọc tiếng Việt** — nghe thử mẫu có sẵn (file mp3 nhỏ nhúng trong app, không cần tải) → chọn "Chất lượng cao (Turbo, ~X MB)" / "Nhẹ & nhanh (Nano, ~Y MB)" / "Để sau". Tải chạy **nền**, người dùng đi tiếp được.
 4. **Dịch** — mặc định Google miễn phí; dòng nhỏ "Có API key Claude/OpenAI? Thêm sau trong Cài đặt".
 5. **Xong** — vùng kéo-thả lớn "Thả sách đầu tiên vào đây" + nút chọn file.

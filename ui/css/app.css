@@ -213,7 +213,7 @@ a { color: var(--accent); }
 .modal { background: var(--surface); border-radius: 14px; border: 1px solid var(--line); box-shadow: 0 20px 60px rgba(0,0,0,.35); width: min(640px, 100%); max-height: calc(100vh - 40px); overflow: auto; padding: 22px 24px; }
 .modal-sm { width: min(420px, 100%); }
 .modal h2 { font-size: 19px; margin-bottom: 10px; font-family: var(--font-read); }
-.modal p { margin: 0 0 16px; color: var(--ink2); }
+.modal p { margin: 0 0 16px; color: var(--ink2); white-space: pre-line; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
 .fmt-group { margin-top: 14px; }
 .fmt-group h3 { font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: var(--ink2); margin-bottom: 8px; }

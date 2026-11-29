@@ -26,9 +26,18 @@ impl Library {
         Ok(Self { root })
     }
 
-    /// Thư mục mặc định: %APPDATA%\BookUp (Windows) / ~/.local/share/BookUp.
+    /// Thư mục dữ liệu mặc định: %APPDATA%\BookUp (Windows) / ~/.local/share/BookUp. Luôn chứa `location.json`.
     pub fn default_root() -> PathBuf {
+        // BOOKUP_DEFAULT_ROOT: đổi thư mục dữ liệu mặc định (chạy thử cô lập, chế độ portable).
+        if let Some(p) = std::env::var_os("BOOKUP_DEFAULT_ROOT").filter(|p| !p.is_empty()) {
+            return PathBuf::from(p);
+        }
         dirs::data_dir().unwrap_or_else(|| PathBuf::from(".")).join("BookUp")
+    }
+
+    /// Thư mục thư viện đang dùng: theo `location.json` (đặt ở thư mục mặc định) nếu có, không thì mặc định.
+    pub fn configured_root() -> PathBuf {
+        read_location(&Self::default_root()).unwrap_or_else(Self::default_root)
     }
 
     pub fn root(&self) -> &Path {
@@ -170,4 +179,267 @@ fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<()> {
     std::fs::write(&tmp, serde_json::to_vec(value)?)?;
     std::fs::rename(&tmp, path)?;
     Ok(())
+}
+
+// ---------- đổi / di chuyển thư mục thư viện (docs/DISTRIBUTION.md §5 bước 2) ----------
+
+const LOCATION_FILE: &str = "location.json";
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Location {
+    root: String,
+}
+
+fn read_location(default_root: &Path) -> Option<PathBuf> {
+    let loc: Location = read_json(&default_root.join(LOCATION_FILE)).ok()?;
+    let t = loc.root.trim();
+    (!t.is_empty()).then(|| PathBuf::from(t))
+}
+
+/// Ghi vị trí thư viện vào `<mặc định>/location.json`; đặt về thư mục mặc định thì xóa file.
+pub fn set_location(default_root: &Path, new_root: &Path) -> Result<()> {
+    std::fs::create_dir_all(default_root)?;
+    let file = default_root.join(LOCATION_FILE);
+    if same_path(default_root, new_root) {
+        if file.exists() {
+            std::fs::remove_file(&file)?;
+        }
+        return Ok(());
+    }
+    write_json(&file, &Location { root: new_root.to_string_lossy().into_owned() })
+}
+
+/// Chuẩn hóa để so sánh: tuyệt đối, bỏ `\\?\`, bỏ dấu phân cách cuối, không phân biệt hoa/thường trên Windows.
+fn norm(p: &Path) -> PathBuf {
+    let abs = std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf());
+    let s = abs.to_string_lossy().into_owned();
+    let s = s.strip_prefix(r"\\?\").unwrap_or(&s).trim_end_matches(['\\', '/']).to_string();
+    PathBuf::from(if cfg!(windows) { s.to_lowercase() } else { s })
+}
+
+pub fn same_path(a: &Path, b: &Path) -> bool {
+    norm(a) == norm(b)
+}
+
+#[derive(Debug, Clone, Default, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MoveProgress {
+    /// "copy" | "verify" | "cleanup"
+    pub phase: &'static str,
+    pub files_done: usize,
+    pub files_total: usize,
+    pub bytes_done: u64,
+    pub bytes_total: u64,
+}
+
+#[derive(Debug, Clone, Default, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MoveReport {
+    pub files: usize,
+    pub bytes: u64,
+    /// Số mục ở thư mục cũ chưa xóa được (an toàn: dữ liệu đã nằm đủ ở nơi mới).
+    pub leftover: usize,
+}
+
+/// Số file và dung lượng trong một thư mục thư viện (bỏ `location.json`).
+pub fn dir_usage(root: &Path) -> (usize, u64) {
+    let mut files = Vec::new();
+    let _ = collect(root, root, &mut files);
+    (files.len(), files.iter().map(|f| f.1).sum())
+}
+
+fn collect(base: &Path, dir: &Path, out: &mut Vec<(PathBuf, u64)>) -> Result<()> {
+    let rd = match std::fs::read_dir(dir) {
+        Ok(r) => r,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e.into()),
+    };
+    for e in rd {
+        let e = e?;
+        let path = e.path();
+        let ty = e.file_type()?;
+        if ty.is_dir() {
+            collect(base, &path, out)?;
+        } else if ty.is_file() {
+            let rel = path.strip_prefix(base).unwrap_or(&path).to_path_buf();
+            if rel.as_os_str() == LOCATION_FILE {
+                continue;
+            }
+            out.push((rel, e.metadata()?.len()));
+        }
+    }
+    Ok(())
+}
+
+/// Kiểm tra thư mục đích trước khi di chuyển (không lồng nhau, trống hoặc chưa có, ghi được).
+pub fn check_target(from: &Path, to: &Path) -> Result<()> {
+    let (f, t) = (norm(from), norm(to));
+    if f == t {
+        anyhow::bail!("Thư mục mới trùng với thư mục hiện tại.");
+    }
+    if t.starts_with(&f) || f.starts_with(&t) {
+        anyhow::bail!("Thư mục mới không được nằm trong thư mục thư viện hiện tại (hoặc ngược lại).");
+    }
+    if to.exists() {
+        if !to.is_dir() {
+            anyhow::bail!("{} không phải là thư mục.", to.display());
+        }
+        // `location.json` ở thư mục mặc định không tính là "có dữ liệu".
+        if std::fs::read_dir(to)?.flatten().any(|e| e.file_name() != LOCATION_FILE) {
+            anyhow::bail!("Thư mục {} chưa trống. Hãy chọn hoặc tạo một thư mục trống.", to.display());
+        }
+    }
+    std::fs::create_dir_all(to).with_context(|| format!("không tạo được thư mục {}", to.display()))?;
+    let probe = to.join(".bookup-write-test");
+    std::fs::write(&probe, b"x").with_context(|| format!("không ghi được vào {}", to.display()))?;
+    let _ = std::fs::remove_file(probe);
+    Ok(())
+}
+
+/// Di chuyển cả thư viện (sách, bản dịch, cài đặt, thành phần đã tải) từ `from` sang `to`:
+/// sao chép → xác minh từng file (kích thước) → ghi `location.json` (vào `default_root`) → rồi mới xóa bản cũ.
+/// Lỗi hoặc hủy trước bước ghi vị trí: bản cũ còn nguyên, phần đã chép sang `to` được dọn lại.
+pub fn move_library(
+    from: &Path,
+    to: &Path,
+    default_root: &Path,
+    on_progress: &(dyn Fn(MoveProgress) + Sync),
+    cancel: &std::sync::atomic::AtomicBool,
+) -> Result<MoveReport> {
+    use std::sync::atomic::Ordering;
+    check_target(from, to)?;
+    let mut files = Vec::new();
+    collect(from, from, &mut files)?;
+    let (files_total, bytes_total) = (files.len(), files.iter().map(|f| f.1).sum::<u64>());
+    let mut prog = MoveProgress { phase: "copy", files_total, bytes_total, ..Default::default() };
+    on_progress(prog.clone());
+
+    let rollback = || {
+        for (rel, _) in &files {
+            let _ = std::fs::remove_file(to.join(rel));
+        }
+        remove_empty_dirs(to, false);
+    };
+    for (rel, size) in &files {
+        if cancel.load(Ordering::Relaxed) {
+            rollback();
+            anyhow::bail!("Đã hủy di chuyển thư viện; dữ liệu cũ vẫn nguyên vẹn.");
+        }
+        let (src, dst) = (from.join(rel), to.join(rel));
+        let res = (|| -> Result<()> {
+            if let Some(parent) = dst.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            std::fs::copy(&src, &dst)?;
+            Ok(())
+        })();
+        if let Err(e) = res {
+            rollback();
+            return Err(e.context(format!("không chép được {}; dữ liệu cũ vẫn nguyên vẹn", rel.display())));
+        }
+        prog.files_done += 1;
+        prog.bytes_done += size;
+        on_progress(prog.clone());
+    }
+
+    prog.phase = "verify";
+    on_progress(prog.clone());
+    for (rel, size) in &files {
+        let ok = std::fs::metadata(to.join(rel)).map(|m| m.len() == *size).unwrap_or(false);
+        if !ok {
+            rollback();
+            anyhow::bail!("Xác minh thất bại ở {}; dữ liệu cũ vẫn nguyên vẹn.", rel.display());
+        }
+    }
+
+    if let Err(e) = set_location(default_root, to) {
+        rollback();
+        return Err(e.context("không ghi được vị trí thư viện mới; dữ liệu cũ vẫn nguyên vẹn"));
+    }
+
+    prog.phase = "cleanup";
+    on_progress(prog.clone());
+    let mut leftover = 0;
+    for (rel, _) in &files {
+        if std::fs::remove_file(from.join(rel)).is_err() {
+            leftover += 1;
+        }
+    }
+    // Thư mục mặc định còn giữ location.json nên không xóa chính nó.
+    remove_empty_dirs(from, !same_path(from, default_root));
+    Ok(MoveReport { files: files_total, bytes: bytes_total, leftover })
+}
+
+/// Xóa các thư mục rỗng bên dưới `dir` (và cả `dir` nếu `remove_self`).
+fn remove_empty_dirs(dir: &Path, remove_self: bool) {
+    if let Ok(rd) = std::fs::read_dir(dir) {
+        for e in rd.flatten() {
+            if e.file_type().map(|t| t.is_dir()).unwrap_or(false) {
+                remove_empty_dirs(&e.path(), true);
+            }
+        }
+    }
+    if remove_self {
+        let _ = std::fs::remove_dir(dir);
+    }
+}
+
+#[cfg(test)]
+mod move_tests {
+    use super::*;
+    use std::sync::atomic::AtomicBool;
+
+    fn seed(root: &Path) {
+        std::fs::create_dir_all(root.join("books/a")).unwrap();
+        std::fs::write(root.join("books/a/book.json"), b"{\"x\":1}").unwrap();
+        std::fs::write(root.join("settings.json"), b"{}").unwrap();
+        std::fs::create_dir_all(root.join("components/p")).unwrap();
+        std::fs::write(root.join("components/p/f.bin"), vec![7u8; 5000]).unwrap();
+    }
+
+    #[test]
+    fn check_target_rejects_nested_and_nonempty() {
+        let d = tempfile::tempdir().unwrap();
+        let from = d.path().join("lib");
+        seed(&from);
+        assert!(check_target(&from, &from.join("sub")).is_err());
+        assert!(check_target(&from, &from).is_err());
+        assert!(check_target(&from, d.path()).is_err()); // chứa thư viện cũ
+        let full = d.path().join("full");
+        std::fs::create_dir_all(&full).unwrap();
+        std::fs::write(full.join("x"), b"1").unwrap();
+        assert!(check_target(&from, &full).is_err());
+        assert!(check_target(&from, &d.path().join("new")).is_ok());
+    }
+
+    #[test]
+    fn copy_verify_delete_old_and_remember_location() {
+        let d = tempfile::tempdir().unwrap();
+        let (from, to, def) = (d.path().join("lib"), d.path().join("moved"), d.path().join("default"));
+        seed(&from);
+        let seen = std::sync::Mutex::new(Vec::new());
+        let rep = move_library(&from, &to, &def, &|p| seen.lock().unwrap().push(p.phase), &AtomicBool::new(false)).unwrap();
+        assert_eq!((rep.files, rep.leftover), (3, 0));
+        assert!(to.join("books/a/book.json").is_file());
+        assert_eq!(std::fs::metadata(to.join("components/p/f.bin")).unwrap().len(), 5000);
+        assert!(!from.exists(), "thư mục cũ phải được dọn");
+        assert_eq!(read_location(&def).as_deref(), Some(to.as_path()));
+        let seen = seen.lock().unwrap();
+        assert!(seen.contains(&"copy") && seen.contains(&"verify") && seen.contains(&"cleanup"));
+        // Đưa về mặc định: xóa location.json
+        set_location(&def, &def).unwrap();
+        assert!(read_location(&def).is_none());
+    }
+
+    #[test]
+    fn cancel_keeps_old_and_cleans_new() {
+        let d = tempfile::tempdir().unwrap();
+        let (from, to, def) = (d.path().join("lib"), d.path().join("moved"), d.path().join("default"));
+        seed(&from);
+        let err = move_library(&from, &to, &def, &|_| {}, &AtomicBool::new(true)).unwrap_err();
+        assert!(format!("{err:#}").contains("hủy"));
+        assert!(from.join("books/a/book.json").is_file());
+        assert!(!to.join("books").exists());
+        assert!(read_location(&def).is_none());
+    }
 }

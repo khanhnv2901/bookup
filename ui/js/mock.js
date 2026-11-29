@@ -114,6 +114,20 @@ const comps = [
   { id: 'ocr-latin', title: 'Nhận diện chữ (Anh, Pháp, Đức…)', description: 'Đọc chữ trong sách scan và ảnh (chữ Latin), chạy ngoại tuyến.',
     license: 'MIT/Apache-2.0 (ocrs)', version: '1', installedVersion: null, state: 'absent', available: true, size: 12300000, extraDownloadMb: 0, installedBytes: 0 },
 ];
+const MOCK_DEFAULT_ROOT = String.raw`C:\Users\Ban\AppData\Roaming\BookUp`;
+let libRoot = MOCK_DEFAULT_ROOT; let libCancel = false;
+async function libraryMoveMock(path) {
+  libCancel = false;
+  for (let i = 1; i <= 10; i++) {
+    await sleep(300);
+    if (libCancel) { emit('library-move-done', { ok: false, error: 'Đã hủy di chuyển thư viện; dữ liệu cũ vẫn nguyên vẹn.', root: libRoot, leftover: 0 }); return; }
+    emit('library-move-progress', { phase: 'copy', filesDone: i * 4, filesTotal: 40, bytesDone: i * 2_340_000, bytesTotal: 23_400_000 });
+  }
+  emit('library-move-progress', { phase: 'verify', filesDone: 40, filesTotal: 40, bytesDone: 23_400_000, bytesTotal: 23_400_000 });
+  await sleep(500);
+  libRoot = path;
+  emit('library-move-done', { ok: true, root: path, leftover: 0 });
+}
 let compBusy = null; let compCancel = false; let firstRunPending = true;
 async function compInstallMock(id) {
   const c = comps.find((x) => x.id === id);
@@ -259,6 +273,10 @@ export async function invoke(cmd, args = {}) {
     case 'check_update': return null;
     case 'install_update': return null;
     case 'skip_update_version': return null;
+    case 'library_info': return { root: libRoot, defaultRoot: MOCK_DEFAULT_ROOT, isDefault: libRoot === MOCK_DEFAULT_ROOT, files: 42, bytes: 23_400_000 };
+    case 'library_move': libraryMoveMock(args.path); return null;
+    case 'library_move_cancel': libCancel = true; return null;
+    case 'restart_app': console.info('[mock] restart_app'); location.reload(); return null;
     case 'first_run': { const v = firstRunPending; firstRunPending = false; return v; }
     case 'vieneu_status': return vieneuStatus();
     case 'vieneu_setup':

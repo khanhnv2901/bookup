@@ -5,6 +5,7 @@ import { h, clear, icon, toastError, toast, errMsg, store } from './util.js';
 import { topbar } from './chrome.js';
 import { groupVoices, groupKokoro, systemFor } from './voices.js';
 import { componentsPanel } from './components.js';
+import { libraryPanel } from './libloc.js';
 import { checkUpdateManually } from './updates.js';
 
 // Trạng thái cài đặt VieNeu giữ ngoài paint() để không mất khi vẽ lại.
@@ -273,7 +274,7 @@ function paint(inner, s, ocr, voices) {
   const updBtn = h('button', { class: 'btn', onclick: async () => {
     updBtn.disabled = true; updOut.className = 'result'; updOut.textContent = 'Đang kiểm tra…';
     try { const has = await checkUpdateManually(); updOut.textContent = has ? '' : 'Bạn đang dùng bản mới nhất.'; }
-    catch (e) { updOut.className = 'result err'; updOut.textContent = errMsg(e).split('\n')[0]; }
+    catch (e) { updOut.className = 'result err'; updOut.textContent = errMsg(e).split(String.fromCharCode(10))[0]; }
     finally { updBtn.disabled = false; }
   } }, 'Kiểm tra cập nhật');
   const pAbout = h('section', { class: 'panel' }, h('h2', null, 'Giới thiệu'),
@@ -286,7 +287,7 @@ function paint(inner, s, ocr, voices) {
       h('b', null, 'không mã hóa'), ' trong file cài đặt trên máy bạn (settings.json). Chỉ dùng trên máy cá nhân, và không chia sẻ thư mục dữ liệu của BookUp.'),
     h('div', { class: 'row-inline', style: { marginTop: '10px' } }, savedMsg));
 
-  inner.append(h('h1', { style: { fontFamily: 'var(--font-read)', fontSize: '24px' } }, 'Cài đặt'), pTrans, pTts, componentsPanel(), pOcr, pDis, pAbout, pSec);
+  inner.append(h('h1', { style: { fontFamily: 'var(--font-read)', fontSize: '24px' } }, 'Cài đặt'), pTrans, pTts, libraryPanel(), componentsPanel(), pOcr, pDis, pAbout, pSec);
 }
 
 function withCurrent(opts, cur) {

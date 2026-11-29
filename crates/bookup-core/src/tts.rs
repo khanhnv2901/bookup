@@ -43,6 +43,8 @@ impl Audio {
 pub struct SystemVoice {
     pub name: String,
     pub lang: String,
+    /// Id ổn định của giọng (Windows: VoiceInformation.Id; nơi khác: cùng tên).
+    pub id: String,
 }
 
 /// Danh sách giọng hệ thống, nhớ tạm 30 giây: được gọi cho mỗi đoạn khi chọn giọng, và WinRT trên Windows
@@ -68,7 +70,7 @@ fn system_voices_uncached() -> Vec<SystemVoice> {
         crate::winrt::system_voices()
             .unwrap_or_default()
             .into_iter()
-            .map(|v| SystemVoice { name: v.name, lang: v.lang })
+            .map(|v| SystemVoice { name: v.name, lang: v.lang, id: v.id })
             .collect()
     }
     #[cfg(unix)]
@@ -79,7 +81,7 @@ fn system_voices_uncached() -> Vec<SystemVoice> {
 
 /// Nếu `voice` là tên một giọng hệ thống thì trả mã ngôn ngữ của nó.
 pub(crate) fn system_lang_of(voice: &str) -> Option<String> {
-    system_voices().into_iter().find(|v| v.name == voice).map(|v| v.lang)
+    system_voices().into_iter().find(|v| v.name == voice || v.id == voice).map(|v| v.lang)
 }
 
 /// Thẻ ngôn ngữ BCP-47 mặc định cho giọng hệ thống: "vi" → "vi-VN", "en" → "en-US".

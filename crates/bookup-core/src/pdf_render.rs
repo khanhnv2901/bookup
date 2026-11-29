@@ -41,7 +41,7 @@ pub fn search_dirs() -> Vec<PathBuf> {
             }
         }
     }
-    dirs.push(crate::library::Library::default_root().join("pdfium"));
+    dirs.push(crate::library::Library::configured_root().join("pdfium"));
     dirs
 }
 

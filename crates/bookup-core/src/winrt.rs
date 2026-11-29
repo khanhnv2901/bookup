@@ -126,13 +126,15 @@ pub fn ocr_png(png: &[u8], lang: &str) -> Result<String> {
 pub struct SystemVoice {
     pub name: String,
     pub lang: String,
+    /// Id ổn định của giọng (VoiceInformation.Id), dùng khi khớp chính xác.
+    pub id: String,
 }
 
 pub fn system_voices() -> Result<Vec<SystemVoice>> {
     init();
     let mut out = Vec::new();
     for v in SpeechSynthesizer::AllVoices()? {
-        out.push(SystemVoice { name: v.DisplayName()?.to_string(), lang: v.Language()?.to_string() });
+        out.push(SystemVoice { name: v.DisplayName()?.to_string(), lang: v.Language()?.to_string(), id: v.Id()?.to_string() });
     }
     Ok(out)
 }
@@ -143,27 +145,34 @@ pub fn speak_wav(text: &str, voice: &str, lang: &str, rate_percent: i32) -> Resu
     let synth = SpeechSynthesizer::new()?;
     let lang_lower = lang.to_ascii_lowercase();
     let prefix = lang_lower.split('-').next().unwrap_or("").to_string();
+    let voices: Vec<_> = SpeechSynthesizer::AllVoices()?.into_iter().collect();
+    // Khớp giọng được yêu cầu theo thứ tự: id → tên đúng → tên không phân biệt hoa/thường (bỏ tiền tố
+    // "Microsoft ") → tên chứa chuỗi yêu cầu. Chỉ khi không có tên giọng mới chọn theo ngôn ngữ.
     let mut chosen = None;
-    // Khớp tên giọng được yêu cầu trước (nhiều giọng có thể cùng ngôn ngữ).
-    if !voice.is_empty() {
-        for v in SpeechSynthesizer::AllVoices()? {
-            if v.DisplayName()? == voice {
-                chosen = Some(v);
+    let want = voice.trim();
+    if !want.is_empty() {
+        let canon = |s: &str| s.trim().to_lowercase().trim_start_matches("microsoft ").to_string();
+        let w = canon(want);
+        let name =
+            |v: &windows::Media::SpeechSynthesis::VoiceInformation| v.DisplayName().map(|n| n.to_string()).unwrap_or_default();
+        chosen = voices
+            .iter()
+            .find(|v| v.Id().map(|i| i == want).unwrap_or(false))
+            .or_else(|| voices.iter().find(|v| name(v) == want))
+            .or_else(|| voices.iter().find(|v| canon(&name(v)) == w))
+            .or_else(|| voices.iter().find(|v| canon(&name(v)).contains(&w)))
+            .cloned();
+    }
+    if chosen.is_none() {
+        for v in &voices {
+            let vl = v.Language()?.to_string().to_ascii_lowercase();
+            if vl == lang_lower {
+                chosen = Some(v.clone());
                 break;
             }
-        }
-    }
-    for v in SpeechSynthesizer::AllVoices()? {
-        if chosen.is_some() {
-            break;
-        }
-        let vl = v.Language()?.to_string().to_ascii_lowercase();
-        if vl == lang_lower {
-            chosen = Some(v);
-            break;
-        }
-        if chosen.is_none() && vl.starts_with(&prefix) {
-            chosen = Some(v);
+            if chosen.is_none() && vl.starts_with(&prefix) {
+                chosen = Some(v.clone());
+            }
         }
     }
     match chosen {

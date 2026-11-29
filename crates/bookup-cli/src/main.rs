@@ -88,7 +88,7 @@ fn print_json<T: serde::Serialize>(v: &T) -> Result<()> {
 }
 
 async fn run(cli: Cli) -> Result<()> {
-    let lib = Library::open(cli.library.clone().unwrap_or_else(Library::default_root))?;
+    let lib = Library::open(cli.library.clone().unwrap_or_else(Library::configured_root))?;
     let mut settings = lib.load_settings();
     match cli.cmd {
         Cmd::Import { path } => {

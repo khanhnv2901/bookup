@@ -69,6 +69,11 @@ export const api = {
   ttsSpeak: (text, voice, lang) => call('tts_speak', { text, ...(voice ? { voice } : {}), ...(lang ? { lang } : {}) }),
   /** Nội dung LICENSES/ trong gói giọng đọc: { installed, sections: [{ title, text }] }. */
   thirdPartyLicenses: () => call('third_party_licenses'),
+  // ---- vị trí thư viện (DISTRIBUTION §5) ----
+  libraryInfo: () => call('library_info'),
+  libraryMove: (path) => call('library_move', { path }),
+  libraryMoveCancel: () => call('library_move_cancel'),
+  restartApp: () => call('restart_app'),
   exportFormats: () => call('export_formats'),
   exportBook: (id, format, mode) => call('export_book', { id, format, mode }),
   exportAudiobook: (id, mode, voice) => call('export_audiobook', voice ? { id, mode, voice } : { id, mode }),
@@ -90,6 +95,8 @@ export const api = {
   onComponentDone: (cb) => on('component-done', cb),
   onAudiobookProgress: (cb) => on('audiobook-progress', cb),
   onAudiobookDone: (cb) => on('audiobook-done', cb),
+  onLibraryMoveProgress: (cb) => on('library-move-progress', cb),
+  onLibraryMoveDone: (cb) => on('library-move-done', cb),
   onFileDropped: (cb) => on('file-dropped', cb),
 };
 
