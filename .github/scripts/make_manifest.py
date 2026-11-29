@@ -6,6 +6,7 @@
 import argparse
 import json
 import os
+import sys
 
 PLATFORMS = ["windows-x86_64", "macos-aarch64", "macos-x86_64", "linux-x86_64"]
 
@@ -16,6 +17,7 @@ def pkg(dirp, name, repo, tag):
 
 
 def main():
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser()
     ap.add_argument("--dir", required=True)
     ap.add_argument("--repo", required=True)
