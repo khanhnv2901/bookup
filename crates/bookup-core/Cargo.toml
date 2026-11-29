@@ -27,7 +27,7 @@ urlencoding = "2"
 dirs = "5"
 tempfile = "3"
 ocrs = "0.14"
-rten = "0.28"
+rten = { version = "0.28", features = ["rten_format"] }
 pdfium-render = "0.9"
 
 [target.'cfg(windows)'.dependencies]

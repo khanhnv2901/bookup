@@ -16,7 +16,7 @@ pub const OCRS_COMPONENT_ID: &str = "ocr-latin";
 /// (định dạng ocrs hiện phát hành: ~2,5 MB + ~9,7 MB).
 pub const OCRS_DETECTION_MODEL: &str = "text-detection";
 pub const OCRS_RECOGNITION_MODEL: &str = "text-recognition";
-const MODEL_EXTS: [&str; 2] = ["rten", "onnx"];
+const MODEL_EXTS: [&str; 2] = ["onnx", "rten"];
 
 pub enum Engine {
     Tesseract {
