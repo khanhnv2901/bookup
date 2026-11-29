@@ -4,7 +4,7 @@
 //!   được ra file nên không dùng được cho sách nói.
 //!
 //! Phần phân tích kết quả liệt kê giọng là hàm thuần để test trên mọi OS.
-#![cfg_attr(windows, allow(dead_code))]
+#![allow(dead_code)]
 
 use super::SystemVoice;
 use anyhow::{anyhow, bail, Context, Result};

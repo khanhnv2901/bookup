@@ -34,6 +34,8 @@ async fn sidecar_gia_tong_hop_va_xuat_chuong() {
     assert!(voices.iter().any(|v| v.id == "Hải Đăng"), "{voices:?}");
 
     let s = Settings::default();
+    // Gọi thẳng sidecar trước để lỗi (nếu có) không bị che bởi đường dự phòng giọng hệ thống.
+    svc.synthesize_pcm("Xin chào", "Hải Đăng").await.expect("sidecar tổng hợp được");
     let a = tts::synthesize(&s, &svc, "Xin chào, đây là một câu tiếng Việt đủ dài để thử.", "Hải Đăng").await.unwrap();
     assert_eq!(a.mime, "audio/wav");
     let (rate, pcm) = audio::parse_wav(&a.bytes).expect("WAV hợp lệ");
