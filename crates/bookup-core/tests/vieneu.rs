@@ -194,3 +194,79 @@ async fn thieu_kokoro_thi_bao_can_tai_thanh_phan() {
     assert_eq!(n.id, "voice-en-kokoro");
     assert!(!svc.status().await.kokoro.installed);
 }
+
+/// Kiểm thử THẬT Kokoro + song ngữ (docs/TTS-Kokoro.md §8). Cần `BOOKUP_TEST_ROOT` đã cài gói giọng đọc và
+/// `components/voice-en-kokoro/`; ghi âm thanh vào `BOOKUP_TEST_OUT` (mặc định thư mục tạm).
+/// Chạy tay: `cargo test -p bookup-core --test vieneu that_kokoro -- --ignored --nocapture`
+#[tokio::test]
+#[ignore = "cần gói giọng đọc + mô hình Kokoro thật (và mô hình VieNeu tải từ Hugging Face)"]
+async fn that_kokoro_va_song_ngu() {
+    let _env = ENV_LOCK.lock().await;
+    std::env::remove_var("BOOKUP_VIENEU_PYTHON");
+    std::env::remove_var("BOOKUP_VIENEU_FAKE");
+    let root = std::path::PathBuf::from(std::env::var("BOOKUP_TEST_ROOT").expect("đặt BOOKUP_TEST_ROOT"));
+    let out = std::env::var("BOOKUP_TEST_OUT").map(std::path::PathBuf::from).unwrap_or_else(|_| std::env::temp_dir());
+    std::fs::create_dir_all(&out).unwrap();
+    assert!(tts::vieneu::kokoro_installed(&root), "chưa có voice-en-kokoro trong {}", root.display());
+    let mut s = Settings::default();
+    s.normalize();
+    let svc = VieneuService::new(&root, &s);
+
+    let en: Vec<String> = [
+        "The lighthouse stood at the far edge of the island, where the grey sea met a grey sky and neither seemed to care which was which.",
+        "Every evening Marta climbed the one hundred and twelve steps, trimmed the lamp, and wrote a single line in the logbook: nothing to report.",
+        "Winter came early that year. The supply boat failed twice, and she learned to ration the tea, the oil, and, most carefully of all, her hope.",
+        "On the third night of the storm a light appeared on the water, small and uncertain, moving slowly toward the rocks.",
+    ]
+    .map(String::from)
+    .to_vec();
+
+    let t = std::time::Instant::now();
+    svc.ensure_engine(tts::Engine::Kokoro).await.unwrap();
+    println!("khởi động sidecar + nạp Kokoro: {:.1}s", t.elapsed().as_secs_f64());
+    let voices = svc.fetch_voices(tts::Engine::Kokoro).await.unwrap();
+    println!("{} giọng Kokoro, ví dụ {:?}", voices.len(), voices.iter().take(3).map(|v| &v.id).collect::<Vec<_>>());
+    assert!(voices.iter().any(|v| v.id == "kokoro:af_heart"));
+
+    for voice in ["kokoro:af_heart", "kokoro:bm_george"] {
+        let (mut audio_s, mut wall_s) = (0.0, 0.0);
+        let mut pcm_all = Vec::new();
+        for p in &en {
+            let t = std::time::Instant::now();
+            let (pcm, rate) = svc.synthesize_pcm(p, voice, 1.0).await.unwrap();
+            wall_s += t.elapsed().as_secs_f64();
+            audio_s += audio::pcm_seconds(&pcm, rate);
+            pcm_all.extend_from_slice(&pcm);
+            pcm_all.extend_from_slice(&audio::silence(rate, 350));
+        }
+        println!("{voice}: {audio_s:.1}s audio trong {wall_s:.1}s → RTF {:.3}", wall_s / audio_s);
+        assert!(audio_s > 20.0);
+        let file = out.join(format!("{}.wav", voice.replace(':', "_")));
+        std::fs::write(&file, audio::pcm_to_wav(&pcm_all, 24000)).unwrap();
+    }
+
+    // Song ngữ: đoạn Anh (Kokoro) xen đoạn Việt (VieNeu), đổi giọng theo đoạn.
+    let vi: Vec<String> = [
+        "Ngọn hải đăng đứng ở rìa xa của hòn đảo, nơi biển xám gặp trời xám và chẳng bên nào buồn phân biệt.",
+        "Mỗi chiều Marta leo một trăm mười hai bậc thang, chỉnh ngọn đèn và ghi vào sổ một dòng duy nhất: không có gì để báo cáo.",
+    ]
+    .map(String::from)
+    .to_vec();
+    let mut paras = Vec::new();
+    for (e, v) in en.iter().zip(vi.iter()) {
+        paras.push(e.clone());
+        paras.push(v.clone());
+    }
+    let langs = tts::chapter_langs(Some("en"), "vi", bookup_core::ContentMode::Bilingual, &paras);
+    println!("ngôn ngữ từng đoạn: {langs:?}");
+    let t = std::time::Instant::now();
+    let book = tts::synthesize_long_with(&s, &svc, &paras, "", &langs, &|d, n| {
+        println!("  đoạn {d}/{n} ({:.0}s)", t.elapsed().as_secs_f64());
+        true
+    })
+    .await
+    .unwrap();
+    println!("sách nói song ngữ: {} byte {} trong {:.0}s", book.bytes.len(), book.mime, t.elapsed().as_secs_f64());
+    std::fs::write(out.join(format!("song-ngu.{}", book.extension())), &book.bytes).unwrap();
+    svc.shutdown();
+}

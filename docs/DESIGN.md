@@ -81,7 +81,7 @@ bookup/
 │  │     ├─ import/{mod,pdf,epub,docx,html,images}.rs
 │  │     └─ export/{mod,plain,disguise}.rs
 │  └─ bookup-cli/              # CLI để test lõi không cần GUI
-├─ sidecar/vieneu_server.py    # server HTTP nhỏ bọc gói Python `vieneu` (nhúng vào bookup-core bằng include_str!)
+├─ sidecar/voice_server.py     # server HTTP nhỏ bọc hai engine: `vieneu` (Việt) + `kokoro-onnx` (Anh), nhúng vào bookup-core bằng include_str!; vieneu_server.py = alias
 ├─ src-tauri/                  # app desktop (Tauri 2)
 │  ├─ Cargo.toml, build.rs, tauri.conf.json
 │  ├─ capabilities/default.json
@@ -126,7 +126,7 @@ Chỗ lệch / quyết định so với thiết kế gốc:
 
 ### 3.3 Trạng thái sau thay Edge bằng VieNeu (2026-11-29)
 
-Edge TTS đã bị xóa (cùng `tokio-tungstenite`, `hex`); sách nói dùng VieNeu-TTS qua sidecar Python (`sidecar/vieneu_server.py`) hoặc giọng Windows. Cài đặt, vòng đời sidecar, command/event mới, UI: xem `docs/TTS-VieNeu.md`; kết quả kiểm thử thật và số đo tốc độ ở mục "Kết quả kiểm chứng" trong tài liệu đó. Việc chọn engine theo tên giọng nay nằm ở core (`resolve_voice` trong `src-tauri` chỉ còn chọn giọng mặc định). Giọng Windows vẫn được chọn theo *mã ngôn ngữ* nên các giọng cùng ngôn ngữ vẫn nghe giống nhau (hạn chế S3 ghi ở trên còn nguyên).
+Edge TTS đã bị xóa (cùng `tokio-tungstenite`, `hex`); sách nói dùng VieNeu-TTS (Việt) và Kokoro (Anh) qua sidecar Python (`sidecar/voice_server.py`) hoặc giọng hệ thống. Cài đặt, vòng đời sidecar, command/event mới, UI: xem `docs/TTS-VieNeu.md`; kết quả kiểm thử thật và số đo tốc độ ở mục "Kết quả kiểm chứng" trong tài liệu đó. Việc chọn engine theo tên giọng nay nằm ở core (`resolve_voice` trong `src-tauri` chỉ còn chọn giọng mặc định). Giọng Windows vẫn được chọn theo *mã ngôn ngữ* nên các giọng cùng ngôn ngữ vẫn nghe giống nhau (hạn chế S3 ghi ở trên còn nguyên).
 
 ### 3.4 Trạng thái sau S5 — lõi đa nền tảng (2026-11-29)
 
@@ -150,6 +150,7 @@ struct Book {
     format: String,          // pdf|epub|docx|txt|md|html|image|images
     imported_at: String,     // RFC3339
     ocr_pages: usize,        // số trang đã OCR
+    language: Option<String>, // ISO 639-1, đoán lúc nhập bằng `whatlang`; sách cũ được tính lại khi mở (docs/TTS-Kokoro.md §3)
     chapters: Vec<Chapter>,
 }
 
@@ -213,10 +214,11 @@ struct Settings {
     vieneu_precision: String,     // "fp32" | "int8"
     vieneu_url: String,           // external
     vieneu_api_key: String,       // external, tùy chọn
-    tts_voice: String,            // giọng đọc bản dịch, mặc định "Hải Đăng"
-    tts_voice_original: String,   // giọng đọc bản gốc, mặc định "Hải Đăng" (VieNeu song ngữ Việt–Anh)
-    tts_rate: i32,                // % (-50..100); áp dụng ở UI bằng playbackRate (VieNeu bỏ qua speed)
-    // settings cũ có "edge" tự được đọc thành "vieneu" (Settings::normalize)
+    tts_voices: BTreeMap<String, String>, // ngôn ngữ (ISO 639-1) → id giọng: "vieneu:<tên>" | "kokoro:<tên>" | tên giọng hệ thống;
+                                          // mặc định {"vi": "vieneu:Hải Đăng", "en": "kokoro:af_heart"}
+    tts_rate: i32,                // % (-50..100); nghe trực tiếp: UI dùng playbackRate; xuất sách nói: Kokoro dùng `speed`, VieNeu bỏ qua
+    // settings cũ có "edge" tự được đọc thành "vieneu"; `tts_voice` → tts_voices["vi"], `tts_voice_original` → tts_voices["en"]
+    // nếu là giọng hệ thống tiếng Anh, không thì bỏ (Settings::normalize; hai trường cũ chỉ đọc, không ghi lại)
     ocr: OcrSettings { engine /*auto|tesseract|ocrs|system|off ("windows" = tên cũ của system)*/, tesseract_path, tesseract_langs /*"eng"*/,
                        windows_lang /*"" = theo hệ thống*/, ocrs_model_dir /*"" = mặc định*/, min_chars_per_page /*30*/ },
 }
@@ -295,17 +297,20 @@ Quy tắc chung:
 > Thiết kế đầy đủ, quyết định và số đo: **`docs/TTS-VieNeu.md`**. Edge TTS (WebSocket) đã bị xóa: máy chủ Microsoft trả 403 từ khi thêm token chống lạm dụng mới và dự án không lách cơ chế đó.
 
 ```rust
-tts::synthesize(&Settings, &VieneuService, text, voice).await -> Result<Audio{bytes, mime}>   // một đoạn → WAV
-tts::synthesize_long(&Settings, &VieneuService, &[String], voice).await -> Result<Audio>      // cả chương → MP3 (WAV với giọng Windows)
-tts::synthesize_long_with(.., on_chunk: &dyn Fn(done, total) -> bool)                          // có tiến độ + hủy
-tts::system_voices() -> Vec<SystemVoice{name,lang}>                                           // Windows (WinRT) / macOS (`say`) / Linux (`espeak-ng`); rỗng nếu không có
-tts::vieneu::{setup(root, on_line), VieneuService::{new, update_settings, ensure_running, status, voices, cached_voices, synthesize_pcm, add_voice, shutdown}}
+tts::synthesize(&Settings, &VoiceService, text, voice, lang: Option<&str>).await -> Result<Audio{bytes, mime}>   // một đoạn → WAV; voice rỗng → theo lang
+tts::synthesize_long(&Settings, &VoiceService, &[String], voice).await -> Result<Audio>                           // cả chương → MP3
+tts::synthesize_long_with(.., voice, langs: &[Option<String>], on_chunk: &dyn Fn(done, total) -> bool)            // đổi giọng theo đoạn + tiến độ + hủy
+tts::chapter_langs(book_lang, target, ContentMode, &[String]) -> Vec<Option<String>>                              // ngôn ngữ từng đoạn
+tts::system_voices() -> Vec<SystemVoice{name,lang}>                                                               // Windows (WinRT) / macOS (`say`) / Linux (`espeak-ng`); rỗng nếu không có
+tts::kokoro_catalog() -> Vec<VoiceInfo>                                                                           // danh mục giọng Kokoro cố định (id, nhóm, giới tính, điểm)
+tts::vieneu::{setup(root, on_line), VoiceService (= VieneuService)::{new, update_settings, ensure_engine(Engine), status, voices, fetch_voices, cached_voices, synthesize_pcm(text, voice, speed), add_voice, shutdown}}
 ```
 
-- **VieNeu**: sidecar Python `sidecar/vieneu_server.py` (HTTP trên `127.0.0.1`, cổng ngẫu nhiên) nạp mô hình một lần; Rust khởi động lười, chờ `/health = ok`, gửi từng đoạn ≤ 400 ký tự (`POST /v1/audio/speech`, PCM 24 kHz), nối PCM rồi bọc WAV/MP3. Môi trường Python cài vào `%APPDATA%\BookUp\vieneu\` bằng nút "Cài VieNeu". Chế độ `external` trỏ tới server tương thích do người dùng tự chạy.
-- **Windows**: `SpeechSynthesizer` chọn giọng theo mã ngôn ngữ, `SpeakingRate = 1 + rate/100`, trả WAV. Chọn engine nằm trong core: giọng được chọn trùng tên một giọng Windows, hoặc `tts_engine = "windows"` (tên cũ, nay nghĩa là giọng hệ thống) → giọng hệ thống; còn lại VieNeu.
+- **Sidecar hai engine** (`sidecar/voice_server.py`, chi tiết `docs/TTS-Kokoro.md`): HTTP trên `127.0.0.1`, cổng ngẫu nhiên; **VieNeu** (tiếng Việt) và **Kokoro** (tiếng Anh) nạp lười từng engine (`GET /health?load=<engine>`, trạng thái từng engine trong `engines`). Id giọng có tiền tố `vieneu:` / `kokoro:` (không tiền tố = VieNeu). Rust khởi động lười, chờ engine cần dùng `ok`, gửi từng đoạn ≤ 400 ký tự (`POST /v1/audio/speech`, PCM 24 kHz cả hai engine, `speed` chỉ Kokoro dùng), nối PCM rồi bọc WAV/MP3. Môi trường Python là gói dựng sẵn `voice-vieneu` (hoặc venv dự phòng `%APPDATA%\BookUp\vieneu\`); mô hình Kokoro ở `components/voice-en-kokoro/` (`--kokoro-dir`). Chế độ `external` trỏ tới server tương thích do người dùng tự chạy.
+- **Chọn giọng theo ngôn ngữ** (`tts::pick_voice`): `voice` truyền vào khác rỗng → ép; không thì `Settings.tts_voices[lang]` → giọng hệ thống cùng ngôn ngữ → lỗi "Chưa có giọng đọc cho ngôn ngữ …". Ngôn ngữ đoạn: chế độ gốc = `Book.language`; dịch = nhận diện từng đoạn (không chắc → `target_lang`); song ngữ = nhận diện từng đoạn (không chắc → đoạn chẵn gốc, lẻ dịch). Sách song ngữ khi xuất sách nói đổi giọng theo đoạn.
+- **Giọng hệ thống** (Windows `SpeechSynthesizer` theo mã ngôn ngữ, `SpeakingRate = 1 + rate/100`, trả WAV). Dùng khi giọng được chọn trùng tên một giọng hệ thống, hoặc `tts_engine = "windows"` (tên cũ, nay nghĩa là giọng hệ thống). Trong sách nói dài, WAV của từng đoạn được giải ra PCM và đổi về 24 kHz để nối với đoạn neural.
 - **macOS**: `say -v <tên> -r <wpm> --file-format=WAVE --data-format=LEI16@22050 -o out.wav -f -` (văn bản qua stdin). **Linux**: `espeak-ng -v <mã> -s <wpm> --stdin -w out.wav` (hoặc `espeak`); `spd-say` không ghi ra file được nên không dùng. Cả hai chọn giọng theo tên rồi theo ngôn ngữ (`tts/system.rs`).
-- VieNeu lỗi → rơi về giọng hệ thống (ưu tiên giọng tiếng Việt, nếu có); cả hai lỗi → báo cả hai lý do.
+- Engine neural lỗi → rơi về giọng hệ thống **cùng ngôn ngữ** (Kokoro → tiếng Anh, VieNeu → tiếng Việt); cả hai lỗi → báo cả hai lý do. Riêng thiếu thành phần cần tải (`NeedsComponent`, vd `voice-en-kokoro`) thì trả lỗi `need-component:<id>:<thông báo>` để UI gợi ý tải đúng lúc thay vì lặng lẽ đọc bằng giọng khác.
 
 ### 6.5 Xuất (`export`)
 
@@ -350,7 +355,8 @@ Tất cả trả `Result<T, String>` (thông điệp lỗi tiếng Việt, đọ
 | `get_settings` | – | `Settings` | |
 | `save_settings` | `settings` | `()` | Ghi đĩa ngay |
 | `ocr_status` | – | `OcrStatus` | |
-| `tts_voices` | – | `{ vieneu: VoiceInfo{id,label,custom}[], system: SystemVoice[] }` | Giọng VieNeu lấy từ cache nếu sidecar chưa chạy |
+| `tts_voices` | – | `{ vieneu: VoiceInfo[], kokoro: VoiceInfo[], system: SystemVoice[] }` | `VoiceInfo { id /*có tiền tố engine*/, label, custom, engine, lang, gender, grade }`. VieNeu lấy từ cache nếu sidecar chưa chạy; Kokoro là danh mục cố định |
+| `third_party_licenses` | – | `{ installed, sections: [{title, text}] }` | Nội dung `LICENSES/` của gói giọng đọc + ghi chú giấy phép Kokoro (Giới thiệu › Giấy phép bên thứ ba) |
 | `vieneu_status` | – | `{ installed, running, loading, installing, url?, mode, error?, download_progress?, source ("pack"\|"venv"\|"external"\|"none") }` | `download_progress` 0–1 khi sidecar đang tải mô hình |
 | `vieneu_setup` | – | `()` | Chạy nền; emit `vieneu-setup-progress { line, stage }`, `vieneu-setup-done { ok, error? }` |
 | `vieneu_start` | – | trạng thái như `vieneu_status` | Khởi động sidecar, chờ tới khi sẵn sàng |
@@ -370,7 +376,7 @@ Tất cả trả `Result<T, String>` (thông điệp lỗi tiếng Việt, đọ
 | `translate_chapter` | `id`, `chapter` | `Translation` (toàn bộ, đã cập nhật) | Chỉ dịch đoạn còn `None`; emit `translate-progress` |
 | `translate_book` | `id` | `()` | Chạy nền (`tauri::async_runtime::spawn`), tuần tự từng chương; emit `translate-progress`, kết thúc emit `translate-done { bookId, ok, error? }` |
 | `cancel_translation` | – | `()` | Đặt cờ; dừng sau lô hiện tại |
-| `tts_speak` | `text`, `voice?` | `{ mime: "audio/wav", base64 }` | |
+| `tts_speak` | `text`, `voice?`, `lang?` | `{ mime: "audio/wav", base64 }` | `voice` rỗng → giọng của `lang` trong `tts_voices`. Thiếu thành phần → lỗi `need-component:<id>:<msg>` |
 | `save_progress` | `id`, `chapter`, `paragraph` | `()` | Frontend gọi có debounce ~1s |
 | `export_formats` | – | `FormatInfo[]` | |
 | `export_book` | `id`, `format`, `mode` | `string \| null` (đường dẫn đã lưu) | Hộp thoại lưu với `suggested_file_name`; null nếu hủy |
@@ -468,9 +474,9 @@ Nguyên tắc chung:
    - Lưu vị trí: đoạn đầu tiên đang nhìn thấy (IntersectionObserver), debounce 1s.
    - Chế độ Tiếng Việt khi chương chưa dịch: hiện bản gốc kèm banner "Chương này chưa dịch — [Dịch ngay]".
 3. **Trình phát sách nói** (thanh dưới cùng, hiện khi bấm 🎧)
-   - Play/Pause, đoạn trước/sau, chọn giọng (theo chế độ đang xem: gốc → `tts_voice_original`, dịch → `tts_voice`; danh sách gom theo Bắc/Nam/Trung), tốc độ 0.75×–2× bằng `playbackRate` (giữ cao độ). Mở trình phát sẽ khởi động sẵn sidecar VieNeu; lần đầu hiện "Đang khởi động giọng đọc…".
+   - Play/Pause, đoạn trước/sau, chọn giọng **theo ngôn ngữ đang đọc** (gốc → ngôn ngữ sách, dịch → `target_lang`, song ngữ → hai ô; danh sách VieNeu gom Bắc/Nam/Trung, Kokoro gom Mỹ/Anh × Nữ/Nam kèm điểm A/B/C), tốc độ 0.75×–2× bằng `playbackRate` (giữ cao độ). Mở trình phát sẽ khởi động sẵn giọng Việt và gợi ý tải đúng lúc (sách tiếng Anh mà chưa có Kokoro → "Tải giọng tiếng Anh (190 MB)"); lần đầu hiện "Đang khởi động giọng đọc…".
    - Phát lần lượt từng đoạn: gọi `tts_speak`, phát bằng `Audio` từ blob URL; **tải trước 2 đoạn kế tiếp**; hết chương tự sang chương sau.
-   - Nút "Xuất sách nói" → `export_audiobook`.
+   - Nút "Xuất sách nói" → `export_audiobook` (gốc / dịch / song ngữ; mỗi đoạn dùng giọng của ngôn ngữ mình).
    - Phím tắt: Space (play/pause khi không gõ chữ).
 4. **Xuất** (hộp thoại)
    - Chọn nội dung: Gốc / Bản dịch / Song ngữ.

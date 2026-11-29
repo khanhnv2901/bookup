@@ -21,7 +21,7 @@ on:
         default: "3.8.5-1"
   push:
     paths:
-      - sidecar/vieneu_server.py
+      - sidecar/*.py
       - .github/workflows/voice-pack.yml
       - .github/scripts/build_pack.py
     branches: [main]

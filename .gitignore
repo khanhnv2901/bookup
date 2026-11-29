@@ -8,3 +8,5 @@ src-tauri/resources/pdfium/*
 src-tauri/tauri.sign.conf.json
 src-tauri/tauri.noupdater.conf.json
 /vendor/
+__pycache__/
+*.pyc

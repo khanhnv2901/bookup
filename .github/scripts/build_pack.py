@@ -114,7 +114,7 @@ def smoke(root, sidecar, fake, mode="v3nano", timeout=900):
     port = free_port()
     vd = os.path.join(root, "_smoke_voices")
     env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1", HF_HOME=os.path.join(root, "_smoke_hf"))
-    cmd = [py_exe(root), "-I", "-u", sidecar, "--port", str(port), "--voices-dir", vd, "--mode", mode]
+    cmd = [py_exe(root), "-I", "-u", sidecar, "--port", str(port), "--voices-dir", vd, "--mode", mode, "--preload", "vieneu"]
     if fake:
         cmd.append("--fake")
     print("+", " ".join(cmd), flush=True)
@@ -143,6 +143,18 @@ def smoke(root, sidecar, fake, mode="v3nano", timeout=900):
             pcm = r.read()
         if len(pcm) < 10000:
             raise RuntimeError(f"âm thanh quá ngắn ({len(pcm)} byte)")
+        if fake:  # engine Kokoro nạp lười, id có tiền tố
+            body = json.dumps({"input": "Hello there, this is a test.", "voice": "kokoro:af_heart", "response_format": "pcm"}).encode()
+            req = urllib.request.Request(base + "/v1/audio/speech", data=body, headers={"Content-Type": "application/json"})
+            for _ in range(20):
+                try:
+                    with urllib.request.urlopen(req, timeout=60) as r:
+                        if len(r.read()) > 5000:
+                            break
+                except urllib.error.HTTPError:
+                    time.sleep(0.5)
+            else:
+                raise RuntimeError("engine Kokoro (fake) không trả âm thanh")
         print(f"  smoke ({'fake' if fake else 'thật'}): {len(pcm)} byte PCM OK")
         return len(pcm)
     finally:
@@ -240,8 +252,10 @@ def build_voice(a):
     run([py, "-I", "-c", "import vieneu;print('vieneu import OK')"])
     kokoro_check(work)
     write_licenses(work)
-    sidecar = os.path.join(work, "vieneu_server.py")
-    shutil.copy(os.path.join(os.path.dirname(__file__), "..", "..", "sidecar", "vieneu_server.py"), sidecar)
+    # Sidecar hai engine (docs/TTS-Kokoro.md §2): voice_server.py + vieneu_server.py (alias cho tên cũ).
+    sidecar = os.path.join(work, "voice_server.py")
+    for n in ("voice_server.py", "vieneu_server.py"):
+        shutil.copy(os.path.join(os.path.dirname(__file__), "..", "..", "sidecar", n), os.path.join(work, n))
     with open(os.path.join(work, "PACK-INFO.json"), "w") as f:
         json.dump({"id": "voice-vieneu", "platform": a.platform, "vieneu": VIENEU_VERSION}, f)
     smoke(work, sidecar, fake=True)

@@ -5,7 +5,7 @@
 - Nhập PDF, EPUB, DOCX, TXT/MD, HTML, ảnh (một ảnh hoặc cả thư mục); trang scan được OCR.
 - Đọc trong app (bản gốc, bản dịch hoặc song ngữ), nhớ vị trí đọc.
 - Dịch sang tiếng Việt: Google (miễn phí, mặc định), Claude, hoặc API kiểu OpenAI (OpenAI, OpenRouter, Ollama, LM Studio).
-- Sách nói: **VieNeu-TTS** (giọng tiếng Việt tự nhiên, chạy offline trên máy, đọc được cả tiếng Anh, nhân bản được giọng) hoặc giọng Windows; xuất MP3/WAV theo chương.
+- Sách nói chạy offline trên máy, **chọn giọng theo ngôn ngữ**: tiếng Việt bằng **VieNeu-TTS** (nhân bản được giọng), tiếng Anh bằng **Kokoro** (54 giọng, nhóm Mỹ/Anh); sách song ngữ đổi giọng theo đoạn. Giọng hệ thống làm dự phòng; xuất MP3 theo chương.
 - Xuất sách thường (TXT, MD, HTML, EPUB) và **file ngụy trang** (XLSX, CSV, mã nguồn Python/TS/Java/SQL, log, JSON, EML, biên bản họp).
 - **Skin ngụy trang** (Excel, VS Code, …) và **phím sếp**: `` ` `` hoặc `F12` đổi nhanh sang giao diện "làm việc".
 
@@ -19,7 +19,7 @@ Thiết kế chi tiết: [`docs/DESIGN.md`](docs/DESIGN.md).
 | `crates/bookup-cli` | CLI `bookup` để thử lõi không cần GUI |
 | `src-tauri` | App Tauri 2 (`bookup-app`): command/event nối lõi với giao diện |
 | `ui` | Giao diện HTML/CSS/JS thuần (không cần Node, không bundler) |
-| `sidecar` | `vieneu_server.py`: server HTTP nhỏ bọc gói Python `vieneu` (được nhúng vào app và ghi ra khi cài) |
+| `sidecar` | `voice_server.py`: server HTTP nhỏ bọc hai engine giọng đọc (`vieneu` tiếng Việt, `kokoro-onnx` tiếng Anh), nạp lười từng engine (được nhúng vào app và ghi ra khi cài); `vieneu_server.py` là alias tên cũ |
 
 ## Cài đặt (người dùng)
 
@@ -61,18 +61,20 @@ Xem UI bằng trình duyệt thường (dữ liệu giả, không cần Rust): m
 
 ## Giọng đọc (sách nói)
 
-Mặc định dùng **VieNeu-TTS**, mô hình đọc tiếng Việt (và Anh) chạy trên CPU, không cần mạng sau khi cài. Cài một lần trong app:
+Tiếng Việt đọc bằng **VieNeu-TTS**, tiếng Anh đọc bằng **Kokoro-82M** (ONNX, mô hình ~190 MB, giấy phép Apache-2.0); cả hai chạy trên CPU, không cần mạng sau khi cài. Cài một lần trong app:
 
 1. **Một nút bấm, không gõ lệnh:** trong wizard lần đầu, hoặc khi bấm 🎧 lần đầu, hoặc **Cài đặt → Thành phần → Giọng đọc tiếng Việt VieNeu → Tải**. App tải gói dựng sẵn (Python + `vieneu`, đã kiểm thử trên CI) cho Windows/macOS/Linux, rồi tải mô hình, có thanh tiến độ và tiếp tục được khi mất mạng. Gói và mô hình nằm trong thư mục dữ liệu của BookUp, gỡ được ở cùng màn hình. (Cách nâng cao: **Cài đặt → Sách nói → Cài VieNeu (nâng cao)** tạo môi trường Python riêng, tự tải `uv`.)
 2. Mô hình được tải từ Hugging Face ngay sau khi cài gói (vài trăm MB) và nạp vào RAM (vài chục giây); sau đó giữ sẵn suốt phiên và tự tắt khi thoát app. Mở trình phát 🎧 sẽ khởi động sẵn.
 3. Chọn giọng (gom theo Bắc/Nam/Trung; mặc định "Hải Đăng") và model: **Turbo** (chất lượng, 48 kHz) hoặc **Nano** (nhẹ, nhanh, hợp máy yếu). `int8` nhanh hơn nhưng cần CPU có VNNI, CPU cũ có thể ra tiếng rè.
 4. **Thêm giọng của tôi**: chọn một file WAV/MP3 3–8 giây, một người nói, ít tạp âm, để nhân bản giọng.
+5. **Giọng tiếng Anh (Kokoro):** thành phần riêng `voice-en-kokoro` (~190 MB), có ô chọn trong wizard; nếu bỏ qua, bấm 🎧 ở sách tiếng Anh sẽ hiện gợi ý "Tải giọng tiếng Anh (190 MB)". Chọn giọng ở **Cài đặt → Sách nói** (nhóm Mỹ/Anh, Nữ/Nam, kèm điểm chất lượng A/B/C; mặc định `af_heart`).
+6. **Theo ngôn ngữ:** BookUp nhận diện ngôn ngữ của sách (và từng đoạn ở chế độ song ngữ) để chọn giọng; khi xuất sách nói song ngữ, đoạn tiếng Anh đọc bằng Kokoro, đoạn tiếng Việt bằng VieNeu. Thiết kế và số đo: [`docs/TTS-Kokoro.md`](docs/TTS-Kokoro.md). Giấy phép các thành phần đi kèm (gồm espeak-ng GPL-3.0 dùng để phát âm tiếng Anh) xem ở **Cài đặt → Giới thiệu → Giấy phép bên thứ ba**.
 
 Chế độ **Server ngoài** trỏ tới một server tương thích (`POST /v1/audio/speech`, `GET /v1/voices`), ví dụ server của VieNeu trên máy có GPU hoặc Docker. Thiết kế và số đo: [`docs/TTS-VieNeu.md`](docs/TTS-VieNeu.md).
 
 **Giấy phép mô hình.** Các model card trên Hugging Face ([VieNeu-TTS-v3-Turbo](https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Turbo), [v3-Nano](https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Nano)) ghi **Apache-2.0** cho toàn bộ mô hình và các giọng có sẵn, kể cả dùng thương mại (người đọc mẫu đã đồng ý cho dùng giọng để huấn luyện và tổng hợp). Bộ mã hóa âm thanh MOSS-Audio-Tokenizer-Nano cũng Apache-2.0. Riêng **nhân bản giọng là trách nhiệm của bạn**: chỉ nhân bản giọng của chính bạn hoặc giọng bạn được phép dùng, không dùng để mạo danh hay lừa đảo. Nano hiện được model card ghi là bản xem trước. Kiểm tra lại model card trước khi phát hành lại.
 
-Dự phòng: **giọng Windows** (chọn "Giọng Windows" ở Cài đặt, hoặc tự dùng khi VieNeu lỗi); để nghe tiếng Việt cần gói giọng `vi-VN` (Settings → Time & Language → Speech). Giọng Windows được chọn theo **ngôn ngữ** của giọng đó (các giọng cùng ngôn ngữ nghe giống nhau).
+Dự phòng: **giọng hệ thống** (chọn "Giọng hệ thống" ở Cài đặt, hoặc tự dùng khi VieNeu/Kokoro lỗi — theo đúng ngôn ngữ của đoạn); để nghe tiếng Việt cần gói giọng `vi-VN` (Settings → Time & Language → Speech). Giọng Windows được chọn theo **ngôn ngữ** của giọng đó (các giọng cùng ngôn ngữ nghe giống nhau).
 
 ## OCR
 

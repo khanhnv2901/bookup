@@ -41,10 +41,10 @@ Hai chế độ (cài đặt `vieneu_mode`):
 
 | Chế độ | Mô tả |
 |--------|-------|
-| `managed` (mặc định) | BookUp tự cài môi trường Python, tự chạy sidecar `sidecar/vieneu_server.py` của dự án |
+| `managed` (mặc định) | BookUp tự cài môi trường Python, tự chạy sidecar `sidecar/voice_server.py` của dự án (hai engine VieNeu + Kokoro, xem `TTS-Kokoro.md`) |
 | `external` | Người dùng tự chạy server tương thích (server chính thức của VieNeu, Docker, máy khác). BookUp chỉ gọi `vieneu_url` (+ `vieneu_api_key` nếu có) |
 
-### 2.1 Sidecar `sidecar/vieneu_server.py` (file mới trong repo)
+### 2.1 Sidecar `sidecar/voice_server.py` (trước đây `vieneu_server.py`, nay là alias; mục này mô tả phần VieNeu — phần Kokoro và định tuyến theo tiền tố id giọng ở `TTS-Kokoro.md`)
 
 - Python thuần, **chỉ dùng thư viện chuẩn** (`http.server` + `ThreadingHTTPServer`, `json`, `wave`) cộng `vieneu` và `numpy` (đi kèm vieneu) — không thêm FastAPI/uvicorn.
 - Tham số dòng lệnh: `--host 127.0.0.1 --port <port> --mode v3turbo|v3nano --precision fp32|int8 --voices-dir <dir>`.
@@ -163,7 +163,7 @@ Settings cũ có `tts_engine = "edge"` → đọc vào thành `"vieneu"`.
 
 - **API `vieneu` thật** khớp tài liệu ở các điểm chính: `Vieneu(mode="v3turbo"|"v3nano", ...)`, `list_preset_voices() -> [(label, id)]`, `infer(text, voice=...)`, `add_voice(name, ref_audio)`, `sample_rate` (Turbo 48 kHz, Nano 24 kHz). Khác biệt: nhãn giọng là `"⭐ Hải Đăng — Nam · Bắc · Phong cách tự nhiên"` (giới tính · vùng · phong cách) → UI gom Bắc/Nam/Trung bằng cách đọc nhãn này (`ui/js/voices.js`). Turbo có 25 giọng (model card nói 23). Sidecar gọi Turbo với `backend="onnx", precision=...`; `precision` không áp cho Nano. Watermark mặc định tắt (cần gói `resemble-perth` không cài).
 - **Cài đặt**: nhánh `uv` chưa chạy thật (máy thử không có `uv`); nhánh Python/venv/pip đã chạy thật. Gói cài khoảng 0,8 GB, **không kéo PyTorch** (onnxruntime, scipy, librosa...).
-- **Nhúng sidecar**: `sidecar/vieneu_server.py` được `include_str!` vào `bookup-core` (`tts::vieneu::SIDECAR_SOURCE`) và ghi ra `%APPDATA%\BookUp\vieneu\vieneu_server.py` khi cài và mỗi lần khởi động (nếu nội dung đổi), nên chạy được cả `cargo run` lẫn bản release.
+- **Nhúng sidecar**: `sidecar/voice_server.py` được `include_str!` vào `bookup-core` (`tts::vieneu::SIDECAR_SOURCE`) và ghi ra `%APPDATA%\BookUp\vieneu\vieneu_server.py` khi cài và mỗi lần khởi động (nếu nội dung đổi), nên chạy được cả `cargo run` lẫn bản release.
 - **Giọng không có ở model hiện tại** (vd "Hải Đăng" không có ở Nano, tên giọng Nano khác) → sidecar dùng giọng mặc định của model thay vì trả lỗi (ghi log, header `X-Voice-Fallback`). Nếu không, đổi model sẽ làm hỏng việc đọc cho tới khi chọn lại giọng.
 - **Giọng nhân bản** lưu file mẫu + `manifest.json` trong `voices\custom\`, nạp lại (enroll) mỗi lần sidecar khởi động; không dùng `save_voices` (nó ghi đè file giọng trong gói pip).
 - **MP3**: `mp3lame-encoder` biên dịch được với MSVC. Dùng **64 kbps mono** (nhỏ hơn WAV 24 kHz ~6 lần); 128 kbps chỉ nhỏ hơn ~3 lần (tài liệu gốc ghi ~10 lần là sai).

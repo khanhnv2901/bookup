@@ -273,8 +273,7 @@ function paint(inner, s, ocr, voices) {
   const updBtn = h('button', { class: 'btn', onclick: async () => {
     updBtn.disabled = true; updOut.className = 'result'; updOut.textContent = 'Đang kiểm tra…';
     try { const has = await checkUpdateManually(); updOut.textContent = has ? '' : 'Bạn đang dùng bản mới nhất.'; }
-    catch (e) { updOut.className = 'result err'; updOut.textContent = errMsg(e).split('
-')[0]; }
+    catch (e) { updOut.className = 'result err'; updOut.textContent = errMsg(e).split('\n')[0]; }
     finally { updBtn.disabled = false; }
   } }, 'Kiểm tra cập nhật');
   const pAbout = h('section', { class: 'panel' }, h('h2', null, 'Giới thiệu'),
