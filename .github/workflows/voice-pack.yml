@@ -112,7 +112,8 @@ jobs:
           test -s dist/components.json.sig
       - name: Tạo / cập nhật Release
         run: |
-          files=$(ls dist/*.tar.zst dist/components.json dist/components.json.sig 2>/dev/null)
+          files="$(ls dist/*.tar.zst) dist/components.json"
+          if [ -f dist/components.json.sig ]; then files="$files dist/components.json.sig"; fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" $files --clobber
           else
