@@ -34,19 +34,13 @@ pub fn run() {
         .manage(updater::PendingUpdate::default())
         .setup(|app| {
             // Khởi động lạnh bằng "Mở bằng BookUp": file nằm trong tham số dòng lệnh.
-            open_files::dispatch(
-                app.handle(),
-                open_files::files_from_args(std::env::args().skip(1)),
-            );
+            open_files::dispatch(app.handle(), open_files::files_from_args(std::env::args().skip(1)));
             updater::spawn_startup_check(app.handle().clone());
             Ok(())
         })
         .on_window_event(|window, event| {
             if let WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) = event {
-                let paths = paths
-                    .iter()
-                    .map(|p| p.to_string_lossy().into_owned())
-                    .collect();
+                let paths = paths.iter().map(|p| p.to_string_lossy().into_owned()).collect();
                 let _ = window.emit("file-dropped", FileDropped { paths });
             }
         })
@@ -92,11 +86,8 @@ pub fn run() {
                 // macOS: Finder gửi file qua sự kiện, không qua tham số dòng lệnh.
                 #[cfg(target_os = "macos")]
                 RunEvent::Opened { urls } => {
-                    let paths: Vec<String> = urls
-                        .iter()
-                        .filter_map(|u| u.to_file_path().ok())
-                        .map(|p| p.to_string_lossy().into_owned())
-                        .collect();
+                    let paths: Vec<String> =
+                        urls.iter().filter_map(|u| u.to_file_path().ok()).map(|p| p.to_string_lossy().into_owned()).collect();
                     open_files::focus_main(app);
                     open_files::dispatch(app, open_files::files_from_args(paths));
                 }

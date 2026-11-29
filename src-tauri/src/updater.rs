@@ -44,17 +44,11 @@ struct UpdaterState {
 }
 
 fn state_path(app: &AppHandle) -> Option<PathBuf> {
-    app.path()
-        .app_data_dir()
-        .ok()
-        .map(|d| d.join("updater.json"))
+    app.path().app_data_dir().ok().map(|d| d.join("updater.json"))
 }
 
 fn load_state(app: &AppHandle) -> UpdaterState {
-    state_path(app)
-        .and_then(|p| std::fs::read(p).ok())
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or_default()
+    state_path(app).and_then(|p| std::fs::read(p).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
 }
 
 fn save_state(app: &AppHandle, st: &UpdaterState) {
@@ -69,10 +63,7 @@ fn save_state(app: &AppHandle, st: &UpdaterState) {
 }
 
 fn now_secs() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
 async fn check(app: &AppHandle) -> Result<Option<UpdateInfo>, String> {
@@ -146,36 +137,15 @@ pub async fn install_update(app: AppHandle) -> Result<(), String> {
         .download_and_install(
             move |chunk, total| {
                 downloaded += chunk as u64;
-                let _ = handle.emit(
-                    "update-progress",
-                    Progress {
-                        phase: "downloading",
-                        downloaded,
-                        total,
-                    },
-                );
+                let _ = handle.emit("update-progress", Progress { phase: "downloading", downloaded, total });
             },
             move || {
-                let _ = done_handle.emit(
-                    "update-progress",
-                    Progress {
-                        phase: "installing",
-                        downloaded: 0,
-                        total: None,
-                    },
-                );
+                let _ = done_handle.emit("update-progress", Progress { phase: "installing", downloaded: 0, total: None });
             },
         )
         .await
         .map_err(|e| format!("{e:#}"))?;
-    let _ = app.emit(
-        "update-progress",
-        Progress {
-            phase: "done",
-            downloaded: 0,
-            total: None,
-        },
-    );
+    let _ = app.emit("update-progress", Progress { phase: "done", downloaded: 0, total: None });
     app.restart()
 }
 
