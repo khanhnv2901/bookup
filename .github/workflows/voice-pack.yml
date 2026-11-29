@@ -24,7 +24,7 @@ on:
       - sidecar/vieneu_server.py
       - .github/workflows/voice-pack.yml
       - .github/scripts/build_pack.py
-    branches: [main, claude/amazing-neumann-44ca53]  # TẠM: thử trên nhánh (Release nháp); bỏ dòng này trước khi merge
+    branches: [main]
 
 permissions:
   contents: write
@@ -81,11 +81,11 @@ jobs:
 
   publish:
     # push lên main chỉ để kiểm tra dựng được; phát hành thật chỉ khi chạy thủ công.
-    if: github.event_name == 'workflow_dispatch' || github.ref != 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch'
     needs: [voice, ocr]
     runs-on: ubuntu-22.04
     env:
-      TAG: ${{ inputs.release_tag || 'components-test' }}
+      TAG: ${{ inputs.release_tag || 'components' }}
       GH_TOKEN: ${{ github.token }}
       TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
@@ -118,7 +118,7 @@ jobs:
             gh release upload "$TAG" $files --clobber
           else
             draft=""
-            if [ "${{ inputs.draft }}" = "true" ] || [ "${{ github.event_name }}" = "push" ]; then draft="--draft"; fi
+            if [ "${{ inputs.draft }}" = "true" ]; then draft="--draft"; fi
             gh release create "$TAG" $files $draft --title "Thành phần tải thêm ($TAG)" \
               --notes "Gói giọng đọc VieNeu, gói OCR và components.json do CI dựng. Không dùng trực tiếp: app tự tải."
           fi
