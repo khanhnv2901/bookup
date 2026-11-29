@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/bookup-core", "crates/bookup-cli"]
+members = ["crates/bookup-core", "crates/bookup-cli", "src-tauri"]
 
 [workspace.package]
 version = "0.1.0"
