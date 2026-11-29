@@ -3,6 +3,9 @@ import { api, makeAudio } from './api.js';
 import { state, emit, on, chapterOriginal, ttsItem } from './state.js';
 import { h, clear, icon, toast, toastError, errMsg, $ } from './util.js';
 import { groupVoices } from './voices.js';
+import { installDialog, VOICE_ID, refreshComponents } from './components.js';
+
+let offered = false;      // chỉ gợi ý tải giọng một lần mỗi phiên
 
 let open = false;
 let playing = false;
@@ -38,6 +41,15 @@ async function warmUp() {
   try {
     const st = await api.vieneuStatus();
     engine.installed = st.installed; engine.running = st.running;
+    if (!st.installed && st.mode !== 'external' && !offered) {
+      offered = true;
+      const r = await installDialog(VOICE_ID, {
+        intro: 'Để đọc sách thành tiếng Việt, BookUp cần tải giọng đọc (gói chạy và mô hình, tổng cộng vài trăm MB). Chỉ tải một lần, sau đó nghe được cả khi không có mạng.',
+        altLabel: 'Dùng giọng hệ thống',
+      });
+      if (r === 'done') { await refreshComponents(); loadVoices(true); return warmUp(); }
+      if (r === 'alt') { state.settings.tts_engine = 'windows'; try { await api.saveSettings(state.settings); } catch { /* bỏ qua */ } paint(); return; }
+    }
     if (st.installed && !st.running && !engine.starting) {
       engine.starting = true; paint();
       try { await api.vieneuStart(); engine.running = true; loadVoices(true); }

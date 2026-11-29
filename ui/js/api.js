@@ -54,6 +54,12 @@ export const api = {
   vieneuStart: () => call('vieneu_start'),
   /** path trống → app mở hộp thoại chọn file audio mẫu. Trả về danh sách giọng mới. */
   vieneuAddVoice: (name, path) => call('vieneu_add_voice', path ? { name, path } : { name }),
+  // ---- thành phần tải thêm (DESIGN §7.3) ----
+  componentsList: () => call('components_list'),
+  componentInstall: (id) => call('component_install', { id }),
+  componentCancel: () => call('component_cancel'),
+  componentRemove: (id) => call('component_remove', { id }),
+  firstRun: () => call('first_run'),
   ttsSpeak: (text, voice) => call('tts_speak', voice ? { text, voice } : { text }),
   exportFormats: () => call('export_formats'),
   exportBook: (id, format, mode) => call('export_book', { id, format, mode }),
@@ -69,6 +75,8 @@ export const api = {
   onTranslateDone: (cb) => on('translate-done', cb),
   onVieneuSetupProgress: (cb) => on('vieneu-setup-progress', cb),
   onVieneuSetupDone: (cb) => on('vieneu-setup-done', cb),
+  onComponentProgress: (cb) => on('component-progress', cb),
+  onComponentDone: (cb) => on('component-done', cb),
   onAudiobookProgress: (cb) => on('audiobook-progress', cb),
   onAudiobookDone: (cb) => on('audiobook-done', cb),
   onFileDropped: (cb) => on('file-dropped', cb),

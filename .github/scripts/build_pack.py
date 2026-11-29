@@ -28,6 +28,7 @@ TRIPLES = {
     "macos-x86_64": "x86_64-apple-darwin",
     "linux-x86_64": "x86_64-unknown-linux-gnu",
 }
+PLATFORM_PINS = {"macos-x86_64": ["numba==0.62.1", "llvmlite==0.45.1"]}
 OCR_BASE = "https://ocrs-models.s3-accelerate.amazonaws.com/"
 OCR_MODELS = ["text-detection", "text-recognition"]
 
@@ -158,7 +159,9 @@ def build_voice(a):
         t.extractall(work)  # tạo <work>/python/
     os.remove(arc)
     py = py_exe(work)
-    run([py, "-m", "pip", "install", "--disable-pip-version-check", "--no-warn-script-location", "--no-cache-dir", f"vieneu=={VIENEU_VERSION}"])
+    # macOS Intel: numba mới nhất không còn wheel x86_64 (kéo theo biên dịch llvmlite) → ghim bản còn wheel.
+    extra = PLATFORM_PINS.get(a.platform, [])
+    run([py, "-m", "pip", "install", "--disable-pip-version-check", "--no-warn-script-location", "--no-cache-dir", f"vieneu=={VIENEU_VERSION}", *extra])
     run([py, "-I", "-c", "import vieneu;print('vieneu import OK')"])
     sidecar = os.path.join(work, "vieneu_server.py")
     shutil.copy(os.path.join(os.path.dirname(__file__), "..", "..", "sidecar", "vieneu_server.py"), sidecar)
@@ -189,7 +192,7 @@ def build_ocr(a):
         http(f"{OCR_BASE}{m}.onnx", os.path.join(models, f"{m}.onnx"))
     # rten 0.28 mặc định chỉ nạp .onnx; .rten cần feature `rten_format` → cung cấp cả hai định dạng.
     for m in OCR_MODELS:
-        run([sys.executable, "-m", "rten_convert", "--no-infer-shapes", os.path.join(models, f"{m}.onnx"), os.path.join(work, f"{m}.rten")])
+        run([shutil.which("rten-convert") or "rten-convert", "--no-infer-shapes", os.path.join(models, f"{m}.onnx"), os.path.join(work, f"{m}.rten")])
         shutil.copy(os.path.join(models, f"{m}.onnx"), os.path.join(work, f"{m}.onnx"))
     shutil.rmtree(models)
     with open(os.path.join(work, "README.txt"), "w", encoding="utf-8") as f:
@@ -200,6 +203,8 @@ def build_ocr(a):
 
 
 def main():
+    for s in (sys.stdout, sys.stderr):
+        s.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
     v = sub.add_parser("voice")

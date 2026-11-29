@@ -4,6 +4,7 @@ import { state, emit } from './state.js';
 import { h, clear, icon, toast, toastError, errMsg, confirmBox, fmtNum, hash, $ } from './util.js';
 import { topbar } from './chrome.js';
 import { openExportDialog } from './exportdlg.js';
+import { installDialog, OCR_ID } from './components.js';
 
 const FMT_LABEL = { pdf: 'PDF', epub: 'EPUB', docx: 'DOCX', txt: 'TXT', md: 'MD', html: 'HTML', image: 'Ảnh', images: 'Thư mục ảnh' };
 const STAGE_LABEL = { read: 'Đọc file', extract: 'Trích xuất', ocr: 'Nhận diện chữ (OCR)', layout: 'Dựng chương' };
@@ -139,7 +140,17 @@ export async function importPaths(paths) {
     imp = { stage: 'read', current: 0, total: 1, message: 'Đang bắt đầu…' };
     paint();
     try {
-      const m = await api.importBook(p);
+      let m;
+      try { m = await api.importBook(p); }
+      catch (e) {
+        // Sách scan mà chưa có gói nhận diện chữ → gợi ý tải rồi nhập lại ngay.
+        if (!/ocr-latin|mô hình nhận diện chữ/i.test(errMsg(e))) throw e;
+        imp = null; paint();
+        const r = await installDialog(OCR_ID, { intro: 'Sách này là bản scan nên BookUp cần gói nhận diện chữ (khoảng vài chục MB) để đọc được chữ. Tải xong BookUp sẽ nhập sách luôn.' });
+        if (r !== 'done') throw e;
+        imp = { stage: 'ocr', current: 0, total: 1, message: 'Đang nhập lại…' }; paint();
+        m = await api.importBook(p);
+      }
       imp = null;
       await refreshBooks();
       toast(`Đã nhập "${m.title}".`, { kind: 'ok', action: { label: 'Đọc ngay', run: () => emit('open-book', { id: m.id }) } });

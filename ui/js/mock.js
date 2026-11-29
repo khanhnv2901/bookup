@@ -91,6 +91,36 @@ async function vieneuSetupMock() {
   emit('vieneu-setup-done', { ok: true });
 }
 
+// ---- Thành phần tải thêm (mô phỏng components_list / component_install…) ----
+const comps = [
+  { id: 'voice-vieneu', title: 'Giọng đọc tiếng Việt VieNeu', description: 'Đọc sách thành tiếng Việt tự nhiên, chạy hoàn toàn trên máy bạn, không cần mạng sau khi tải.',
+    license: 'Apache-2.0 (mã nguồn VieNeu-TTS); xem model card của mô hình', version: '3.8.5-1', installedVersion: null, state: 'absent', available: true,
+    size: 183500000, extraDownloadMb: 450, installedBytes: 0 },
+  { id: 'ocr-latin', title: 'Nhận diện chữ (Anh, Pháp, Đức…)', description: 'Đọc chữ trong sách scan và ảnh (chữ Latin), chạy ngoại tuyến.',
+    license: 'MIT/Apache-2.0 (ocrs)', version: '1', installedVersion: null, state: 'absent', available: true, size: 12300000, extraDownloadMb: 0, installedBytes: 0 },
+];
+let compBusy = null; let compCancel = false; let firstRunPending = true;
+async function compInstallMock(id) {
+  const c = comps.find((x) => x.id === id);
+  const prog = (phase, percent, extra = {}) => emit('component-progress', { id, phase, downloaded: 0, total: c.size, percent, speedBps: 0, etaSecs: null, ...extra });
+  const finish = (d) => { compBusy = null; emit('component-done', { id, cancelled: false, ...d }); };
+  prog('manifest', 0); await sleep(500);
+  for (let p = 0; p <= 100; p += 4) {
+    if (compCancel) return finish({ ok: false, cancelled: true, error: 'Đã hủy tải.' });
+    prog('download', p, { downloaded: c.size * p / 100, speedBps: 3.1e6, etaSecs: Math.round((100 - p) / 6) }); await sleep(120);
+  }
+  prog('verify', 100); await sleep(500); prog('extract', 0); await sleep(700);
+  if (id === 'voice-vieneu') {
+    for (let p = 0; p <= 100; p += 10) {
+      if (compCancel) return finish({ ok: false, cancelled: true, error: 'Đã hủy tải.' });
+      prog('model', p); await sleep(250);
+    }
+    vieneu.installed = true;
+  }
+  Object.assign(c, { installedVersion: c.version, state: 'installed', installedBytes: c.size * 2 });
+  finish({ ok: true });
+}
+
 const SYSTEM_VOICES = [
   { name: 'Microsoft An', lang: 'vi-VN' },
   { name: 'Microsoft David', lang: 'en-US' },
@@ -188,6 +218,18 @@ export async function invoke(cmd, args = {}) {
       vieneu: vieneu.installed ? clone([...VIENEU_VOICES, ...vieneu.customVoices]) : [],
       system: clone(SYSTEM_VOICES),
     };
+    case 'components_list': return { components: clone(comps), installing: compBusy, platform: 'windows-x86_64' };
+    case 'component_install':
+      if (compBusy) throw new Error(`Đang tải "${compBusy}", vui lòng chờ xong hoặc hủy trước.`);
+      compBusy = args.id; compCancel = false; compInstallMock(args.id); return null;
+    case 'component_cancel': compCancel = true; return null;
+    case 'component_remove': {
+      const c = comps.find((x) => x.id === args.id); const freed = c.installedBytes;
+      Object.assign(c, { installedVersion: null, state: 'absent', installedBytes: 0 });
+      if (c.id === 'voice-vieneu') { vieneu.installed = false; vieneu.running = false; }
+      return freed;
+    }
+    case 'first_run': { const v = firstRunPending; firstRunPending = false; return v; }
     case 'vieneu_status': return vieneuStatus();
     case 'vieneu_setup':
       if (vieneu.installing) throw new Error('VieNeu đang được cài, vui lòng chờ.');
@@ -288,6 +330,9 @@ async function importBook(path) {
     throw new Error('Định dạng này chưa được hỗ trợ.\nHãy chuyển sang EPUB bằng Calibre (hoặc DOCX bằng Word) rồi nhập lại.');
   }
   const ocr = /\.(png|jpe?g|tiff?|bmp|webp|gif)$/.test(lower) || !/\.[a-z0-9]+$/.test(lower);
+  if (ocr && !comps[1].installedVersion) {
+    throw new Error('Chưa có mô hình nhận diện chữ. Hãy tải gói "Nhận diện chữ" (ocr-latin) trong Cài đặt > Thành phần, hoặc cài Tesseract.');
+  }
   const steps = ocr ? ['read', 'ocr', 'layout'] : ['read', 'extract', 'layout'];
   const labels = { read: 'Đang đọc file', extract: 'Đang trích xuất văn bản', ocr: 'Đang nhận diện chữ (OCR)', layout: 'Đang dựng chương và đoạn' };
   const pages = ocr ? 6 : 4;

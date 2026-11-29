@@ -4,6 +4,7 @@ import { state } from './state.js';
 import { h, clear, icon, toastError, toast, errMsg, store } from './util.js';
 import { topbar } from './chrome.js';
 import { groupVoices } from './voices.js';
+import { componentsPanel } from './components.js';
 
 // Trạng thái cài đặt VieNeu giữ ngoài paint() để không mất khi vẽ lại.
 let vstat = null;
@@ -140,7 +141,7 @@ function paint(inner, s, ocr, voices) {
     setupLog = ['Bắt đầu cài VieNeu…'];
     try { await api.vieneuSetup(); vstat = { ...st, installing: true }; repaint(); }
     catch (e) { toastError('Không bắt đầu cài được', e); }
-  } }, icon('download'), st.installed ? 'Cài lại' : 'Cài VieNeu');
+  } }, icon('download'), st.installed ? 'Cài lại (nâng cao)' : 'Cài VieNeu (nâng cao)');
   const startBtn = h('button', { class: 'btn', disabled: st.installing || st.running || !st.installed, onclick: async () => {
     startBtn.disabled = true; startOut.className = 'result';
     startOut.textContent = external ? 'Đang kiểm tra kết nối…' : 'Đang khởi động và nạp mô hình…';
@@ -150,7 +151,7 @@ function paint(inner, s, ocr, voices) {
   const logBox = h('pre', { id: 'vn-log', class: 'code', style: { display: setupLog.length ? 'block' : 'none', maxHeight: '180px', overflow: 'auto', whiteSpace: 'pre-wrap', margin: '8px 0', padding: '8px 10px' } }, setupLog.join('\n'));
   const vnBox = h('div', { class: 'status-box' },
     h('div', null, h('b', null, 'VieNeu: '), h('span', { class: kind ? `result ${kind}` : '', style: { margin: 0 } }, label)),
-    external ? null : h('div', { class: 'hint' }, 'Cài lần đầu tải vài trăm MB (môi trường Python) và thêm vài trăm MB mô hình ở lần đọc đầu tiên. Chạy hoàn toàn trên máy bạn, không cần GPU.'));
+    external ? null : h('div', { class: 'hint' }, 'Giọng đọc được tải ở mục “Thành phần” bên dưới (một nút bấm). Nút “Cài VieNeu” ở đây là cách cài nâng cao khi gói dựng sẵn không dùng được; chạy hoàn toàn trên máy bạn, không cần GPU.'));
   const vieneuFields = h('div', null,
     field('Chế độ', sel(s, 'vieneu_mode', [['managed', 'Tự quản lý (BookUp cài và chạy)'], ['external', 'Server ngoài (tự chạy)']], () => { repaint(); saveThenReload(); })),
     external
@@ -233,7 +234,7 @@ function paint(inner, s, ocr, voices) {
       h('b', null, 'không mã hóa'), ' trong file cài đặt trên máy bạn (settings.json). Chỉ dùng trên máy cá nhân, và không chia sẻ thư mục dữ liệu của BookUp.'),
     h('div', { class: 'row-inline', style: { marginTop: '10px' } }, savedMsg));
 
-  inner.append(h('h1', { style: { fontFamily: 'var(--font-read)', fontSize: '24px' } }, 'Cài đặt'), pTrans, pTts, pOcr, pDis, pSec);
+  inner.append(h('h1', { style: { fontFamily: 'var(--font-read)', fontSize: '24px' } }, 'Cài đặt'), pTrans, pTts, componentsPanel(), pOcr, pDis, pSec);
 }
 
 function withCurrent(opts, cur) {

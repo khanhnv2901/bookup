@@ -2,12 +2,14 @@
 import { api, isMock } from './api.js';
 import { state, on } from './state.js';
 import { applyTheme } from './chrome.js';
-import { renderLibrary, setupDrop } from './library.js';
+import { renderLibrary, setupDrop, addFile } from './library.js';
 import { renderReader, openBook, leaveReader, setupTranslateEvents, stepChapter } from './reader.js';
 import { renderSettings } from './settings.js';
 import { setupPlayerEvents, paint as paintPlayer, stopPlayback, playPause, isPlayerOpen } from './player.js';
 import { setupDisguise, toggleBoss, cycleSkin, exitSkin, isSkinActive } from './disguise.js';
 import { toastError, isTyping, $ } from './util.js';
+import { initComponents } from './components.js';
+import { runWizard } from './wizard.js';
 
 async function show(view, opts = {}) {
   const leaving = state.view;
@@ -33,6 +35,8 @@ async function boot() {
   document.addEventListener('keydown', onKey, true);
   window.addEventListener('beforeunload', leaveReader);
   await show('library');
+  await initComponents();
+  try { if (await api.firstRun()) await runWizard(() => addFile()); } catch (e) { console.error(e); }
   if (isMock) console.info('[BookUp] Chạy với dữ liệu mô phỏng (không có window.__TAURI__).');
 }
 
