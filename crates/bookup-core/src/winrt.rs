@@ -168,9 +168,11 @@ pub fn speak_wav(text: &str, voice: &str, lang: &str, rate_percent: i32) -> Resu
     }
     match chosen {
         Some(v) => synth.SetVoice(&v)?,
-        None => return Err(anyhow!(
+        None => {
+            return Err(anyhow!(
             "Windows chưa có giọng đọc cho '{lang}'. Cài thêm trong Settings > Time & Language > Speech, hoặc tải giọng VieNeu."
-        )),
+        ))
+        }
     }
     let rate = (1.0 + rate_percent as f64 / 100.0).clamp(0.5, 3.0);
     if let Ok(opts) = synth.Options() {
