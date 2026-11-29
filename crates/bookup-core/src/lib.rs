@@ -7,6 +7,7 @@
 //! - [`export`]: xuất bản mềm (TXT/MD/HTML/EPUB) và các định dạng "ngụy trang"
 //! - [`library`]: lưu thư viện sách, bản dịch, tiến độ đọc, cài đặt
 
+pub mod components;
 pub mod export;
 pub mod import;
 pub mod library;

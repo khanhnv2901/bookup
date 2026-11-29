@@ -1,6 +1,6 @@
 //! Trạng thái dùng chung của app (DESIGN §7.2).
 
-use bookup_core::{library::Library, tts::VieneuService, Settings};
+use bookup_core::{components::Manager, library::Library, tts::VieneuService, Settings};
 use std::sync::atomic::AtomicBool;
 use std::sync::Mutex;
 
@@ -12,6 +12,11 @@ pub struct AppState {
     pub vieneu: VieneuService,
     /// Đang cài môi trường VieNeu (chặn cài song song).
     pub vieneu_installing: AtomicBool,
+    /// Trình quản lý thành phần tải thêm (docs/DISTRIBUTION.md §4).
+    pub components: Manager,
+    /// Id thành phần đang tải/cài (chỉ một thành phần tại một thời điểm).
+    pub component_busy: Mutex<Option<String>>,
+    pub cancel_component: AtomicBool,
 }
 
 impl AppState {
@@ -19,6 +24,7 @@ impl AppState {
         let library = Library::open(Library::default_root())?;
         let settings = library.load_settings();
         let vieneu = VieneuService::new(library.root(), &settings);
+        let components = Manager::new(library.root());
         Ok(Self {
             library,
             settings: Mutex::new(settings),
@@ -26,6 +32,9 @@ impl AppState {
             cancel_audiobook: AtomicBool::new(false),
             vieneu,
             vieneu_installing: AtomicBool::new(false),
+            components,
+            component_busy: Mutex::new(None),
+            cancel_component: AtomicBool::new(false),
         })
     }
 

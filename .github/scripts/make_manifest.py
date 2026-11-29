@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+"""Sinh components.json từ các gói đã dựng (docs/DISTRIBUTION.md §4.2).
+
+  make_manifest.py --dir dist --repo owner/name --tag components --out dist/components.json
+"""
+import argparse
+import json
+import os
+
+PLATFORMS = ["windows-x86_64", "macos-aarch64", "macos-x86_64", "linux-x86_64"]
+
+
+def pkg(dirp, name, repo, tag):
+    meta = json.load(open(os.path.join(dirp, name + ".json")))
+    return {"url": f"https://github.com/{repo}/releases/download/{tag}/{name}.tar.zst", "size": meta["size"], "sha256": meta["sha256"]}
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--dir", required=True)
+    ap.add_argument("--repo", required=True)
+    ap.add_argument("--tag", required=True)
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--voice-version", default="3.8.5-1")
+    ap.add_argument("--ocr-version", default="1")
+    a = ap.parse_args()
+    comps = []
+    voice = {p: pkg(a.dir, f"voice-vieneu-{p}", a.repo, a.tag) for p in PLATFORMS if os.path.exists(os.path.join(a.dir, f"voice-vieneu-{p}.json"))}
+    if voice:
+        comps.append({
+            "id": "voice-vieneu", "version": a.voice_version,
+            "title": "Giọng đọc tiếng Việt VieNeu",
+            "description": "Đọc sách thành tiếng Việt tự nhiên, chạy hoàn toàn trên máy bạn, không cần mạng sau khi tải.",
+            "license": "Apache-2.0 (mã nguồn VieNeu-TTS); xem model card của mô hình",
+            "platforms": voice, "extra_download_mb": 450,
+        })
+    if os.path.exists(os.path.join(a.dir, "ocr-latin.json")):
+        comps.append({
+            "id": "ocr-latin", "version": a.ocr_version,
+            "title": "Nhận diện chữ (Anh, Pháp, Đức…)",
+            "description": "Đọc chữ trong sách scan và ảnh (chữ Latin), chạy ngoại tuyến.",
+            "license": "MIT/Apache-2.0 (ocrs)",
+            "platforms": {"any": pkg(a.dir, "ocr-latin", a.repo, a.tag)},
+        })
+    json.dump({"schema": 1, "components": comps}, open(a.out, "w", encoding="utf-8", newline="\n"), ensure_ascii=False, indent=2)
+    print(f"Đã ghi {a.out}: {[c['id'] for c in comps]}")
+
+
+if __name__ == "__main__":
+    main()

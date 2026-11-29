@@ -5,7 +5,8 @@ Server HTTP nhỏ trên localhost, chỉ dùng thư viện chuẩn + `vieneu` (k
 Nạp mô hình một lần; tuần tự hóa các yêu cầu tổng hợp bằng một khóa.
 
 Endpoint (tập con tương thích server chính thức của VieNeu):
-  GET  /health                      -> {"status": "loading"|"ok"|"error", "mode", "sample_rate", ...}
+  GET  /health                      -> {"status": "loading"|"downloading"|"ok"|"error", "mode", "sample_rate", "progress"?, ...}
+                                       "downloading" kèm "progress" 0..1 khi đang tải mô hình từ Hugging Face
   GET  /v1/voices                   -> {"voices": [{"id", "label", "custom"}]}
   POST /v1/audio/speech             -> JSON {input, voice?, response_format: "pcm"|"wav", sample_rate?}
   POST /v1/voices (multipart)       -> name + file: nhân bản giọng
@@ -27,7 +28,7 @@ from email.parser import BytesParser
 from email.policy import default as email_policy
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-STATE = {"status": "loading", "error": None, "sample_rate": 0, "mode": "", "load_seconds": None}
+STATE = {"status": "loading", "error": None, "sample_rate": 0, "mode": "", "load_seconds": None, "progress": None}
 SYNTH_LOCK = threading.Lock()
 MODEL = None        # đối tượng Vieneu (None khi --fake)
 ARGS = None
@@ -81,10 +82,49 @@ def enroll_saved_voices():
             log("Bỏ qua giọng tự thêm", name, "-", e)
 
 
+# ---------------------------------------------------------------- tiến độ tải mô hình
+def tree_size(path):
+    total = 0
+    for root, _dirs, files in os.walk(path):
+        for name in files:
+            try:
+                total += os.path.getsize(os.path.join(root, name))
+            except OSError:
+                pass
+    return total
+
+
+def watch_download():
+    """Theo dõi dung lượng cache Hugging Face: đang tăng -> status "downloading" + progress 0..1.
+
+    Không phụ thuộc cách `vieneu` tải mô hình; cần HF_HOME do BookUp đặt và --size-hint-mb làm mốc 100%.
+    """
+    hint = max(1, ARGS.size_hint_mb) * 1024 * 1024
+    hub = os.path.join(os.environ.get("HF_HOME", ""), "hub") if os.environ.get("HF_HOME") else ""
+    if not hub:
+        return
+    last, last_change = tree_size(hub), 0.0
+    while STATE["status"] in ("loading", "downloading"):
+        time.sleep(0.5)
+        size = tree_size(hub)
+        now = time.time()
+        if size > last:
+            last, last_change = size, now
+        if STATE["status"] == "ok" or STATE["status"] == "error":
+            break
+        if last_change and now - last_change < 4.0:
+            STATE["status"] = "downloading"
+            STATE["progress"] = round(min(0.99, last / hint), 3)
+        elif STATE["status"] == "downloading":
+            STATE["status"] = "loading"  # tải xong, đang nạp vào bộ nhớ
+
+
 # ---------------------------------------------------------------- mô hình
 def load_model():
     global MODEL
     t0 = time.time()
+    if not ARGS.fake and os.environ.get("HF_HOME"):
+        threading.Thread(target=watch_download, daemon=True).start()
     try:
         if ARGS.fake:
             STATE["sample_rate"] = 24000
@@ -98,6 +138,7 @@ def load_model():
             STATE["sample_rate"] = int(MODEL.sample_rate)
             enroll_saved_voices()
         STATE["load_seconds"] = round(time.time() - t0, 2)
+        STATE["progress"] = None
         STATE["status"] = "ok"
         log(f"Sẵn sàng sau {STATE['load_seconds']} giây (mode={ARGS.mode}, sr={STATE['sample_rate']})")
     except Exception as e:  # noqa: BLE001
@@ -341,6 +382,7 @@ def main():
     ap.add_argument("--precision", default="fp32", choices=["fp32", "int8"])
     ap.add_argument("--voices-dir", default="voices")
     ap.add_argument("--parent-pid", type=int, default=0)
+    ap.add_argument("--size-hint-mb", type=int, default=450, help="Dung lượng mô hình ước lượng (MB) để tính % tải")
     ap.add_argument("--fake", action="store_true", help="Sinh sóng sin, không cần mô hình (để test)")
     ARGS = ap.parse_args()
     if ARGS.host not in ("127.0.0.1", "localhost", "::1"):
