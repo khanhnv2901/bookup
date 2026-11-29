@@ -10,7 +10,8 @@ use objc2_vision::{VNImageRequestHandler, VNRecognizeTextRequest, VNRequest, VNR
 /// Ngôn ngữ Vision nhận diện được (vd "en-US", "vi-VT", "zh-Hans"); rỗng nếu không lấy được.
 pub fn ocr_languages() -> Vec<String> {
     autoreleasepool(|_| {
-        let request = VNRecognizeTextRequest::init(VNRecognizeTextRequest::alloc());
+        // SAFETY: `init` ngay sau `alloc` là mẫu khởi tạo chuẩn của Objective-C.
+        let request = unsafe { VNRecognizeTextRequest::init(VNRecognizeTextRequest::alloc()) };
         // SAFETY: gọi phương thức đồng bộ không có tiền điều kiện đặc biệt.
         match unsafe { request.supportedRecognitionLanguagesAndReturnError() } {
             Ok(langs) => langs.iter().map(|s| s.to_string()).collect(),
@@ -27,7 +28,8 @@ pub fn ocr_png(png: &[u8], lang: &str) -> Result<String> {
         let options: Retained<NSDictionary<NSString, AnyObject>> = NSDictionary::new();
         let handler = VNImageRequestHandler::initWithData_options(VNImageRequestHandler::alloc(), &data, &options);
 
-        let request = VNRecognizeTextRequest::init(VNRecognizeTextRequest::alloc());
+        // SAFETY: `init` ngay sau `alloc` là mẫu khởi tạo chuẩn của Objective-C.
+        let request = unsafe { VNRecognizeTextRequest::init(VNRecognizeTextRequest::alloc()) };
         request.setRecognitionLevel(VNRequestTextRecognitionLevel::Accurate);
         request.setUsesLanguageCorrection(true);
         if !lang.trim().is_empty() {
