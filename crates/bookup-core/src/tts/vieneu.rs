@@ -60,7 +60,11 @@ pub fn dir(root: &Path) -> PathBuf {
 }
 fn venv_python(root: &Path) -> PathBuf {
     let v = dir(root).join("venv");
-    if cfg!(windows) { v.join("Scripts").join("python.exe") } else { v.join("bin").join("python") }
+    if cfg!(windows) {
+        v.join("Scripts").join("python.exe")
+    } else {
+        v.join("bin").join("python")
+    }
 }
 fn marker(root: &Path) -> PathBuf {
     dir(root).join("venv").join(".bookup-vieneu-ok")
@@ -287,7 +291,11 @@ impl VieneuService {
 
     fn auth(&self, rb: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
         let key = self.settings().vieneu_api_key;
-        if key.is_empty() { rb } else { rb.bearer_auth(key) }
+        if key.is_empty() {
+            rb
+        } else {
+            rb.bearer_auth(key)
+        }
     }
 
     fn current_url(&self) -> Option<String> {
@@ -448,7 +456,11 @@ impl VieneuService {
             }
             if t0.elapsed() > START_TIMEOUT {
                 self.shutdown();
-                bail!("Hết thời gian chờ VieNeu nạp mô hình ({} giây). Xem {}", START_TIMEOUT.as_secs(), dir(&self.inner.root).join("server.log").display());
+                bail!(
+                    "Hết thời gian chờ VieNeu nạp mô hình ({} giây). Xem {}",
+                    START_TIMEOUT.as_secs(),
+                    dir(&self.inner.root).join("server.log").display()
+                );
             }
             tokio::time::sleep(Duration::from_millis(500)).await;
         }
@@ -554,7 +566,10 @@ impl VieneuService {
                     .unwrap_or(SAMPLE_RATE);
                 let bytes = r.bytes().await.map_err(CallError::from_reqwest)?;
                 if !status.is_success() {
-                    return Err(CallError::Server(anyhow!("VieNeu: {}", error_message(status, &String::from_utf8_lossy(&bytes)))));
+                    return Err(CallError::Server(anyhow!(
+                        "VieNeu: {}",
+                        error_message(status, &String::from_utf8_lossy(&bytes))
+                    )));
                 }
                 if bytes.len() < 2 {
                     return Err(CallError::Server(anyhow!("VieNeu không trả về âm thanh")));
@@ -626,7 +641,10 @@ pub fn error_message(status: reqwest::StatusCode, body: &str) -> String {
     let msg = serde_json::from_str::<serde_json::Value>(body)
         .ok()
         .and_then(|v| {
-            v.pointer("/error/message").or_else(|| v.get("detail")).or_else(|| v.get("error")).and_then(|m| m.as_str().map(str::to_string))
+            v.pointer("/error/message")
+                .or_else(|| v.get("detail"))
+                .or_else(|| v.get("error"))
+                .and_then(|m| m.as_str().map(str::to_string))
         })
         .unwrap_or_else(|| body.chars().take(300).collect());
     format!("{status} {msg}")

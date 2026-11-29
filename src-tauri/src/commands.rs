@@ -230,11 +230,7 @@ pub async fn pick_book_file(app: AppHandle) -> Res<Option<String>> {
 #[tauri::command]
 pub async fn pick_folder(app: AppHandle) -> Res<Option<String>> {
     tokio::task::spawn_blocking(move || {
-        app.dialog()
-            .file()
-            .blocking_pick_folder()
-            .and_then(|f| f.into_path().ok())
-            .map(|p| p.to_string_lossy().into_owned())
+        app.dialog().file().blocking_pick_folder().and_then(|f| f.into_path().ok()).map(|p| p.to_string_lossy().into_owned())
     })
     .await
     .map_err(join_err)
@@ -281,12 +277,7 @@ pub fn get_translation(state: State<'_, AppState>, id: String, lang: Option<Stri
 }
 
 #[tauri::command]
-pub async fn translate_chapter(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    id: String,
-    chapter: usize,
-) -> Res<Translation> {
+pub async fn translate_chapter(app: AppHandle, state: State<'_, AppState>, id: String, chapter: usize) -> Res<Translation> {
     let settings = state.settings();
     let book = state.library.load_book(&id).map_err(aerr)?;
     let translator = Translator::from_settings(&settings).map_err(aerr)?;
@@ -363,26 +354,18 @@ async fn run_translate_book(
         let handle = app.clone();
         let book_id = book.id.clone();
         let title = book.chapters[c].title.clone();
-        translate::translate_chapter(
-            &state.library,
-            book,
-            &mut tr,
-            c,
-            translator,
-            &state.cancel_translate,
-            &move |d, _| {
-                let _ = handle.emit(
-                    "translate-progress",
-                    TranslateProgress {
-                        book_id: book_id.clone(),
-                        chapter: c,
-                        done: base + d,
-                        total,
-                        message: format!("Chương {}: {}", c + 1, title),
-                    },
-                );
-            },
-        )
+        translate::translate_chapter(&state.library, book, &mut tr, c, translator, &state.cancel_translate, &move |d, _| {
+            let _ = handle.emit(
+                "translate-progress",
+                TranslateProgress {
+                    book_id: book_id.clone(),
+                    chapter: c,
+                    done: base + d,
+                    total,
+                    message: format!("Chương {}: {}", c + 1, title),
+                },
+            );
+        })
         .await?;
         finished += chapter_total;
     }
@@ -406,7 +389,11 @@ pub async fn translate_text(state: State<'_, AppState>, text: String) -> Res<Str
 /// Giọng cần dùng: rỗng → giọng bản dịch trong cài đặt. Việc chọn engine (VieNeu hay Windows, theo
 /// tên giọng) nằm trong `tts::synthesize`, nên ở đây không cần ép engine như bản Edge trước đây.
 fn resolve_voice(settings: &Settings, voice: &str) -> String {
-    if voice.is_empty() { settings.tts_voice.clone() } else { voice.to_string() }
+    if voice.is_empty() {
+        settings.tts_voice.clone()
+    } else {
+        voice.to_string()
+    }
 }
 
 fn encode_audio(a: tts::Audio) -> Speech {
@@ -470,10 +457,7 @@ pub async fn export_book(
 }
 
 fn safe_name(s: &str) -> String {
-    let t: String = s
-        .chars()
-        .map(|c| if "<>:\"/\\|?*".contains(c) || c.is_control() { ' ' } else { c })
-        .collect();
+    let t: String = s.chars().map(|c| if "<>:\"/\\|?*".contains(c) || c.is_control() { ' ' } else { c }).collect();
     let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
     let t: String = t.chars().take(60).collect();
     let t = t.trim().trim_end_matches('.').to_string();

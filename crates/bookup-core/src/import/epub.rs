@@ -153,15 +153,8 @@ fn read_toc<R: std::io::Read + std::io::Seek>(
         let content = read_entry(zip, href)?;
         let doc = roxmltree::Document::parse(&content)?;
         for np in doc.descendants().filter(|n| n.tag_name().name() == "navPoint") {
-            let label = np
-                .descendants()
-                .find(|n| n.tag_name().name() == "text")
-                .and_then(|n| n.text())
-                .map(crate::text::clean);
-            let src = np
-                .children()
-                .find(|n| n.tag_name().name() == "content")
-                .and_then(|n| n.attribute("src"));
+            let label = np.descendants().find(|n| n.tag_name().name() == "text").and_then(|n| n.text()).map(crate::text::clean);
+            let src = np.children().find(|n| n.tag_name().name() == "content").and_then(|n| n.attribute("src"));
             if let (Some(label), Some(src)) = (label, src) {
                 map.entry(resolve(dir, src)).or_insert(label);
             }

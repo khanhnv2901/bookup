@@ -12,11 +12,7 @@ pub fn import_dir(dir: &Path, ocr: &OcrSettings, progress: ProgressFn) -> Result
     let mut files: Vec<PathBuf> = std::fs::read_dir(dir)?
         .flatten()
         .map(|e| e.path())
-        .filter(|p| {
-            p.extension()
-                .and_then(|e| e.to_str())
-                .is_some_and(|e| IMAGE_EXT.contains(&e.to_ascii_lowercase().as_str()))
-        })
+        .filter(|p| p.extension().and_then(|e| e.to_str()).is_some_and(|e| IMAGE_EXT.contains(&e.to_ascii_lowercase().as_str())))
         .collect();
     // Sắp xếp "tự nhiên": trang2 < trang10
     files.sort_by_key(|p| natural_key(&p.file_name().unwrap_or_default().to_string_lossy()));

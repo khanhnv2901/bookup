@@ -28,8 +28,7 @@ fn sample_book() -> Book {
         ocr_pages: 0,
         chapters: (1..=3)
             .map(|c| Chapter {
-                title: format!("Chương {c}: Khởi đầu"),
-                paragraphs: (1..=4).map(|p| para(c * 10 + p)).collect(),
+                title: format!("Chương {c}: Khởi đầu"), paragraphs: (1..=4).map(|p| para(c * 10 + p)).collect()
             })
             .collect(),
     }
@@ -245,7 +244,8 @@ fn import_txt_md_html_docx() {
             let st = style.map(|s| format!("<w:pPr><w:pStyle w:val=\"{s}\"/></w:pPr>")).unwrap_or_default();
             format!("<w:p>{st}<w:r><w:t>{t}</w:t></w:r></w:p>")
         };
-        let body = [p(Some("Heading1"), "Một"), p(None, "Nội dung A."), p(Some("Heading1"), "Hai"), p(None, "Nội dung B.")].concat();
+        let body =
+            [p(Some("Heading1"), "Một"), p(None, "Nội dung A."), p(Some("Heading1"), "Hai"), p(None, "Nội dung B.")].concat();
         write!(z, "<?xml version=\"1.0\"?><w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body>{body}</w:body></w:document>").unwrap();
         z.start_file("docProps/core.xml", o).unwrap();
         z.write_all(
@@ -350,10 +350,7 @@ fn resolve_content_modes() {
 async fn net_google_translate() {
     let s = Settings::default();
     let t = bookup_core::translate::Translator::from_settings(&s).unwrap();
-    let out = t
-        .translate_batch(&["Hello, world.".to_string(), "It was a bright cold day in April.".to_string()])
-        .await
-        .unwrap();
+    let out = t.translate_batch(&["Hello, world.".to_string(), "It was a bright cold day in April.".to_string()]).await.unwrap();
     assert_eq!(out.len(), 2);
     assert!(out.iter().all(|x| !x.trim().is_empty()));
     println!("{out:?}");

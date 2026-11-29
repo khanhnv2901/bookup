@@ -3,3 +3,6 @@
 src-tauri/gen/
 *.log
 /samples/out/
+
+# pdfium tải bằng scripts/fetch-pdfium.*
+/vendor/

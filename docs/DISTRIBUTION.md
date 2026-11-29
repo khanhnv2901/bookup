@@ -118,11 +118,13 @@ Windows OCR (WinRT) chỉ có trên Windows. Thứ tự engine mới:
 | Ưu tiên | Engine | Nền tảng | Ghi chú |
 |---|---|---|---|
 | 1 | Tesseract do người dùng cài | Mọi OS | Nếu phát hiện (giữ như cũ) |
-| 2 | **`ocrs`** (thuần Rust, mô hình `.rten` tải qua thành phần `ocr-latin`) | Mọi OS | Chữ Latin; mặc định cho sách tiếng Anh |
-| 3 | OCR của hệ điều hành | Windows (Windows.Media.Ocr), macOS (Vision `VNRecognizeTextRequest`, qua crate `objc2-vision`) | Đa ngôn ngữ kể cả CJK, không cần tải |
+| 2 | **`ocrs`** (thuần Rust, mô hình tải qua thành phần `ocr-latin`) | Mọi OS | Chữ Latin; mặc định cho sách tiếng Anh. **Đã làm (S5)**. Khác thiết kế: ocrs hiện phát hành mô hình dạng **`.onnx`** (`https://ocrs-models.s3-accelerate.amazonaws.com/text-detection.onnx` ~2,5 MB và `text-recognition.onnx` ~9,7 MB; URL `.rten` cũ trả 403); core nhận cả `.rten` lẫn `.onnx`, đặt ở `<dữ liệu app>/components/ocr-latin/` (đổi được bằng `OcrSettings.ocrs_model_dir`). S7: thành phần `ocr-latin` tải hai file đó vào thư mục này; `ocr::status().needs_component == Some("ocr-latin")` là tín hiệu mời tải. URL do bên thứ ba duy trì → ghim sha256 trong manifest, cân nhắc tự lưu bản sao. |
+| 3 | OCR của hệ điều hành | Windows (Windows.Media.Ocr), macOS (Vision `VNRecognizeTextRequest`, qua crate `objc2-vision`) | Đa ngôn ngữ kể cả CJK, không cần tải. **Đã làm (S5)** cho cả hai (`macos.rs`; macOS chỉ được kiểm chứng bằng CI trên runner, chưa thử trên máy thật) |
 | 4 | `ocr-cjk`: PaddleOCR ONNX chạy bằng ONNX Runtime trong gói Python của VieNeu, hoặc crate `ort` | Mọi OS | Chỉ làm nếu cần CJK trên Linux; có thể để v1.1 |
 
 ### 4.6 Render PDF đa nền tảng
+
+**Đã làm (S5)** — `pdf_render.rs`; thư mục tìm theo thứ tự `BOOKUP_PDFIUM_DIR` → `pdfium/` cạnh file thực thi, `resources/pdfium/`, `../Resources/pdfium/` (macOS .app), `../lib/<BookUp|bookup|bookup-app>/pdfium/` (Linux deb/rpm) → `<dữ liệu app>/pdfium/` → thư viện hệ thống. S6: chạy `scripts/fetch-pdfium.{sh,ps1} <thư_mục>` (đặt `PDFIUM_TARGET=mac-univ` cho bản macOS universal) rồi đưa thư mục đó vào `bundle.resources` thành `pdfium/`. Ghim `chromium/8125` vì khớp bản API của `pdfium-render 0.9` (`pdfium_latest`).
 
 Thay `winrt::PdfRenderer` bằng **pdfium** (crate `pdfium-render`, thư viện động lấy từ bblanchon/pdfium-binaries), gói kèm trình cài cho cả 3 OS (Tauri `bundle.resources`). Giữ WinRT làm dự phòng trên Windows nếu pdfium lỗi.
 
@@ -131,8 +133,8 @@ Thay `winrt::PdfRenderer` bằng **pdfium** (crate `pdfium-render`, thư viện 
 | OS | Cách | Ghi chú |
 |---|---|---|
 | Windows | WinRT SpeechSynthesizer (đã có) | |
-| macOS | `say -v <giọng> -o out.wav --data-format=LEI16@22050` | macOS có sẵn giọng tiếng Việt "Linh" |
-| Linux | `espeak-ng -v vi -w out.wav` hoặc `spd-say` nếu có | Chất lượng thấp; UI khuyến nghị tải VieNeu |
+| macOS | `say -v <giọng> -o out.wav --data-format=LEI16@22050` | macOS có sẵn giọng tiếng Việt "Linh". **Đã làm (S5)** (`tts/system.rs`) |
+| Linux | `espeak-ng -v vi -w out.wav` hoặc `spd-say` nếu có | Chất lượng thấp; UI khuyến nghị tải VieNeu. **Đã làm (S5)** với `espeak-ng`/`espeak`; **không dùng `spd-say`** vì nó chỉ phát ra loa, không ghi được WAV |
 
 ## 5. Lần chạy đầu tiên (First-run wizard)
 
@@ -162,7 +164,7 @@ Danh sách thẻ: tên, mô tả một dòng, trạng thái (Chưa tải / Đang
 
 ### 8.1 `ci.yml` — mỗi push/PR
 
-Ma trận `windows-latest`, `macos-latest`, `ubuntu-22.04`: `cargo fmt --check`, `cargo clippy --workspace -- -D warnings`, `cargo test --workspace`, `cargo build -p bookup-app`. Linux cài `libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev`.
+Ma trận `windows-latest`, `macos-latest`, `ubuntu-22.04`: `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `cargo build -p bookup-app`. Linux cài `libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev` (+ `espeak-ng`). **Đã làm (S5)**: workflow tải pdfium bằng `scripts/fetch-pdfium.sh` và đặt `BOOKUP_PDFIUM_DIR`; thêm bước `cargo test -p bookup-core --test scan_pdf -- --ignored` (PDF scan qua pdfium + ocrs, tải mô hình ~12 MB). Repo có `rustfmt.toml` (`max_width = 130`).
 
 ### 8.2 `release.yml` — khi push tag `v*`
 

@@ -101,7 +101,8 @@ async fn that_cai_va_tong_hop() {
     let _env = ENV_LOCK.lock().await;
     std::env::remove_var("BOOKUP_VIENEU_PYTHON");
     std::env::remove_var("BOOKUP_VIENEU_FAKE");
-    let root = std::env::var("BOOKUP_TEST_ROOT").map(std::path::PathBuf::from).unwrap_or_else(|_| tempfile::tempdir().unwrap().keep());
+    let root =
+        std::env::var("BOOKUP_TEST_ROOT").map(std::path::PathBuf::from).unwrap_or_else(|_| tempfile::tempdir().unwrap().keep());
     let t = std::time::Instant::now();
     if !tts::vieneu::is_installed(&root) {
         tts::vieneu::setup(&root, |l| println!("[setup] {l}")).unwrap();
@@ -113,7 +114,10 @@ async fn that_cai_va_tong_hop() {
     println!("khởi động + nạp mô hình: {:.1}s", t.elapsed().as_secs_f64());
     let voices = svc.voices().await.unwrap();
     println!("{} giọng, ví dụ {:?}", voices.len(), voices.iter().take(3).collect::<Vec<_>>());
-    for (text, voice) in [("Xin chào, đây là sách nói của BookUp.", "Hải Đăng"), ("The light is lit at dusk, whatever you think of the sea.", "Hải Đăng")] {
+    for (text, voice) in [
+        ("Xin chào, đây là sách nói của BookUp.", "Hải Đăng"),
+        ("The light is lit at dusk, whatever you think of the sea.", "Hải Đăng"),
+    ] {
         let t = std::time::Instant::now();
         let (pcm, rate) = svc.synthesize_pcm(text, voice).await.unwrap();
         let secs = audio::pcm_seconds(&pcm, rate);

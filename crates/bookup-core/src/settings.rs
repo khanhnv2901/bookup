@@ -42,7 +42,7 @@ pub struct Settings {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct OcrSettings {
-    /// "auto" | "tesseract" | "windows" | "off"
+    /// "auto" | "tesseract" | "ocrs" | "system" (Windows OCR / macOS Vision; "windows" là tên cũ) | "off"
     pub engine: String,
     /// Đường dẫn tesseract.exe; để trống = tự tìm.
     pub tesseract_path: String,
@@ -50,6 +50,8 @@ pub struct OcrSettings {
     pub tesseract_langs: String,
     /// Thẻ ngôn ngữ Windows OCR, vd "en-US"; trống = theo ngôn ngữ hệ thống.
     pub windows_lang: String,
+    /// Thư mục mô hình `ocrs` (.rten); trống = `<dữ liệu app>/components/ocr-latin`.
+    pub ocrs_model_dir: String,
     /// Trang PDF có ít hơn số ký tự này sẽ được coi là trang scan và OCR.
     pub min_chars_per_page: usize,
 }
@@ -61,6 +63,7 @@ impl Default for OcrSettings {
             tesseract_path: String::new(),
             tesseract_langs: "eng".into(),
             windows_lang: String::new(),
+            ocrs_model_dir: String::new(),
             min_chars_per_page: 30,
         }
     }

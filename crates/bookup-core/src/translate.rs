@@ -45,7 +45,11 @@ impl Translator {
                 }
                 Provider::Claude {
                     key: s.claude_api_key.trim().to_string(),
-                    model: if s.claude_model.trim().is_empty() { "claude-opus-5-5".into() } else { s.claude_model.trim().to_string() },
+                    model: if s.claude_model.trim().is_empty() {
+                        "claude-opus-5-5".into()
+                    } else {
+                        s.claude_model.trim().to_string()
+                    },
                 }
             }
             "openai" => {
@@ -159,13 +163,8 @@ impl Translator {
             "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl={}&dt=t",
             urlencoding::encode(&self.target)
         );
-        let resp = self
-            .client
-            .post(&url)
-            .form(&[("q", joined.as_str())])
-            .send()
-            .await
-            .context("không kết nối được Google Translate")?;
+        let resp =
+            self.client.post(&url).form(&[("q", joined.as_str())]).send().await.context("không kết nối được Google Translate")?;
         let status = resp.status();
         if !status.is_success() {
             bail!("Google Translate trả lỗi HTTP {status}");
@@ -177,8 +176,13 @@ impl Translator {
                 text.push_str(t);
             }
         }
-        Ok(text.split('\n').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect::<Vec<_>>())
-            .map(|v| if v.len() == paragraphs.len() { v } else { merge_or_keep(v, paragraphs.len()) })
+        Ok(text.split('\n').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect::<Vec<_>>()).map(|v| {
+            if v.len() == paragraphs.len() {
+                v
+            } else {
+                merge_or_keep(v, paragraphs.len())
+            }
+        })
     }
 
     fn system_prompt(&self) -> String {
