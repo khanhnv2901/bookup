@@ -90,19 +90,17 @@ bookup/
    └─ js/{api.js, mock.js, app.js, library.js, reader.js, settings.js, player.js, skins/*.js}
 ```
 
-### 3.1 Trạng thái hiện tại (tại commit nền)
+### 3.1 Trạng thái hiện tại (sau S1, 2026-11-29)
 
-Đã có **bản nháp chưa từng biên dịch** (máy lúc viết chưa có Rust):
+`bookup-core` và `bookup-cli` **biên dịch sạch và chạy được thật** trên Windows (rustc stable MSVC). `cargo test -p bookup-core`: 8 unit test + 12 test tích hợp (`tests/pipeline.rs`) xanh, 2 test mạng `#[ignore]`. `cargo clippy -p bookup-core -p bookup-cli --all-targets` chỉ còn 2 gợi ý nhỏ (`chunks_exact`).
 
-- Có: `model.rs`, `settings.rs`, `library.rs`, `text.rs` (+ unit test), `ocr.rs`, `winrt.rs`, `translate.rs`, `tts.rs`, `import/*` (đủ), `export/mod.rs`, `export/plain.rs`.
-- **Thiếu**: `export/disguise.rs`, toàn bộ `crates/bookup-cli`, `src-tauri`, `ui`.
-- Những chỗ cần kiểm tra lại khi biên dịch (API crate đoán từ trí nhớ):
-  - `pdf_extract::extract_text_from_mem_by_pages` — kiểm tra tên hàm trong bản `pdf-extract` được tải về.
-  - `lopdf::Document::get_toc()` và cấu trúc `Toc { toc: Vec<TocType{level,title,page}> }`.
-  - API `windows` 0.58 (WinRT): `IAsyncOperation::get()`, `PdfPageRenderOptions`, `OcrEngine`, `SpeechSynthesizer`.
-  - `tokio-tungstenite` 0.24 dùng `Message::Text(String)`.
-  - `rust_xlsxwriter` — dùng bản mới nhất có trên crates.io, sửa API cho khớp.
-- Người code được phép sửa bản nháp tùy ý miễn giữ đúng hợp đồng ở §4, §6, §7.
+- Đã kiểm tra API thật của các crate (bản nháp đoán đúng gần hết, không phải đổi version): `pdf-extract 0.7`, `lopdf 0.34` (`get_toc`), `windows 0.58` WinRT, `tokio-tungstenite 0.24`, `rust_xlsxwriter 0.79` đều giữ nguyên.
+- Workspace: **member `src-tauri` tạm bị bỏ khỏi `Cargo.toml` gốc** (thư mục chưa tồn tại); S3 thêm lại `"src-tauri"` khi tạo.
+- Đã thêm so với bản nháp: `export/disguise.rs`, `bookup-cli`, `translate::translate_chapter` (luồng §7.5 dùng chung cho CLI và Tauri), `tts::system_voices()` / `tts::SystemVoice` (đa nền tảng; trả rỗng ngoài Windows — thay cho `winrt::system_voices()` vốn là `pub(crate)`).
+- Lỗi đã sửa khi chạy thật: `html::decode_entities` panic khi gặp ký tự đa byte (`»`) ngay sau `&`; `split_sentences` gộp nhầm câu CJK ngắn; docstring Python chứa dấu gạch chéo ngược làm hỏng cú pháp → dùng docstring thô `r"""`.
+- **Chưa chạy được: Edge TTS** — endpoint trả `403 Forbidden` (xem §6.4). Giọng Windows hoạt động (WAV) nhưng máy thử chưa có giọng `vi-VN`.
+- Chưa kiểm chứng: Claude / OpenAI-compatible (không có key), Tesseract (chưa cài; Windows OCR đã chạy thật với PDF scan), `bookup speak` ra MP3.
+- Project Gutenberg đang bảo trì (503) lúc thử, nên dùng sách public domain (1915) từ archive.org: `aliceinwonderlan00gersrich` (EPUB 152 "chương" vì mỗi trang scan là một spine item; PDF 168 trang có text layer + 25 trang OCR bằng Windows OCR).
 
 ---
 
@@ -234,6 +232,7 @@ Translator::from_settings(&Settings) -> Result<Translator>
 translator.make_batches(Vec<(usize, String)>) -> Vec<Vec<(usize, String)>>   // theo batch_chars()
 translator.translate_batch(&[String]).await -> Result<Vec<String>>           // cùng số phần tử, cùng thứ tự
 translator.provider_name()
+translate::translate_chapter(&Library, &Book, &mut Translation, chapter, &Translator, &AtomicBool /*hủy*/, &dyn Fn(done, total)).await -> Result<()>   // §7.5, lưu sau mỗi lô
 ```
 
 | Provider | Chi tiết |
@@ -257,7 +256,7 @@ Quy tắc chung:
 tts::synthesize(&Settings, text, voice).await -> Result<Audio{bytes, mime}>      // một đoạn
 tts::synthesize_long(&Settings, &[String], voice).await -> Result<Audio>         // cả chương
 tts::edge_voices() -> Vec<VoiceInfo{id,label,lang}>
-winrt::system_voices() -> Vec<SystemVoice{name,lang}>                            // Windows
+tts::system_voices() -> Vec<SystemVoice{name,lang}>                              // Windows; nơi khác rỗng
 ```
 
 - **Edge TTS** (WebSocket `wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1`):
@@ -266,6 +265,7 @@ winrt::system_voices() -> Vec<SystemVoice{name,lang}>                           
   - Gửi `speech.config` (outputFormat `audio-24khz-48kbitrate-mono-mp3`) rồi SSML (`<prosody rate='+N%'>`, escape XML). Nhận binary: 2 byte đầu = độ dài header (big-endian); header chứa `Path:audio` → phần sau là MP3. Dừng khi text chứa `Path:turn.end`. Timeout kết nối 15s, mỗi gói 30s.
   - Chuỗi văn bản mỗi request ≤ ~2.500 ký tự. MP3 của nhiều request nối thẳng byte được.
   - Microsoft có thể đổi giao thức; nếu lỗi 403, cập nhật `CHROMIUM_FULL_VERSION` theo dự án `edge-tts` (Python) mới nhất.
+  - **Tình trạng 2026-11-29: vẫn 403.** Đã cập nhật `CHROMIUM_FULL_VERSION` lên `143.0.3650.75` (khớp `edge-tts` 7.3.1) nhưng chưa đủ: bản `edge-tts` mới dùng `Sec-MS-GEC-Version=2-<ver>` và token v2 dạng `<16 hex>-<64 hex>` (SHA-256 + một băm CS64 tùy biến) thay cho SHA-256 thuần `1-<ver>` ở đây. Chưa port v2 (cần quyết định riêng vì là cơ chế chống lạm dụng của dịch vụ). Trong lúc đó `synthesize` rơi về giọng Windows; người dùng cần cài gói giọng `vi-VN` (Settings > Time & Language > Speech).
 - **Windows**: `SpeechSynthesizer` chọn giọng theo mã ngôn ngữ (`vi-VN` lấy từ tên giọng Edge), `SpeakingRate = 1 + rate/100`, trả WAV.
 - Edge lỗi → tự rơi về Windows; cả hai lỗi → báo cả hai lý do.
 
@@ -363,7 +363,7 @@ Tất cả trả `Result<T, String>` (thông điệp lỗi tiếng Việt, đọ
 | `html` | Một trang tự chứa, CSS đọc sách, mục lục neo, hỗ trợ dark mode |
 | `epub` | EPUB 3 tối giản: `mimetype` (stored, đầu tiên), container.xml, content.opf, nav.xhtml, `chNNNN.xhtml`; `dc:language` = `vi` nếu là bản dịch |
 
-### 8.2 Định dạng ngụy trang (`export/disguise.rs` — CHƯA VIẾT)
+### 8.2 Định dạng ngụy trang (`export/disguise.rs`)
 
 Nguyên tắc chung:
 

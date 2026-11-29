@@ -284,6 +284,53 @@ pub fn parse_json_array(text: &str) -> Result<Vec<String>> {
         .collect())
 }
 
+/// Dịch các đoạn còn thiếu của một chương (luồng §7.5). Lưu `translation.<lang>.json` sau mỗi lô.
+/// `on_progress(done, total)` đếm theo đoạn của chương này. Cờ `cancel` được kiểm tra trước mỗi lô.
+pub async fn translate_chapter(
+    library: &crate::library::Library,
+    book: &crate::model::Book,
+    translation: &mut crate::model::Translation,
+    chapter: usize,
+    translator: &Translator,
+    cancel: &std::sync::atomic::AtomicBool,
+    on_progress: &(dyn Fn(usize, usize) + Send + Sync),
+) -> Result<()> {
+    use std::sync::atomic::Ordering;
+    const TITLE: usize = usize::MAX;
+    translation.fit_to(book);
+    let ch = book.chapters.get(chapter).ok_or_else(|| anyhow::anyhow!("không có chương {chapter}"))?;
+    let mut items: Vec<(usize, String)> = Vec::new();
+    if translation.chapter_titles[chapter].is_none() && !ch.title.trim().is_empty() {
+        items.push((TITLE, ch.title.clone()));
+    }
+    for (i, p) in ch.paragraphs.iter().enumerate() {
+        if translation.chapters[chapter][i].is_none() {
+            items.push((i, p.clone()));
+        }
+    }
+    let total = items.len();
+    let mut done = 0;
+    on_progress(0, total);
+    for batch in translator.make_batches(items) {
+        if cancel.load(Ordering::Relaxed) {
+            bail!("Đã hủy dịch (các đoạn đã dịch được giữ lại).");
+        }
+        let texts: Vec<String> = batch.iter().map(|(_, t)| t.clone()).collect();
+        let out = translator.translate_batch(&texts).await?;
+        for ((idx, _), t) in batch.iter().zip(out) {
+            if *idx == TITLE {
+                translation.chapter_titles[chapter] = Some(t);
+            } else {
+                translation.chapters[chapter][*idx] = Some(t);
+            }
+        }
+        library.save_translation(&book.id, translation)?;
+        done += batch.len();
+        on_progress(done, total);
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

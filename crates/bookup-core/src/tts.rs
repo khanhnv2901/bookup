@@ -12,6 +12,28 @@ pub struct Audio {
     pub mime: &'static str,
 }
 
+/// Giọng đọc có sẵn trong hệ điều hành (chỉ Windows; nơi khác trả rỗng).
+#[derive(Debug, Clone, Serialize)]
+pub struct SystemVoice {
+    pub name: String,
+    pub lang: String,
+}
+
+pub fn system_voices() -> Vec<SystemVoice> {
+    #[cfg(windows)]
+    {
+        crate::winrt::system_voices()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|v| SystemVoice { name: v.name, lang: v.lang })
+            .collect()
+    }
+    #[cfg(not(windows))]
+    {
+        Vec::new()
+    }
+}
+
 impl Audio {
     pub fn extension(&self) -> &'static str {
         if self.mime == "audio/wav" { "wav" } else { "mp3" }
@@ -122,15 +144,15 @@ pub async fn synthesize_long(settings: &Settings, paragraphs: &[String], voice: 
 
 pub mod edge {
     use super::Audio;
-    use anyhow::{anyhow, bail, Context, Result};
+    use anyhow::{anyhow, bail, Result};
     use futures_util::{SinkExt, StreamExt};
     use sha2::{Digest, Sha256};
     use tokio_tungstenite::tungstenite::{client::IntoClientRequest, http::HeaderValue, Message};
 
     const TRUSTED_CLIENT_TOKEN: &str = "6A5AA1D4EAFF4E9FB37E23D68491D6F4";
     const WSS_URL: &str = "wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1";
-    const CHROMIUM_FULL_VERSION: &str = "130.0.2849.68";
-    const CHROMIUM_MAJOR: &str = "130";
+    const CHROMIUM_FULL_VERSION: &str = "143.0.3650.75";
+    const CHROMIUM_MAJOR: &str = "143";
 
     /// Token chống lạm dụng mà dịch vụ yêu cầu: SHA256(ticks làm tròn 5 phút + token).
     fn sec_ms_gec() -> String {
@@ -175,7 +197,7 @@ pub mod edge {
         let (mut ws, _) = tokio::time::timeout(std::time::Duration::from_secs(15), tokio_tungstenite::connect_async(req))
             .await
             .map_err(|_| anyhow!("Edge TTS: hết thời gian kết nối"))?
-            .context("Edge TTS: không kết nối được (kiểm tra mạng)")?;
+            .map_err(|e| anyhow!("Edge TTS: không kết nối được ({e}). Kiểm tra mạng; nếu lỗi 403 thì cập nhật CHROMIUM_FULL_VERSION."))?;
 
         let config = format!(
             "X-Timestamp:{}\r\nContent-Type:application/json; charset=utf-8\r\nPath:speech.config\r\n\r\n\

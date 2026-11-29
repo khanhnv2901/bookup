@@ -140,7 +140,7 @@ pub fn decode_entities(s: &str) -> String {
     while let Some(pos) = rest.find('&') {
         out.push_str(&rest[..pos]);
         rest = &rest[pos..];
-        let Some(semi) = rest[..rest.len().min(12)].find(';') else {
+        let Some(semi) = rest.bytes().take(12).position(|b| b == b';') else {
             out.push('&');
             rest = &rest[1..];
             continue;
@@ -220,5 +220,11 @@ mod tests {
         assert_eq!(d.blocks.len(), 3);
         assert_eq!(d.blocks[0].heading, Some(1));
         assert_eq!(d.blocks[1].text, "Hello world — ok");
+    }
+
+    #[test]
+    fn entities_near_multibyte_text() {
+        assert_eq!(decode_entities("a & «bé» &amp; ñandú » x"), "a & «bé» & ñandú » x");
+        assert_eq!(decode_entities("&»»»»»»»»»»»»»»"), "&»»»»»»»»»»»»»»");
     }
 }

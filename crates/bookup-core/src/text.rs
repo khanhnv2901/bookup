@@ -165,7 +165,7 @@ pub fn split_sentences(p: &str) -> Vec<String> {
     let mut merged: Vec<String> = Vec::new();
     for s in out {
         match merged.last_mut() {
-            Some(prev) if s.chars().count() < 4 || prev.chars().count() < 4 => {
+            Some(prev) if (s.chars().count() < 4 && !s.chars().any(is_cjk)) || (prev.chars().count() < 4 && !prev.chars().any(is_cjk)) => {
                 prev.push(' ');
                 prev.push_str(&s);
             }

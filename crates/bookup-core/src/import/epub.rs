@@ -28,7 +28,7 @@ pub fn import(path: &Path) -> Result<Imported> {
         odoc.descendants()
             .find(|n| n.tag_name().name() == name)
             .and_then(|n| n.text())
-            .map(|t| crate::text::clean(t))
+            .map(crate::text::clean)
             .filter(|t| !t.is_empty())
     };
     let title = text_of("title");
