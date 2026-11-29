@@ -203,8 +203,8 @@ pub fn xlsx(book: &Book, chapters: &[ResolvedChapter], out: &Path) -> Result<()>
             let sum: u64 = rows.iter().filter(|x| x.dept == *d).map(|x| x.amount).sum();
             let cnt = rows.iter().filter(|x| x.dept == *d).count();
             ws.write_string(r, 0, *d)?;
-            let f = Formula::new(format!("=SUMIF(Data!$D$2:$D${last},A{},Data!$F$2:$F${last})", r + 1))
-                .set_result(sum.to_string());
+            let f =
+                Formula::new(format!("=SUMIF(Data!$D$2:$D${last},A{},Data!$F$2:$F${last})", r + 1)).set_result(sum.to_string());
             ws.write_formula_with_format(r, 1, f, &money)?;
             let f = Formula::new(format!("=COUNTIF(Data!$D$2:$D${last},A{})", r + 1)).set_result(cnt.to_string());
             ws.write_formula(r, 2, f)?;
@@ -363,7 +363,10 @@ pub fn code(book: &Book, chapters: &[ResolvedChapter], lang: Lang, out: &Path) -
                     let t = format!("ledger_{noun}_{n:03}");
                     s.push_str(&format!("CREATE TABLE IF NOT EXISTS {t} (\n  id BIGINT PRIMARY KEY,\n  account_code VARCHAR(32) NOT NULL,\n  amount NUMERIC(18,2) NOT NULL DEFAULT 0,\n  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP\n);\n"));
                     if variant != 1 {
-                        s.push_str(&format!("INSERT INTO {t} (id, account_code, amount) VALUES ({n}, 'CP-2026-{n:04}', {}.00);\n", rng.range(100, 99_999)));
+                        s.push_str(&format!(
+                            "INSERT INTO {t} (id, account_code, amount) VALUES ({n}, 'CP-2026-{n:04}', {}.00);\n",
+                            rng.range(100, 99_999)
+                        ));
                     }
                     if variant != 0 {
                         s.push_str(&format!("CREATE INDEX IF NOT EXISTS idx_{t}_account ON {t} (account_code);\n"));
@@ -428,13 +431,8 @@ pub fn log(book: &Book, chapters: &[ResolvedChapter], out: &Path) -> Result<()> 
 
 pub fn json(book: &Book, chapters: &[ResolvedChapter], out: &Path) -> Result<()> {
     let mut rng = Rng::new(&book.id, "json");
-    let generated = format!(
-        "2026-11-{:02}T{:02}:{:02}:{:02}Z",
-        rng.range(2, 27),
-        rng.range(7, 18),
-        rng.range(0, 59),
-        rng.range(0, 59)
-    );
+    let generated =
+        format!("2026-11-{:02}T{:02}:{:02}:{:02}Z", rng.range(2, 27), rng.range(7, 18), rng.range(0, 59), rng.range(0, 59));
     let modules: Vec<_> = chapters
         .iter()
         .enumerate()

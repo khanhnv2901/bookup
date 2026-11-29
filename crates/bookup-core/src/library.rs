@@ -58,8 +58,7 @@ impl Library {
 
     pub fn load_book(&self, id: &str) -> Result<Book> {
         validate_id(id)?;
-        read_json(&self.book_dir(id).join("book.json"))
-            .with_context(|| format!("không tìm thấy sách {id}"))
+        read_json(&self.book_dir(id).join("book.json")).with_context(|| format!("không tìm thấy sách {id}"))
     }
 
     pub fn delete_book(&self, id: &str) -> Result<()> {

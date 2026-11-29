@@ -39,8 +39,7 @@ Phiên bản tài liệu: 1.0 — 2026-11-29. Tài liệu này là **nguồn s�
 
 ### 1.4 Nền tảng
 
-- Windows 10/11 x64 là mục tiêu chính (OCR Windows, render PDF, giọng Windows dùng WinRT).
-- Code lõi biên dịch được trên Linux/macOS (các phần WinRT đặt sau `#[cfg(windows)]`), nhưng không cam kết tính năng OCR PDF scan ngoài Windows.
+- Windows 10/11, macOS và Linux đều là mục tiêu (xem `docs/DISTRIBUTION.md`). Từ S5, lõi chạy đủ tính năng trên cả ba: render PDF bằng pdfium, OCR bằng Tesseract / `ocrs` / OCR hệ điều hành (Windows OCR, macOS Vision), giọng hệ thống dự phòng (Windows WinRT, macOS `say`, Linux `espeak-ng`). CI chạy ma trận 3 OS (`.github/workflows/ci.yml`).
 
 ---
 
@@ -52,8 +51,8 @@ Phiên bản tài liệu: 1.0 — 2026-11-29. Tài liệu này là **nguồn s�
 | Giao diện | **Tauri 2** + HTML/CSS/JS thuần (không bundler, không framework) | Skin ngụy trang cần giống thật → HTML/CSS dễ nhất; build bằng `cargo` thuần, không cần Node |
 | Dịch | **Google free mặc định + LLM tùy chọn** (Claude / OpenAI-compatible) | Miễn phí ngay, chất lượng cao khi có key |
 | TTS | **VieNeu-TTS** (offline, sidecar Python, cài trong app), dự phòng giọng Windows | Giọng Việt tự nhiên, miễn phí, không cần mạng sau khi cài. Edge TTS đã bỏ vì máy chủ trả 403. Chi tiết: `docs/TTS-VieNeu.md` |
-| OCR | Tesseract CLI (nếu cài) → Windows.Media.Ocr | Không bắt buộc cài thêm |
-| Render PDF scan | Windows.Data.Pdf (WinRT) | Có sẵn trong Windows, render mọi PDF (kể cả CCITT/JBIG2/JPX) |
+| OCR | Tesseract CLI (nếu cài) → `ocrs` (mô hình tải thêm) → OCR hệ điều hành (Windows.Media.Ocr / macOS Vision) | Không bắt buộc cài thêm trên Windows/macOS |
+| Render PDF scan | pdfium (`pdfium-render`, thư viện động gói kèm trình cài); Windows dự phòng Windows.Data.Pdf (WinRT) | Đa nền tảng; xem `docs/DISTRIBUTION.md` §4.6 |
 | Lưu trữ | File JSON trong `%APPDATA%\BookUp` | Đơn giản, dễ debug, không cần DB |
 
 ---
@@ -72,10 +71,13 @@ bookup/
 │  │     ├─ settings.rs        # Settings, OcrSettings
 │  │     ├─ library.rs         # lưu/đọc thư viện trên đĩa
 │  │     ├─ text.rs            # ghép dòng, tách câu, chia chương, slug, decode
-│  │     ├─ ocr.rs             # chọn engine OCR, Tesseract CLI
+│  │     ├─ ocr.rs             # chọn engine OCR: Tesseract CLI, ocrs, OCR hệ điều hành
+│  │     ├─ pdf_render.rs      # render trang PDF (pdfium; Windows dự phòng WinRT)
+│  │     ├─ macos.rs           # (macOS) OCR Vision
 │  │     ├─ winrt.rs           # (Windows) render PDF, Windows OCR, giọng Windows
 │  │     ├─ translate.rs       # Google / Claude / OpenAI-compatible
-│  │     ├─ tts.rs, tts/{vieneu,audio}.rs   # VieNeu (sidecar HTTP) + Windows; WAV/MP3
+│  │     ├─ tts.rs, tts/{vieneu,audio}.rs   # VieNeu (sidecar HTTP); WAV/MP3
+│  │     ├─ tts/system.rs      # (Unix) giọng hệ thống: macOS `say`, Linux `espeak-ng`
 │  │     ├─ import/{mod,pdf,epub,docx,html,images}.rs
 │  │     └─ export/{mod,plain,disguise}.rs
 │  └─ bookup-cli/              # CLI để test lõi không cần GUI
@@ -125,6 +127,13 @@ Chỗ lệch / quyết định so với thiết kế gốc:
 ### 3.3 Trạng thái sau thay Edge bằng VieNeu (2026-11-29)
 
 Edge TTS đã bị xóa (cùng `tokio-tungstenite`, `hex`); sách nói dùng VieNeu-TTS qua sidecar Python (`sidecar/vieneu_server.py`) hoặc giọng Windows. Cài đặt, vòng đời sidecar, command/event mới, UI: xem `docs/TTS-VieNeu.md`; kết quả kiểm thử thật và số đo tốc độ ở mục "Kết quả kiểm chứng" trong tài liệu đó. Việc chọn engine theo tên giọng nay nằm ở core (`resolve_voice` trong `src-tauri` chỉ còn chọn giọng mặc định). Giọng Windows vẫn được chọn theo *mã ngôn ngữ* nên các giọng cùng ngôn ngữ vẫn nghe giống nhau (hạn chế S3 ghi ở trên còn nguyên).
+
+### 3.4 Trạng thái sau S5 — lõi đa nền tảng (2026-11-29)
+
+- **Render PDF**: `pdf_render::PdfRenderer` dùng pdfium (crate `pdfium-render 0.9`, API bản `pdfium_8125`); tìm thư viện động theo thứ tự `BOOKUP_PDFIUM_DIR` → `pdfium/` cạnh file thực thi / thư mục resource Tauri → `<dữ liệu app>/pdfium/` → thư viện hệ thống. Không tìm được/nạp lỗi thì Windows rơi về `winrt::PdfRenderer`. `scripts/fetch-pdfium.{ps1,sh}` tải mặc định vào `src-tauri/resources/pdfium/` bản dựng sẵn (bblanchon/pdfium-binaries, ghim `chromium/8125`); không commit nhị phân (`src-tauri/resources/pdfium/*` nằm trong `.gitignore`; đây cũng là thư mục `bundle.resources` của S6).
+- **OCR**: thêm engine `ocrs` (thuần Rust, `ocrs 0.14` + `rten 0.28`). Mô hình ở `OcrSettings.ocrs_model_dir` (mặc định `<dữ liệu app>/components/ocr-latin/`), tên `text-detection` / `text-recognition` đuôi `.rten` **hoặc `.onnx`** (bản ocrs hiện phát hành là `.onnx`, ~2,5 + ~9,7 MB; rten 0.28 nạp được cả hai). Thứ tự `auto`: Tesseract → ocrs (nếu đã có mô hình) → OCR hệ điều hành. `OcrSettings.engine` thêm `"ocrs"` và `"system"` (`"windows"` giữ làm tên cũ). `OcrStatus` thêm `ocrs_available`, `ocrs_model_dir`, `needs_component` (= `"ocr-latin"` khi không có engine nào dùng được → UI mời tải gói "Nhận diện chữ"). macOS Vision: `macos.rs` (`objc2-vision`).
+- **Giọng hệ thống**: `tts::system_voices()` và tổng hợp WAV chạy trên cả 3 OS (`tts/system.rs` cho macOS/Linux). Giọng được chọn **theo tên** (sửa hạn chế "các giọng cùng ngôn ngữ nghe giống nhau" của S3 — `winrt::speak_wav` nhận tên giọng).
+- **CI**: `.github/workflows/ci.yml` (fmt, clippy `-D warnings`, test, build app) trên windows-latest / macos-latest / ubuntu-22.04. Repo nay có `rustfmt.toml` (`max_width = 130`) và toàn bộ code đã được `cargo fmt`.
 
 ---
 
@@ -208,8 +217,8 @@ struct Settings {
     tts_voice_original: String,   // giọng đọc bản gốc, mặc định "Hải Đăng" (VieNeu song ngữ Việt–Anh)
     tts_rate: i32,                // % (-50..100); áp dụng ở UI bằng playbackRate (VieNeu bỏ qua speed)
     // settings cũ có "edge" tự được đọc thành "vieneu" (Settings::normalize)
-    ocr: OcrSettings { engine /*auto|tesseract|windows|off*/, tesseract_path, tesseract_langs /*"eng"*/,
-                       windows_lang /*"" = theo hệ thống*/, min_chars_per_page /*30*/ },
+    ocr: OcrSettings { engine /*auto|tesseract|ocrs|system|off ("windows" = tên cũ của system)*/, tesseract_path, tesseract_langs /*"eng"*/,
+                       windows_lang /*"" = theo hệ thống*/, ocrs_model_dir /*"" = mặc định*/, min_chars_per_page /*30*/ },
 }
 ```
 
@@ -233,7 +242,7 @@ Hàm chạy đồng bộ (blocking) — tầng Tauri gọi trong `spawn_blocking
 
 | Định dạng | Cách xử lý |
 |-----------|-----------|
-| PDF | 1) `pdf-extract` lấy chữ từng trang (bọc `catch_unwind` vì crate có thể panic). 2) Trang có < `min_chars_per_page` ký tự không trắng → render PNG rộng 2000px bằng WinRT → OCR. Nếu > 50% trang cần OCR mà không có engine → lỗi; nếu ít hơn (trang bìa/trắng) → bỏ qua. 3) Bỏ header/footer lặp: dòng đầu/cuối trang (bỏ chữ số) xuất hiện ≥ max(3, n/3) trang. 4) Chia chương theo bookmark cấp cao nhất (`lopdf` TOC); không có thì theo tiêu đề nhận diện được; không có nữa thì mỗi 10 trang ("Trang 1–10"). 5) Title/Author từ Info dict (UTF-16BE hoặc PDFDocEncoding). |
+| PDF | 1) `pdf-extract` lấy chữ từng trang (bọc `catch_unwind` vì crate có thể panic). 2) Trang có < `min_chars_per_page` ký tự không trắng → render PNG rộng 2000px bằng pdfium (Windows dự phòng WinRT) → OCR. Nếu > 50% trang cần OCR mà không có engine → lỗi; nếu ít hơn (trang bìa/trắng) → bỏ qua. 3) Bỏ header/footer lặp: dòng đầu/cuối trang (bỏ chữ số) xuất hiện ≥ max(3, n/3) trang. 4) Chia chương theo bookmark cấp cao nhất (`lopdf` TOC); không có thì theo tiêu đề nhận diện được; không có nữa thì mỗi 10 trang ("Trang 1–10"). 5) Title/Author từ Info dict (UTF-16BE hoặc PDFDocEncoding). |
 | EPUB | zip → `META-INF/container.xml` → OPF → spine (bỏ `linear="no"`). Tiêu đề chương: nav (EPUB3) → NCX (EPUB2) → heading đầu → `<title>`. XHTML → khối văn bản bằng parser trạng thái riêng (`import/html.rs`), bỏ script/style/head/nav/svg. Bỏ chương rỗng (bìa). |
 | DOCX | `word/document.xml`: mỗi `w:p` một đoạn; style Title/Heading1/Heading2 là tiêu đề chương (cần ≥ 2); không thì `detect_chapters`. Title/creator từ `docProps/core.xml`. |
 | TXT/MD | Decode (BOM UTF-8/16, fallback UTF-8 → Latin-1). Tách theo dòng trống; file "mỗi dòng một đoạn" thì tách theo dòng. MD: `# ` đầu là tiêu đề sách. `detect_chapters`. |
@@ -249,10 +258,11 @@ Hàm chạy đồng bộ (blocking) — tầng Tauri gọi trong `spawn_blocking
 ### 6.2 OCR (`ocr.rs`, `winrt.rs`)
 
 - `Ocr::from_settings(&OcrSettings) -> Result<Ocr>`; `ocr.recognize_png(&[u8]) -> Result<String>` (văn bản theo dòng); `ocr.name()`.
-- `auto`: Tesseract (tìm theo: đường dẫn cấu hình → PATH → `C:\Program Files\Tesseract-OCR` → `%LOCALAPPDATA%\Programs\Tesseract-OCR`) → Windows OCR.
+- `auto`: Tesseract (tìm theo: đường dẫn cấu hình → PATH → `C:\Program Files\Tesseract-OCR` → `%LOCALAPPDATA%\Programs\Tesseract-OCR`; macOS thêm `/opt/homebrew/bin`, `/usr/local/bin`) → `ocrs` (nếu đã có mô hình) → OCR hệ điều hành (Windows OCR / macOS Vision). Linux không có OCR hệ điều hành: thiếu cả Tesseract lẫn mô hình thì báo cần tải gói "Nhận diện chữ".
 - Tesseract: ghi PNG vào file tạm, chạy `tesseract <file> stdout -l <langs> --psm 3` với cờ `CREATE_NO_WINDOW` (không nháy console trong app GUI).
 - Windows OCR: thu nhỏ ảnh nếu vượt `OcrEngine::MaxImageDimension`, decode → `SoftwareBitmap` Bgra8 → `RecognizeAsync`. Ngôn ngữ: `windows_lang` hoặc theo hồ sơ người dùng; báo lỗi rõ ràng nếu chưa cài gói ngôn ngữ.
-- `ocr::status(&OcrSettings) -> OcrStatus { tesseract_path, tesseract_langs, windows_available, windows_langs, active }` cho màn hình Cài đặt.
+- `ocrs`: nạp mô hình một lần (cache theo thư mục), `detect_words` → `find_text_lines` → `recognize_text`; chỉ chữ Latin. Debug build rất chậm → `Cargo.toml` gốc tối ưu `opt-level = 3` riêng cho `rten*`/`ocrs` ở profile dev.
+- `ocr::status(&OcrSettings) -> OcrStatus { tesseract_path, tesseract_langs, windows_available /*OCR hệ điều hành*/, windows_langs, ocrs_available, ocrs_model_dir, active, needs_component }` cho màn hình Cài đặt.
 - Gợi ý cài Tesseract trong UI: `winget install UB-Mannheim.TesseractOCR` (+ gói ngôn ngữ).
 
 ### 6.3 Dịch (`translate.rs`)
@@ -288,13 +298,14 @@ Quy tắc chung:
 tts::synthesize(&Settings, &VieneuService, text, voice).await -> Result<Audio{bytes, mime}>   // một đoạn → WAV
 tts::synthesize_long(&Settings, &VieneuService, &[String], voice).await -> Result<Audio>      // cả chương → MP3 (WAV với giọng Windows)
 tts::synthesize_long_with(.., on_chunk: &dyn Fn(done, total) -> bool)                          // có tiến độ + hủy
-tts::system_voices() -> Vec<SystemVoice{name,lang}>                                           // Windows; nơi khác rỗng
+tts::system_voices() -> Vec<SystemVoice{name,lang}>                                           // Windows (WinRT) / macOS (`say`) / Linux (`espeak-ng`); rỗng nếu không có
 tts::vieneu::{setup(root, on_line), VieneuService::{new, update_settings, ensure_running, status, voices, cached_voices, synthesize_pcm, add_voice, shutdown}}
 ```
 
 - **VieNeu**: sidecar Python `sidecar/vieneu_server.py` (HTTP trên `127.0.0.1`, cổng ngẫu nhiên) nạp mô hình một lần; Rust khởi động lười, chờ `/health = ok`, gửi từng đoạn ≤ 400 ký tự (`POST /v1/audio/speech`, PCM 24 kHz), nối PCM rồi bọc WAV/MP3. Môi trường Python cài vào `%APPDATA%\BookUp\vieneu\` bằng nút "Cài VieNeu". Chế độ `external` trỏ tới server tương thích do người dùng tự chạy.
-- **Windows**: `SpeechSynthesizer` chọn giọng theo mã ngôn ngữ, `SpeakingRate = 1 + rate/100`, trả WAV. Chọn engine nằm trong core: giọng được chọn trùng tên một giọng Windows, hoặc `tts_engine = "windows"` → Windows; còn lại VieNeu.
-- VieNeu lỗi → rơi về giọng Windows (nếu có); cả hai lỗi → báo cả hai lý do.
+- **Windows**: `SpeechSynthesizer` chọn giọng theo mã ngôn ngữ, `SpeakingRate = 1 + rate/100`, trả WAV. Chọn engine nằm trong core: giọng được chọn trùng tên một giọng Windows, hoặc `tts_engine = "windows"` (tên cũ, nay nghĩa là giọng hệ thống) → giọng hệ thống; còn lại VieNeu.
+- **macOS**: `say -v <tên> -r <wpm> --file-format=WAVE --data-format=LEI16@22050 -o out.wav -f -` (văn bản qua stdin). **Linux**: `espeak-ng -v <mã> -s <wpm> --stdin -w out.wav` (hoặc `espeak`); `spd-say` không ghi ra file được nên không dùng. Cả hai chọn giọng theo tên rồi theo ngôn ngữ (`tts/system.rs`).
+- VieNeu lỗi → rơi về giọng hệ thống (ưu tiên giọng tiếng Việt, nếu có); cả hai lỗi → báo cả hai lý do.
 
 ### 6.5 Xuất (`export`)
 

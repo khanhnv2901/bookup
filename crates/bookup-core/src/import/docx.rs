@@ -12,9 +12,7 @@ pub fn import(path: &Path) -> Result<Imported> {
     let file = std::fs::File::open(path)?;
     let mut zip = zip::ZipArchive::new(file).context("file DOCX hỏng")?;
     let mut xml = String::new();
-    zip.by_name("word/document.xml")
-        .context("DOCX thiếu word/document.xml")?
-        .read_to_string(&mut xml)?;
+    zip.by_name("word/document.xml").context("DOCX thiếu word/document.xml")?.read_to_string(&mut xml)?;
 
     let title = zip.by_name("docProps/core.xml").ok().and_then(|mut f| {
         let mut s = String::new();
@@ -52,11 +50,8 @@ pub fn import(path: &Path) -> Result<Imported> {
         if text.is_empty() {
             continue;
         }
-        let heading = style == "title"
-            || style.starts_with("heading1")
-            || style.starts_with("heading2")
-            || style == "1"
-            || style == "2";
+        let heading =
+            style == "title" || style.starts_with("heading1") || style.starts_with("heading2") || style == "1" || style == "2";
         items.push((text, heading));
     }
 

@@ -30,10 +30,8 @@ pub fn ensure_uv(tools_dir: &Path, on_line: &(dyn Fn(&str) + Sync)) -> Result<Pa
         return Ok(exe);
     }
     let plat = crate::components::platform_key();
-    let (_, name, sha) = UV_ASSETS
-        .iter()
-        .find(|(p, _, _)| *p == plat)
-        .ok_or_else(|| anyhow!("chưa có uv cho nền tảng {plat}"))?;
+    let (_, name, sha) =
+        UV_ASSETS.iter().find(|(p, _, _)| *p == plat).ok_or_else(|| anyhow!("chưa có uv cho nền tảng {plat}"))?;
     let url = std::env::var("BOOKUP_UV_BASE_URL")
         .map(|b| format!("{}/{name}", b.trim_end_matches('/')))
         .unwrap_or_else(|_| format!("https://github.com/astral-sh/uv/releases/download/{UV_VERSION}/{name}"));

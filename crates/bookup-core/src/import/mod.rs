@@ -35,8 +35,8 @@ pub struct Imported {
 }
 
 pub const SUPPORTED_EXTENSIONS: &[&str] = &[
-    "pdf", "epub", "docx", "txt", "md", "markdown", "html", "htm", "xhtml", "png", "jpg", "jpeg",
-    "tif", "tiff", "bmp", "webp", "gif",
+    "pdf", "epub", "docx", "txt", "md", "markdown", "html", "htm", "xhtml", "png", "jpg", "jpeg", "tif", "tiff", "bmp", "webp",
+    "gif",
 ];
 
 pub fn format_of(path: &Path) -> Option<&'static str> {
@@ -74,15 +74,9 @@ pub fn import_file(path: &Path, ocr: &OcrSettings, progress: ProgressFn) -> Resu
         "html" => import_html(path)?,
         "image" => images::import_files(&[path.to_path_buf()], ocr, progress)?,
         "images" => images::import_dir(path, ocr, progress)?,
-        "kindle" => bail!(
-            "Định dạng Kindle (MOBI/AZW3) chưa hỗ trợ trực tiếp. Hãy chuyển sang EPUB bằng Calibre rồi nhập lại."
-        ),
+        "kindle" => bail!("Định dạng Kindle (MOBI/AZW3) chưa hỗ trợ trực tiếp. Hãy chuyển sang EPUB bằng Calibre rồi nhập lại."),
         "doc" => bail!("File .doc (Word 97-2003) chưa hỗ trợ. Hãy mở bằng Word và lưu thành .docx."),
-        _ => bail!(
-            "Định dạng chưa hỗ trợ: {}. Hỗ trợ: {}",
-            path.display(),
-            SUPPORTED_EXTENSIONS.join(", ")
-        ),
+        _ => bail!("Định dạng chưa hỗ trợ: {}. Hỗ trợ: {}", path.display(), SUPPORTED_EXTENSIONS.join(", ")),
     };
 
     let mut chapters: Vec<Chapter> = imported
@@ -111,10 +105,7 @@ pub fn import_file(path: &Path, ocr: &OcrSettings, progress: ProgressFn) -> Resu
         })
         .collect();
 
-    let file_stem = path
-        .file_stem()
-        .map(|s| s.to_string_lossy().replace(['_', '-'], " "))
-        .unwrap_or_else(|| "Sách".into());
+    let file_stem = path.file_stem().map(|s| s.to_string_lossy().replace(['_', '-'], " ")).unwrap_or_else(|| "Sách".into());
     let title = imported.title.filter(|t| t.chars().count() > 1).unwrap_or(file_stem);
     let short = uuid::Uuid::new_v4().simple().to_string();
     let id = format!("{}-{}", crate::text::slugify(&title), &short[..6]);

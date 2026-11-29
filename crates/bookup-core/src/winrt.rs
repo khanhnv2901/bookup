@@ -50,12 +50,8 @@ impl PdfRenderer {
         let abs = std::path::absolute(path)?;
         let s = abs.display().to_string();
         let s = s.strip_prefix(r"\\?\").unwrap_or(&s).to_string();
-        let file = StorageFile::GetFileFromPathAsync(&HSTRING::from(s))?
-            .get()
-            .context("Windows không mở được file PDF")?;
-        let doc = PdfDocument::LoadFromFileAsync(&file)?
-            .get()
-            .context("Windows không đọc được PDF (có thể có mật khẩu)")?;
+        let file = StorageFile::GetFileFromPathAsync(&HSTRING::from(s))?.get().context("Windows không mở được file PDF")?;
+        let doc = PdfDocument::LoadFromFileAsync(&file)?.get().context("Windows không đọc được PDF (có thể có mật khẩu)")?;
         Ok(Self { doc })
     }
 
@@ -88,8 +84,7 @@ fn ocr_engine(lang: &str) -> Result<OcrEngine> {
             "Windows OCR chưa có ngôn ngữ '{lang}'. Vào Settings > Time & Language > Language để cài gói ngôn ngữ, hoặc dùng Tesseract."
         ));
     }
-    OcrEngine::TryCreateFromUserProfileLanguages()
-        .map_err(|e| anyhow!("Windows OCR không khả dụng: {e}"))
+    OcrEngine::TryCreateFromUserProfileLanguages().map_err(|e| anyhow!("Windows OCR không khả dụng: {e}"))
 }
 
 pub fn ocr_languages() -> Result<Vec<String>> {
@@ -116,9 +111,7 @@ pub fn ocr_png(png: &[u8], lang: &str) -> Result<String> {
     };
     let stream = bytes_to_stream(&bytes)?;
     let decoder = BitmapDecoder::CreateAsync(&stream)?.get()?;
-    let bitmap = decoder
-        .GetSoftwareBitmapConvertedAsync(BitmapPixelFormat::Bgra8, BitmapAlphaMode::Premultiplied)?
-        .get()?;
+    let bitmap = decoder.GetSoftwareBitmapConvertedAsync(BitmapPixelFormat::Bgra8, BitmapAlphaMode::Premultiplied)?.get()?;
     let engine = ocr_engine(lang)?;
     let result = engine.RecognizeAsync(&bitmap)?.get()?;
     let mut text = String::new();
@@ -145,13 +138,25 @@ pub fn system_voices() -> Result<Vec<SystemVoice>> {
 }
 
 /// Đọc văn bản bằng giọng Windows, trả về WAV. `lang` vd "vi-VN".
-pub fn speak_wav(text: &str, lang: &str, rate_percent: i32) -> Result<Vec<u8>> {
+pub fn speak_wav(text: &str, voice: &str, lang: &str, rate_percent: i32) -> Result<Vec<u8>> {
     init();
     let synth = SpeechSynthesizer::new()?;
     let lang_lower = lang.to_ascii_lowercase();
     let prefix = lang_lower.split('-').next().unwrap_or("").to_string();
     let mut chosen = None;
+    // Khớp tên giọng được yêu cầu trước (nhiều giọng có thể cùng ngôn ngữ).
+    if !voice.is_empty() {
+        for v in SpeechSynthesizer::AllVoices()? {
+            if v.DisplayName()? == voice {
+                chosen = Some(v);
+                break;
+            }
+        }
+    }
     for v in SpeechSynthesizer::AllVoices()? {
+        if chosen.is_some() {
+            break;
+        }
         let vl = v.Language()?.to_string().to_ascii_lowercase();
         if vl == lang_lower {
             chosen = Some(v);
@@ -165,8 +170,8 @@ pub fn speak_wav(text: &str, lang: &str, rate_percent: i32) -> Result<Vec<u8>> {
         Some(v) => synth.SetVoice(&v)?,
         None => {
             return Err(anyhow!(
-                "Windows chưa có giọng đọc cho '{lang}'. Cài thêm trong Settings > Time & Language > Speech, hoặc dùng Edge TTS."
-            ))
+            "Windows chưa có giọng đọc cho '{lang}'. Cài thêm trong Settings > Time & Language > Speech, hoặc tải giọng VieNeu."
+        ))
         }
     }
     let rate = (1.0 + rate_percent as f64 / 100.0).clamp(0.5, 3.0);

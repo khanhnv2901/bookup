@@ -52,9 +52,7 @@ pub fn pcm_to_mp3(pcm: &[u8], sample_rate: u32) -> anyhow::Result<Vec<u8>> {
     b.set_quality(mp3lame_encoder::Quality::Good).map_err(|e| anyhow!("MP3: {e:?}"))?;
     let mut enc = b.build().map_err(|e| anyhow!("MP3: {e:?}"))?;
     let mut out: Vec<u8> = Vec::with_capacity(mp3lame_encoder::max_required_buffer_size(samples.len()));
-    let n = enc
-        .encode(MonoPcm(&samples), out.spare_capacity_mut())
-        .map_err(|e| anyhow!("MP3: {e:?}"))?;
+    let n = enc.encode(MonoPcm(&samples), out.spare_capacity_mut()).map_err(|e| anyhow!("MP3: {e:?}"))?;
     // SAFETY: bộ mã hóa đã ghi `n` byte vào vùng dự phòng.
     unsafe { out.set_len(out.len() + n) };
     out.reserve(7200);

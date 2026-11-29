@@ -107,7 +107,10 @@ async fn run(cli: Cli) -> Result<()> {
             let book = lib.load_book(&id)?;
             match chapter {
                 Some(n) => {
-                    let c = book.chapters.get(n).with_context(|| format!("sách chỉ có {} chương (đánh số từ 0)", book.chapters.len()))?;
+                    let c = book
+                        .chapters
+                        .get(n)
+                        .with_context(|| format!("sách chỉ có {} chương (đánh số từ 0)", book.chapters.len()))?;
                     println!("# {}\n", c.title);
                     for p in &c.paragraphs {
                         println!("{p}\n");
@@ -159,7 +162,11 @@ async fn run(cli: Cli) -> Result<()> {
             let all = bookup_core::model::resolve_content(&book, Some(&tr), mode);
             let c = all.get(chapter).with_context(|| format!("không có chương {chapter}"))?;
             let voice = voice.unwrap_or_else(|| {
-                if mode == ContentMode::Original { settings.tts_voice_original.clone() } else { settings.tts_voice.clone() }
+                if mode == ContentMode::Original {
+                    settings.tts_voice_original.clone()
+                } else {
+                    settings.tts_voice.clone()
+                }
             });
             let svc = tts::VieneuService::new(lib.root(), &settings);
             let started = std::time::Instant::now();

@@ -92,10 +92,12 @@ pub fn epub(book: &Book, chapters: &[ResolvedChapter], mode: ContentMode, out: &
     zip.write_all(b"application/epub+zip")?;
 
     zip.start_file("META-INF/container.xml", deflated)?;
-    zip.write_all(br#"<?xml version="1.0" encoding="UTF-8"?>
+    zip.write_all(
+        br#"<?xml version="1.0" encoding="UTF-8"?>
 <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
   <rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles>
-</container>"#)?;
+</container>"#,
+    )?;
 
     let lang = if mode == ContentMode::Original { "und" } else { "vi" };
     let uid = format!("urn:uuid:{}", uuid::Uuid::new_v4());

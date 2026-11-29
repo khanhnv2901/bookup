@@ -223,7 +223,8 @@ impl Manager {
     async fn fetch_manifest_online(&self) -> Result<(Manifest, Vec<u8>)> {
         let (raw, sig) = match &self.source {
             Source::Local(dir) => {
-                let raw = std::fs::read(dir.join("components.json")).with_context(|| format!("không đọc được {}", dir.join("components.json").display()))?;
+                let raw = std::fs::read(dir.join("components.json"))
+                    .with_context(|| format!("không đọc được {}", dir.join("components.json").display()))?;
                 (raw, None)
             }
             Source::Remote { manifest_urls } => {
@@ -245,7 +246,8 @@ impl Manager {
             }
         };
         if let Some(sig) = sig {
-            verify_minisign(&raw, &String::from_utf8_lossy(&sig), &self.pubkey).context("manifest thành phần không có chữ ký hợp lệ")?;
+            verify_minisign(&raw, &String::from_utf8_lossy(&sig), &self.pubkey)
+                .context("manifest thành phần không có chữ ký hợp lệ")?;
         }
         let m: Manifest = serde_json::from_slice(&raw).context("manifest sai định dạng")?;
         if m.schema != 1 {
@@ -308,7 +310,12 @@ impl Manager {
                     description: c.description.clone(),
                     license: c.license.clone(),
                     version: c.version.clone(),
-                    installed_bytes: inst.components.get(&c.id).filter(|_| installed_version.is_some()).map(|e| e.size_bytes).unwrap_or(0),
+                    installed_bytes: inst
+                        .components
+                        .get(&c.id)
+                        .filter(|_| installed_version.is_some())
+                        .map(|e| e.size_bytes)
+                        .unwrap_or(0),
                     installed_version,
                     state: state.into(),
                     available: pkg.is_some(),
@@ -336,7 +343,12 @@ impl Manager {
         };
         prog("manifest", 0, 0, 0.0, None);
         let manifest = self.fetch_manifest().await?;
-        let def = manifest.components.iter().find(|c| c.id == id).ok_or_else(|| anyhow!("không có thành phần \"{id}\" trong danh sách"))?.clone();
+        let def = manifest
+            .components
+            .iter()
+            .find(|c| c.id == id)
+            .ok_or_else(|| anyhow!("không có thành phần \"{id}\" trong danh sách"))?
+            .clone();
         let plat = platform_key();
         let pkg = def.package(&plat).ok_or_else(|| anyhow!("\"{}\" chưa có bản cho {plat}", def.title))?.clone();
         let urls: Vec<String> = pkg.all_urls().into_iter().map(|u| self.resolve_url(&u)).collect();
@@ -374,7 +386,8 @@ impl Manager {
         let size_bytes = dir_size(&new_dir);
         let final_dir = self.dir(id);
         if final_dir.exists() {
-            std::fs::rename(&final_dir, &old_dir).with_context(|| format!("không thay được bản cũ ở {} (đang được dùng?)", final_dir.display()))?;
+            std::fs::rename(&final_dir, &old_dir)
+                .with_context(|| format!("không thay được bản cũ ở {} (đang được dùng?)", final_dir.display()))?;
         }
         if let Err(e) = std::fs::rename(&new_dir, &final_dir) {
             let _ = std::fs::rename(&old_dir, &final_dir); // hoàn tác
@@ -550,7 +563,12 @@ impl Chunks {
 }
 
 fn open_part(part: &Path, have: u64) -> Result<std::fs::File> {
-    let mut f = std::fs::OpenOptions::new().create(true).write(true).truncate(false).open(part).with_context(|| format!("không ghi được {}", part.display()))?;
+    let mut f = std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(part)
+        .with_context(|| format!("không ghi được {}", part.display()))?;
     f.set_len(have)?;
     f.seek(SeekFrom::Start(have))?;
     Ok(f)
@@ -672,7 +690,11 @@ fn minisign_payload(text: &str) -> Result<Vec<u8>> {
             }
         }
     }
-    let line = t.lines().map(str::trim).find(|l| !l.is_empty() && !l.starts_with("untrusted comment") && !l.starts_with("trusted comment")).ok_or_else(|| anyhow!("không có dữ liệu khóa/chữ ký"))?;
+    let line = t
+        .lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty() && !l.starts_with("untrusted comment") && !l.starts_with("trusted comment"))
+        .ok_or_else(|| anyhow!("không có dữ liệu khóa/chữ ký"))?;
     b64().decode(line).context("khóa/chữ ký không phải base64")
 }
 
@@ -805,12 +827,20 @@ mod tests {
                 let mut buf = vec![0u8; 4096];
                 let n = s.read(&mut buf).await.unwrap_or(0);
                 let req = String::from_utf8_lossy(&buf[..n]).to_string();
-                let range = req.lines().find_map(|l| l.to_ascii_lowercase().strip_prefix("range: bytes=").map(|r| r.trim_end_matches('-').to_string()));
+                let range = req.lines().find_map(|l| {
+                    l.to_ascii_lowercase().strip_prefix("range: bytes=").map(|r| r.trim_end_matches('-').to_string())
+                });
                 ranges.lock().unwrap().push(range.clone().unwrap_or_default());
                 let start: usize = range.as_deref().and_then(|r| r.parse().ok()).unwrap_or(0);
                 let slice = &body[start.min(body.len())..];
                 let head = if range.is_some() {
-                    format!("HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nContent-Range: bytes {}-{}/{}\r\n\r\n", slice.len(), start, body.len() - 1, body.len())
+                    format!(
+                        "HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nContent-Range: bytes {}-{}/{}\r\n\r\n",
+                        slice.len(),
+                        start,
+                        body.len() - 1,
+                        body.len()
+                    )
                 } else {
                     format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", slice.len())
                 };
@@ -962,16 +992,25 @@ mod tests {
                 let req = String::from_utf8_lossy(&buf[..n]).to_string();
                 let path = req.split_whitespace().nth(1).unwrap_or("").to_string();
                 let resp = match routes.iter().find(|(p, _)| *p == path) {
-                    Some((_, body)) => [format!("HTTP/1.1 200 OK
+                    Some((_, body)) => [
+                        format!(
+                            "HTTP/1.1 200 OK
 Content-Length: {}
 Connection: close
 
-", body.len()).into_bytes(), body.clone()].concat(),
+",
+                            body.len()
+                        )
+                        .into_bytes(),
+                        body.clone(),
+                    ]
+                    .concat(),
                     None => b"HTTP/1.1 404 Not Found
 Content-Length: 0
 Connection: close
 
-".to_vec(),
+"
+                    .to_vec(),
                 };
                 let _ = s.write_all(&resp).await;
             }
@@ -983,13 +1022,19 @@ Connection: close
     async fn manifest_tu_mang_phai_co_chu_ky_hop_le() {
         let root = tempfile::tempdir().unwrap();
         // hợp lệ
-        let base = serve_paths(vec![("/components.json", FIX_JSON.to_vec()), ("/components.json.sig", FIX_SIG.as_bytes().to_vec())]).await;
+        let base =
+            serve_paths(vec![("/components.json", FIX_JSON.to_vec()), ("/components.json.sig", FIX_SIG.as_bytes().to_vec())])
+                .await;
         let m = mgr(root.path(), Source::Remote { manifest_urls: vec![format!("{base}/components.json")] });
         assert_eq!(m.fetch_manifest().await.unwrap().components.len(), 0);
         assert!(m.cached_manifest().is_some());
         // bị sửa nội dung → từ chối (root mới, không có cache)
         let root2 = tempfile::tempdir().unwrap();
-        let base = serve_paths(vec![("/components.json", b"{\"schema\":1,\"components\":[]} ".to_vec()), ("/components.json.sig", FIX_SIG.as_bytes().to_vec())]).await;
+        let base = serve_paths(vec![
+            ("/components.json", b"{\"schema\":1,\"components\":[]} ".to_vec()),
+            ("/components.json.sig", FIX_SIG.as_bytes().to_vec()),
+        ])
+        .await;
         let m = mgr(root2.path(), Source::Remote { manifest_urls: vec![format!("{base}/components.json")] });
         let e = m.fetch_manifest().await.unwrap_err();
         assert!(format!("{e:#}").contains("chữ ký"), "{e:#}");

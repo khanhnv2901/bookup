@@ -28,11 +28,7 @@ impl Book {
     }
 
     pub fn word_count(&self) -> usize {
-        self.chapters
-            .iter()
-            .flat_map(|c| c.paragraphs.iter())
-            .map(|p| crate::text::word_count(p))
-            .sum()
+        self.chapters.iter().flat_map(|c| c.paragraphs.iter()).map(|p| crate::text::word_count(p)).sum()
     }
 }
 
@@ -49,11 +45,7 @@ impl Translation {
         Self {
             lang: lang.to_string(),
             chapter_titles: vec![None; book.chapters.len()],
-            chapters: book
-                .chapters
-                .iter()
-                .map(|c| vec![None; c.paragraphs.len()])
-                .collect(),
+            chapters: book.chapters.iter().map(|c| vec![None; c.paragraphs.len()]).collect(),
         }
     }
 
@@ -71,10 +63,7 @@ impl Translation {
     }
 
     pub fn is_chapter_done(&self, idx: usize) -> bool {
-        self.chapters
-            .get(idx)
-            .map(|c| c.iter().all(|p| p.is_some()))
-            .unwrap_or(false)
+        self.chapters.get(idx).map(|c| c.iter().all(|p| p.is_some())).unwrap_or(false)
     }
 }
 
@@ -129,33 +118,18 @@ pub struct ResolvedChapter {
     pub paragraphs: Vec<String>,
 }
 
-pub fn resolve_content(
-    book: &Book,
-    translation: Option<&Translation>,
-    mode: ContentMode,
-) -> Vec<ResolvedChapter> {
+pub fn resolve_content(book: &Book, translation: Option<&Translation>, mode: ContentMode) -> Vec<ResolvedChapter> {
     book.chapters
         .iter()
         .enumerate()
         .map(|(ci, ch)| {
-            let tr_title = translation
-                .and_then(|t| t.chapter_titles.get(ci).cloned().flatten());
-            let tr = |pi: usize| -> Option<String> {
-                translation.and_then(|t| t.chapters.get(ci)?.get(pi)?.clone())
-            };
+            let tr_title = translation.and_then(|t| t.chapter_titles.get(ci).cloned().flatten());
+            let tr = |pi: usize| -> Option<String> { translation.and_then(|t| t.chapters.get(ci)?.get(pi)?.clone()) };
             match mode {
-                ContentMode::Original => ResolvedChapter {
-                    title: ch.title.clone(),
-                    paragraphs: ch.paragraphs.clone(),
-                },
+                ContentMode::Original => ResolvedChapter { title: ch.title.clone(), paragraphs: ch.paragraphs.clone() },
                 ContentMode::Translated => ResolvedChapter {
                     title: tr_title.unwrap_or_else(|| ch.title.clone()),
-                    paragraphs: ch
-                        .paragraphs
-                        .iter()
-                        .enumerate()
-                        .map(|(pi, p)| tr(pi).unwrap_or_else(|| p.clone()))
-                        .collect(),
+                    paragraphs: ch.paragraphs.iter().enumerate().map(|(pi, p)| tr(pi).unwrap_or_else(|| p.clone())).collect(),
                 },
                 ContentMode::Bilingual => {
                     let title = match tr_title {

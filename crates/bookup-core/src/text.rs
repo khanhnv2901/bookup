@@ -7,10 +7,7 @@ use std::sync::LazyLock;
 pub fn word_count(s: &str) -> usize {
     // Chữ CJK không có khoảng trắng: đếm mỗi ký tự là một "từ".
     let cjk = s.chars().filter(|c| is_cjk(*c)).count();
-    let words = s
-        .split_whitespace()
-        .filter(|w| w.chars().any(|c| c.is_alphanumeric() && !is_cjk(c)))
-        .count();
+    let words = s.split_whitespace().filter(|w| w.chars().any(|c| c.is_alphanumeric() && !is_cjk(c))).count();
     words + cjk
 }
 
@@ -50,17 +47,9 @@ static PAGE_NUMBER: LazyLock<Regex> =
 pub fn lines_to_paragraphs(text: &str) -> Vec<String> {
     let lines: Vec<&str> = text.lines().map(|l| l.trim()).collect();
     // Độ dài dòng "đầy" điển hình (phân vị 80%) để đoán dòng cuối đoạn.
-    let mut lens: Vec<usize> = lines
-        .iter()
-        .filter(|l| !l.is_empty())
-        .map(|l| l.chars().count())
-        .collect();
+    let mut lens: Vec<usize> = lines.iter().filter(|l| !l.is_empty()).map(|l| l.chars().count()).collect();
     lens.sort_unstable();
-    let full = lens
-        .get(lens.len().saturating_mul(8) / 10)
-        .copied()
-        .unwrap_or(60)
-        .max(20);
+    let full = lens.get(lens.len().saturating_mul(8) / 10).copied().unwrap_or(60).max(20);
 
     let mut paras = Vec::new();
     let mut cur = String::new();
@@ -83,9 +72,7 @@ pub fn lines_to_paragraphs(text: &str) -> Vec<String> {
             continue;
         }
         if !cur.is_empty() {
-            let ends_sentence = cur
-                .trim_end()
-                .ends_with(['.', '!', '?', '。', '！', '？', '"', '”', ':', '»']);
+            let ends_sentence = cur.trim_end().ends_with(['.', '!', '?', '。', '！', '？', '"', '”', ':', '»']);
             let short_prev = prev_len * 10 < full * 7;
             if ends_sentence && short_prev {
                 flush(&mut cur, &mut paras);
@@ -134,17 +121,12 @@ pub fn split_blank_lines(text: &str) -> Vec<String> {
     }
     // File TXT kiểu "mỗi dòng một đoạn" (không có dòng trống): tách theo dòng.
     if paras.len() <= 2 && text.lines().count() > 20 {
-        return text
-            .lines()
-            .map(clean)
-            .filter(|l| !l.is_empty())
-            .collect();
+        return text.lines().map(clean).filter(|l| !l.is_empty()).collect();
     }
     paras
 }
 
-static SENTENCE_END: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r#"([.!?…]+["”’»)]*)\s+|([。！？]+["”」』]*)"#).unwrap());
+static SENTENCE_END: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"([.!?…]+["”’»)]*)\s+|([。！？]+["”」』]*)"#).unwrap());
 
 /// Tách câu (đủ dùng cho hiển thị / TTS, không cần hoàn hảo).
 pub fn split_sentences(p: &str) -> Vec<String> {
@@ -165,7 +147,10 @@ pub fn split_sentences(p: &str) -> Vec<String> {
     let mut merged: Vec<String> = Vec::new();
     for s in out {
         match merged.last_mut() {
-            Some(prev) if (s.chars().count() < 4 && !s.chars().any(is_cjk)) || (prev.chars().count() < 4 && !prev.chars().any(is_cjk)) => {
+            Some(prev)
+                if (s.chars().count() < 4 && !s.chars().any(is_cjk))
+                    || (prev.chars().count() < 4 && !prev.chars().any(is_cjk)) =>
+            {
                 prev.push(' ');
                 prev.push_str(&s);
             }
@@ -238,10 +223,7 @@ pub fn detect_chapters(paragraphs: Vec<String>, fallback_title: &str) -> Vec<Cha
                 if !cur.paragraphs.is_empty() {
                     chapters.push(cur);
                 }
-                cur = Chapter {
-                    title: p.trim_start_matches('#').trim().to_string(),
-                    paragraphs: Vec::new(),
-                };
+                cur = Chapter { title: p.trim_start_matches('#').trim().to_string(), paragraphs: Vec::new() };
             } else {
                 cur.paragraphs.push(p);
             }
@@ -265,10 +247,7 @@ pub fn chunk_by_words(paragraphs: Vec<String>, words_per_chunk: usize, label: &s
         words += word_count(&p);
         cur.push(p);
         if words >= words_per_chunk {
-            chapters.push(Chapter {
-                title: format!("{label} {}", chapters.len() + 1),
-                paragraphs: std::mem::take(&mut cur),
-            });
+            chapters.push(Chapter { title: format!("{label} {}", chapters.len() + 1), paragraphs: std::mem::take(&mut cur) });
             words = 0;
         }
     }
@@ -339,7 +318,11 @@ pub fn slugify(s: &str) -> String {
         }
     }
     let out = out.trim_matches('-').to_string();
-    if out.is_empty() { "book".into() } else { out }
+    if out.is_empty() {
+        "book".into()
+    } else {
+        out
+    }
 }
 
 /// Bỏ dấu tiếng Việt (để làm tên file / id).

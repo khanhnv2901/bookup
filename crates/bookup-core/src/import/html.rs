@@ -17,9 +17,32 @@ pub struct HtmlDoc {
 }
 
 const BLOCK_TAGS: &[&str] = &[
-    "p", "div", "br", "li", "ul", "ol", "blockquote", "section", "article", "tr", "table", "pre",
-    "hr", "dt", "dd", "figcaption", "header", "footer", "aside", "body", "h1", "h2", "h3", "h4",
-    "h5", "h6",
+    "p",
+    "div",
+    "br",
+    "li",
+    "ul",
+    "ol",
+    "blockquote",
+    "section",
+    "article",
+    "tr",
+    "table",
+    "pre",
+    "hr",
+    "dt",
+    "dd",
+    "figcaption",
+    "header",
+    "footer",
+    "aside",
+    "body",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
 ];
 const SKIP_TAGS: &[&str] = &["script", "style", "head", "svg", "math", "nav"];
 
@@ -147,11 +170,8 @@ pub fn decode_entities(s: &str) -> String {
         };
         let ent = &rest[1..semi];
         let decoded = if let Some(num) = ent.strip_prefix('#') {
-            let code = if let Some(hex) = num.strip_prefix(['x', 'X']) {
-                u32::from_str_radix(hex, 16).ok()
-            } else {
-                num.parse().ok()
-            };
+            let code =
+                if let Some(hex) = num.strip_prefix(['x', 'X']) { u32::from_str_radix(hex, 16).ok() } else { num.parse().ok() };
             code.and_then(char::from_u32).map(|c| c.to_string())
         } else {
             named_entity(ent).map(|s| s.to_string())

@@ -4,6 +4,7 @@
 use super::{report, Imported, ProgressFn};
 use crate::model::Chapter;
 use crate::ocr::Ocr;
+use crate::pdf_render::PdfRenderer;
 use crate::settings::OcrSettings;
 use anyhow::{bail, Result};
 use std::collections::{HashMap, HashSet};
@@ -22,12 +23,9 @@ pub fn import(path: &Path, ocr: &OcrSettings, progress: ProgressFn) -> Result<Im
     let lo = lopdf::Document::load_mem(&bytes).ok();
     let lo_pages = lo.as_ref().map(|d| d.get_pages().len()).unwrap_or(0);
 
-    #[cfg(windows)]
-    let renderer = crate::winrt::PdfRenderer::open(path).ok();
-    #[cfg(windows)]
-    let render_pages = renderer.as_ref().and_then(|r| r.page_count().ok()).unwrap_or(0) as usize;
-    #[cfg(not(windows))]
-    let render_pages = 0usize;
+    // Chỉ mở renderer (pdfium; Windows dự phòng WinRT) khi thật sự cần OCR trang scan.
+    let renderer = PdfRenderer::open_bytes(&bytes, Some(path));
+    let render_pages = renderer.as_ref().ok().and_then(|r| r.page_count().ok()).unwrap_or(0) as usize;
 
     let page_count = pages.len().max(lo_pages).max(render_pages);
     if page_count == 0 {
@@ -36,20 +34,15 @@ pub fn import(path: &Path, ocr: &OcrSettings, progress: ProgressFn) -> Result<Im
     pages.resize(page_count, String::new());
 
     let min_chars = ocr.min_chars_per_page.max(1);
-    let need_ocr: Vec<usize> = (0..page_count)
-        .filter(|&i| pages[i].chars().filter(|c| !c.is_whitespace()).count() < min_chars)
-        .collect();
+    let need_ocr: Vec<usize> =
+        (0..page_count).filter(|&i| pages[i].chars().filter(|c| !c.is_whitespace()).count() < min_chars).collect();
 
     let mut ocr_pages = 0;
     if !need_ocr.is_empty() {
         let mostly_scanned = need_ocr.len() * 2 > page_count;
         match Ocr::from_settings(ocr) {
-            Ok(engine) => {
-                #[cfg(windows)]
-                {
-                    let Some(r) = renderer.as_ref() else {
-                        bail!("Không render được trang PDF để OCR");
-                    };
+            Ok(engine) => match renderer.as_ref() {
+                Ok(r) => {
                     for (n, &i) in need_ocr.iter().enumerate() {
                         report(
                             progress,
@@ -64,14 +57,9 @@ pub fn import(path: &Path, ocr: &OcrSettings, progress: ProgressFn) -> Result<Im
                     }
                     report(progress, "ocr", need_ocr.len(), need_ocr.len(), "Đã OCR xong");
                 }
-                #[cfg(not(windows))]
-                {
-                    let _ = engine;
-                    if mostly_scanned {
-                        bail!("OCR PDF scan hiện chỉ hỗ trợ trên Windows");
-                    }
-                }
-            }
+                Err(e) if mostly_scanned => bail!("Không render được trang PDF để OCR: {e:#}"),
+                Err(_) => {}
+            },
             // Chỉ vài trang trống (bìa, trang trắng) thì bỏ qua; sách scan thì báo lỗi.
             Err(e) if mostly_scanned => return Err(e),
             Err(_) => {}
@@ -116,9 +104,7 @@ fn strip_running_lines(pages: &mut [String]) {
     if pages.len() < 6 {
         return;
     }
-    let key = |l: &str| -> String {
-        l.chars().filter(|c| !c.is_ascii_digit()).collect::<String>().trim().to_lowercase()
-    };
+    let key = |l: &str| -> String { l.chars().filter(|c| !c.is_ascii_digit()).collect::<String>().trim().to_lowercase() };
     let mut freq: HashMap<String, usize> = HashMap::new();
     for p in pages.iter() {
         let lines: Vec<&str> = p.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
@@ -153,12 +139,8 @@ fn strip_running_lines(pages: &mut [String]) {
 fn read_toc(doc: &lopdf::Document) -> Vec<(String, usize)> {
     let Ok(toc) = doc.get_toc() else { return vec![] };
     let min_level = toc.toc.iter().map(|t| t.level).min().unwrap_or(1);
-    let mut entries: Vec<(String, usize)> = toc
-        .toc
-        .iter()
-        .filter(|t| t.level == min_level && t.page > 0)
-        .map(|t| (crate::text::clean(&t.title), t.page))
-        .collect();
+    let mut entries: Vec<(String, usize)> =
+        toc.toc.iter().filter(|t| t.level == min_level && t.page > 0).map(|t| (crate::text::clean(&t.title), t.page)).collect();
     entries.sort_by_key(|e| e.1);
     entries.dedup_by_key(|e| e.1);
     entries

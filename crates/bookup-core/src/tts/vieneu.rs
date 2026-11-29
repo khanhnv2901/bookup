@@ -70,7 +70,11 @@ pub fn dir(root: &Path) -> PathBuf {
 }
 fn venv_python(root: &Path) -> PathBuf {
     let v = dir(root).join("venv");
-    if cfg!(windows) { v.join("Scripts").join("python.exe") } else { v.join("bin").join("python") }
+    if cfg!(windows) {
+        v.join("Scripts").join("python.exe")
+    } else {
+        v.join("bin").join("python")
+    }
 }
 fn marker(root: &Path) -> PathBuf {
     dir(root).join("venv").join(".bookup-vieneu-ok")
@@ -279,7 +283,11 @@ pub struct VieneuService {
 
 /// Dung lượng ước lượng mô hình sẽ tải (MB), để tính % tiến độ tải mô hình.
 pub fn model_size_hint_mb(model: &str) -> u64 {
-    if model == "v3nano" { 282 } else { 450 }
+    if model == "v3nano" {
+        282
+    } else {
+        450
+    }
 }
 
 fn sig_of(s: &Settings) -> String {
@@ -328,7 +336,11 @@ impl VieneuService {
 
     fn auth(&self, rb: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
         let key = self.settings().vieneu_api_key;
-        if key.is_empty() { rb } else { rb.bearer_auth(key) }
+        if key.is_empty() {
+            rb
+        } else {
+            rb.bearer_auth(key)
+        }
     }
 
     fn current_url(&self) -> Option<String> {
@@ -358,7 +370,8 @@ impl VieneuService {
         let mut st = VieneuStatus {
             installed: external || is_installed(&self.inner.root),
             mode: s.vieneu_mode.clone(),
-            source: if external { "external" } else { managed_python(&self.inner.root).map(|(_, k)| k).unwrap_or("none") }.to_string(),
+            source: if external { "external" } else { managed_python(&self.inner.root).map(|(_, k)| k).unwrap_or("none") }
+                .to_string(),
             error: lock(&self.inner.last_error).clone(),
             ..Default::default()
         };
@@ -458,7 +471,10 @@ impl VieneuService {
         if std::env::var_os("BOOKUP_VIENEU_FAKE").is_some() {
             cmd.arg("--fake");
         }
-        cmd.env("PYTHONIOENCODING", "utf-8").env("PYTHONUTF8", "1").env("HF_HUB_DISABLE_SYMLINKS_WARNING", "1").env("HF_HOME", hf_home(root));
+        cmd.env("PYTHONIOENCODING", "utf-8")
+            .env("PYTHONUTF8", "1")
+            .env("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
+            .env("HF_HOME", hf_home(root));
         cmd.stdin(Stdio::null()).stdout(log.try_clone()?).stderr(log);
         quiet(&mut cmd);
         let child = cmd.spawn().context("không khởi động được sidecar VieNeu")?;
@@ -510,7 +526,11 @@ impl VieneuService {
             }
             if t0.elapsed() > START_TIMEOUT {
                 self.shutdown();
-                bail!("Hết thời gian chờ VieNeu nạp mô hình ({} giây). Xem {}", START_TIMEOUT.as_secs(), dir(&self.inner.root).join("server.log").display());
+                bail!(
+                    "Hết thời gian chờ VieNeu nạp mô hình ({} giây). Xem {}",
+                    START_TIMEOUT.as_secs(),
+                    dir(&self.inner.root).join("server.log").display()
+                );
             }
             tokio::time::sleep(Duration::from_millis(500)).await;
         }
@@ -639,7 +659,10 @@ impl VieneuService {
                     .unwrap_or(SAMPLE_RATE);
                 let bytes = r.bytes().await.map_err(CallError::from_reqwest)?;
                 if !status.is_success() {
-                    return Err(CallError::Server(anyhow!("VieNeu: {}", error_message(status, &String::from_utf8_lossy(&bytes)))));
+                    return Err(CallError::Server(anyhow!(
+                        "VieNeu: {}",
+                        error_message(status, &String::from_utf8_lossy(&bytes))
+                    )));
                 }
                 if bytes.len() < 2 {
                     return Err(CallError::Server(anyhow!("VieNeu không trả về âm thanh")));
@@ -711,7 +734,10 @@ pub fn error_message(status: reqwest::StatusCode, body: &str) -> String {
     let msg = serde_json::from_str::<serde_json::Value>(body)
         .ok()
         .and_then(|v| {
-            v.pointer("/error/message").or_else(|| v.get("detail")).or_else(|| v.get("error")).and_then(|m| m.as_str().map(str::to_string))
+            v.pointer("/error/message")
+                .or_else(|| v.get("detail"))
+                .or_else(|| v.get("error"))
+                .and_then(|m| m.as_str().map(str::to_string))
         })
         .unwrap_or_else(|| body.chars().take(300).collect());
     format!("{status} {msg}")
