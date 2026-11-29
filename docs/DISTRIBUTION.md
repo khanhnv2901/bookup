@@ -42,6 +42,8 @@ Không ký thì hệ điều hành cảnh báo khi mở lần đầu, phá trả
 
 Thiết kế CI hỗ trợ cả hai trường hợp: nếu secret ký số có mặt thì ký, không có thì vẫn build và trang tải hiện hướng dẫn vượt cảnh báo kèm ảnh minh họa.
 
+**Quyết định (2026-11-29): chưa ký số, để sau.** v1 phát hành không ký. Bắt buộc có: hướng dẫn mở lần đầu theo từng OS trên trang tải (ảnh minh họa), và CI viết sẵn các bước ký chỉ chạy khi có secret để bật sau mà không sửa workflow. Vẫn ký gói cập nhật bằng khóa updater (miễn phí, không liên quan chứng chỉ OS).
+
 ## 3. Trang tải (download page)
 
 - Trang tĩnh trong `site/` của repo, xuất bản bằng GitHub Pages (miễn phí, `https://<user>.github.io/bookup`).
