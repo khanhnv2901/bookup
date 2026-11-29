@@ -49,6 +49,7 @@ pub fn run() {
             commands::save_settings,
             commands::ocr_status,
             commands::tts_voices,
+            commands::third_party_licenses,
             commands::vieneu_status,
             commands::vieneu_setup,
             commands::vieneu_start,

@@ -99,6 +99,18 @@ pub struct Speech {
     base64: String,
 }
 
+#[derive(Serialize)]
+pub struct LicenseSection {
+    title: String,
+    text: String,
+}
+#[derive(Serialize)]
+pub struct Licenses {
+    /// Đã cài gói giọng đọc (nơi chứa `LICENSES/`).
+    installed: bool,
+    sections: Vec<LicenseSection>,
+}
+
 // ---------- cài đặt ----------
 
 #[tauri::command]
@@ -130,6 +142,53 @@ pub async fn tts_voices(state: State<'_, AppState>) -> Res<Voices> {
         state.vieneu.cached_voices()
     };
     Ok(Voices { vieneu, kokoro: tts::kokoro_catalog(), system })
+}
+
+/// "Giới thiệu › Giấy phép bên thứ ba": nội dung `LICENSES/` trong gói giọng đọc (docs/TTS-Kokoro.md §7)
+/// và ghi chú giấy phép của mô hình Kokoro.
+#[tauri::command]
+pub async fn third_party_licenses(state: State<'_, AppState>) -> Res<Licenses> {
+    let root = state.library.root().to_path_buf();
+    tokio::task::spawn_blocking(move || {
+        const MAX_TOTAL: usize = 3 * 1024 * 1024;
+        let read = |p: &std::path::Path| std::fs::read_to_string(p).ok().filter(|t| !t.trim().is_empty());
+        let pack = root.join("components").join(tts::vieneu::PACK_ID);
+        let lic = pack.join("LICENSES");
+        let mut sections = Vec::new();
+        let mut total = 0usize;
+        let mut add = |title: String, text: String| {
+            if total + text.len() <= MAX_TOTAL {
+                total += text.len();
+                sections.push(LicenseSection { title, text });
+            }
+        };
+        if let Some(t) = read(&lic.join("README.txt")) {
+            add("Tổng quan".into(), t);
+        }
+        if let Some(t) = read(&lic.join("pip-licenses.md")) {
+            add("Báo cáo giấy phép các gói Python".into(), t);
+        }
+        let mut files: Vec<_> = std::fs::read_dir(lic.join("files")).map(|d| d.flatten().map(|e| e.path()).collect()).unwrap_or_default();
+        // espeak-ng (GPL-3.0) lên đầu vì cần nêu rõ nhất.
+        files.sort_by_key(|p| (!p.to_string_lossy().contains("espeak-ng"), p.file_name().map(|n| n.to_os_string())));
+        for p in files {
+            if let Some(t) = read(&p) {
+                let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                add(name.trim_end_matches(".txt").trim_end_matches(".LICENSE").to_string(), t);
+            }
+        }
+        let kdir = tts::vieneu::kokoro_dir(&root);
+        if let Ok(d) = std::fs::read_dir(&kdir) {
+            for p in d.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "txt" || e == "md")) {
+                if let Some(t) = read(&p) {
+                    add(format!("Kokoro-82M ({})", p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()), t);
+                }
+            }
+        }
+        Licenses { installed: pack.exists(), sections }
+    })
+    .await
+    .map_err(join_err)
 }
 
 // ---------- VieNeu (docs/TTS-VieNeu.md §4) ----------

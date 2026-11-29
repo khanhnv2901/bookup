@@ -65,7 +65,10 @@ export const api = {
   componentCancel: () => call('component_cancel'),
   componentRemove: (id) => call('component_remove', { id }),
   firstRun: () => call('first_run'),
-  ttsSpeak: (text, voice) => call('tts_speak', voice ? { text, voice } : { text }),
+  /** voice trống → backend chọn giọng theo `lang` (mã ISO, vd 'en', 'vi') từ cài đặt. */
+  ttsSpeak: (text, voice, lang) => call('tts_speak', { text, ...(voice ? { voice } : {}), ...(lang ? { lang } : {}) }),
+  /** Nội dung LICENSES/ trong gói giọng đọc: { installed, sections: [{ title, text }] }. */
+  thirdPartyLicenses: () => call('third_party_licenses'),
   exportFormats: () => call('export_formats'),
   exportBook: (id, format, mode) => call('export_book', { id, format, mode }),
   exportAudiobook: (id, mode, voice) => call('export_audiobook', voice ? { id, mode, voice } : { id, mode }),

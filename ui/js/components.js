@@ -3,6 +3,13 @@ import { api } from './api.js';
 import { h, clear, icon, toast, errMsg, confirmBox, $ } from './util.js';
 
 export const VOICE_ID = 'voice-vieneu';
+export const KOKORO_ID = 'voice-en-kokoro';
+
+/** Lỗi "thiếu thành phần cần tải" từ backend (tiền tố `need-component:<id>:`) → { id, message } | null. */
+export function needComponent(e) {
+  const m = /^need-component:([\w-]+):([\s\S]*)$/.exec(String((e && e.message) || e || ''));
+  return m ? { id: m[1], message: m[2] } : null;
+}
 export const OCR_ID = 'ocr-latin';
 
 /** Trạng thái dùng chung giữa wizard, hộp thoại và màn hình Thành phần. */
