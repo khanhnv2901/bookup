@@ -156,9 +156,24 @@ jobs:
             cat > src-tauri/tauri.sign.conf.json <<JSON
           {"bundle":{"windows":{"signCommand":"trusted-signing-cli -e $TS_ENDPOINT -a $TS_ACCOUNT -c $TS_PROFILE -d BookUp %1"}}}
           JSON
-            echo "EXTRA_ARGS=--config src-tauri/tauri.sign.conf.json" >> "$GITHUB_ENV"
+            echo "SIGN_ARGS=--config $GITHUB_WORKSPACE/src-tauri/tauri.sign.conf.json" >> "$GITHUB_ENV"
           else
             echo "::notice::Không có secret Azure — Windows không ký (SmartScreen sẽ cảnh báo lần mở đầu)."
+          fi
+
+      # Không có khóa updater (fork, chạy thử): vẫn build trình cài nhưng không tạo gói cập nhật/latest.json.
+      - name: Kiểm tra khóa ký cập nhật
+        shell: bash
+        env:
+          KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if [ -n "$KEY" ]; then
+            echo "HAS_UPDATER_KEY=true" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Thiếu secret TAURI_SIGNING_PRIVATE_KEY — build không có gói cập nhật tự động và latest.json."
+            echo "HAS_UPDATER_KEY=false" >> "$GITHUB_ENV"
+            echo '{"bundle":{"createUpdaterArtifacts":false}}' > "$GITHUB_WORKSPACE/src-tauri/tauri.noupdater.conf.json"
+            echo "UPDATER_ARGS=--config $GITHUB_WORKSPACE/src-tauri/tauri.noupdater.conf.json" >> "$GITHUB_ENV"
           fi
 
       - name: Build và tải lên Release nháp
@@ -172,6 +187,6 @@ jobs:
         with:
           projectPath: src-tauri
           releaseId: ${{ needs.prepare.outputs.release_id }}
-          includeUpdaterJson: true
+          includeUpdaterJson: ${{ env.HAS_UPDATER_KEY == 'true' }}
           updaterJsonPreferNsis: true
-          args: ${{ matrix.args }} ${{ env.EXTRA_ARGS }}
+          args: ${{ matrix.args }} ${{ env.SIGN_ARGS }} ${{ env.UPDATER_ARGS }}

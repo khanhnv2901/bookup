@@ -29,15 +29,15 @@
     "createUpdaterArtifacts": true,
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/icon.ico"],
     "publisher": "BookUp",
-    "shortDescription": "Đọc, dịch và nghe sách",
-    "longDescription": "BookUp: ứng dụng đọc, dịch và nghe sách (PDF, EPUB, DOCX...) với giọng đọc tiếng Việt chạy offline.",
+    "shortDescription": "Read, translate and listen to books",
+    "longDescription": "BookUp reads, translates and narrates books (PDF, EPUB, DOCX) with an offline Vietnamese voice.",
     "category": "Education",
     "license": "MIT",
     "resources": { "resources/pdfium/*": "pdfium/" },
     "fileAssociations": [
-      { "ext": ["epub"], "name": "EPUB", "description": "Sách EPUB", "role": "Viewer" },
-      { "ext": ["pdf"], "name": "PDF", "description": "Tài liệu PDF", "role": "Viewer" },
-      { "ext": ["docx"], "name": "Word", "description": "Tài liệu Word", "role": "Viewer" }
+      { "ext": ["epub"], "name": "EPUB", "description": "EPUB book", "role": "Viewer" },
+      { "ext": ["pdf"], "name": "PDF", "description": "PDF document", "role": "Viewer" },
+      { "ext": ["docx"], "name": "Word", "description": "Word document", "role": "Viewer" }
     ],
     "windows": {
       "webviewInstallMode": { "type": "embedBootstrapper" },
