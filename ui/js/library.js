@@ -1,0 +1,174 @@
+// Màn hình Thư viện + hộp tiến độ nhập + hộp thoại Xuất.
+import { api } from './api.js';
+import { state, emit } from './state.js';
+import { h, clear, icon, toast, toastError, errMsg, confirmBox, fmtNum, hash, $ } from './util.js';
+import { topbar } from './chrome.js';
+import { openExportDialog } from './exportdlg.js';
+
+const FMT_LABEL = { pdf: 'PDF', epub: 'EPUB', docx: 'DOCX', txt: 'TXT', md: 'MD', html: 'HTML', image: 'Ảnh', images: 'Thư mục ảnh' };
+const STAGE_LABEL = { read: 'Đọc file', extract: 'Trích xuất', ocr: 'Nhận diện chữ (OCR)', layout: 'Dựng chương' };
+const COVERS = ['#8a3b22', '#2f5d62', '#4b4a7a', '#6b5b2a', '#3d6b45', '#7a3a58', '#35546e', '#5c4033'];
+
+let imp = null;        // { stage, current, total, message } | { error, hint } | null
+let importing = false;
+let root = null;
+
+export async function refreshBooks() {
+  try { state.books = await api.listBooks(); } catch (e) { toastError('Không tải được thư viện', e); }
+}
+
+export async function renderLibrary(host) {
+  root = host;
+  clear(host);
+  host.append(topbar({ view: 'library' }));
+  const body = h('div', { class: 'lib-body', id: 'lib-body' });
+  host.append(body);
+  await refreshBooks();
+  paint();
+}
+
+function paint() {
+  const body = $('#lib-body');
+  if (!body || state.view !== 'library') return;
+  clear(body);
+  const n = state.books.length;
+  body.append(h('div', { class: 'lib-head' }, h('h1', null, 'Thư viện'),
+    h('span', { class: 'sub' }, n ? `${n} cuốn sách` : '')));
+  body.append(importBox());
+  if (!n) {
+    body.append(h('div', { class: 'empty' },
+      h('h2', null, 'Thư viện còn trống'),
+      h('div', null, 'Kéo file sách vào cửa sổ này, hoặc bấm nút bên dưới.'),
+      h('div', { class: 'row' },
+        h('button', { class: 'btn btn-primary', onclick: addFile }, icon('plus'), 'Thêm sách'),
+        h('button', { class: 'btn', onclick: addFolder }, icon('folder'), 'Thêm thư mục ảnh'))));
+    return;
+  }
+  const grid = h('div', { class: 'grid' });
+  state.books.forEach((b) => grid.append(card(b)));
+  body.append(grid);
+}
+
+function importBox() {
+  if (!imp) return h('span');
+  if (imp.error) {
+    return h('div', { class: 'import-box err' },
+      h('div', { class: 'head' }, 'Không nhập được sách',
+        h('button', { class: 'btn btn-sm btn-ghost', style: { marginLeft: 'auto' }, onclick: () => { imp = null; paint(); } }, 'Đóng')),
+      h('pre', { class: 'errtxt' }, imp.error),
+      imp.hint ? h('div', { class: 'hint' }, imp.hint) : null);
+  }
+  const pct = imp.total ? Math.round((imp.current / imp.total) * 100) : 0;
+  return h('div', { class: 'import-box' },
+    h('div', { class: 'head' }, h('span', { class: 'spinner' }), `Đang nhập: ${STAGE_LABEL[imp.stage] || imp.stage || '…'}`),
+    h('div', { class: 'bar' }, h('i', { style: { width: pct + '%' } })),
+    h('div', { class: 'msg' }, imp.message || ''));
+}
+
+function hintFor(msg) {
+  if (/tesseract|ocr/i.test(msg)) return 'Gợi ý: cài Tesseract bằng lệnh  winget install UB-Mannheim.TesseractOCR  hoặc xem mục OCR trong Cài đặt.';
+  if (/mobi|azw|\.doc\b|chưa được hỗ trợ/i.test(msg)) return 'Gợi ý: chuyển sách sang EPUB (Calibre) hoặc DOCX (Word) rồi nhập lại.';
+  return 'Kiểm tra file còn nguyên vẹn, không bị khóa mật khẩu, rồi thử lại.';
+}
+
+function cover(b) {
+  return h('div', { class: 'cover', style: { background: COVERS[hash(b.id) % COVERS.length] } },
+    h('span', { class: 'cfmt' }, FMT_LABEL[b.format] || b.format),
+    h('span', { class: 'ct' }, b.title));
+}
+
+function card(b) {
+  const total = Math.max(1, b.paragraphs);
+  const readParas = b.progress ? Math.min(total, estimateRead(b)) : 0;
+  const readPct = Math.round((readParas / total) * 100);
+  const tr = b.translations.find(([l]) => l === (state.settings?.target_lang || 'vi'));
+  const tags = h('div', { class: 'tags' });
+  if (tr && tr[1] > 0) tags.append(h('span', { class: 'tag' }, tr[1] >= 100 ? 'Đã dịch xong' : `Đã dịch ${tr[1]}%`));
+  if (b.ocr_pages > 0) tags.append(h('span', { class: 'tag plain' }, `OCR ${b.ocr_pages} trang`));
+
+  const menu = h('div', { class: 'menu', hidden: true });
+  const wrap = h('div', { class: 'card-menu menu-wrap' },
+    h('button', { class: 'btn btn-icon', 'aria-label': 'Menu sách', onclick: (e) => { e.stopPropagation(); closeMenus(); menu.hidden = false; } }, icon('more')), menu);
+  menu.append(
+    h('button', { onclick: (e) => { e.stopPropagation(); open(b); } }, icon('book'), 'Đọc'),
+    h('button', { onclick: (e) => { e.stopPropagation(); closeMenus(); openExportDialog(b.id, b.title); } }, icon('download'), 'Xuất…'),
+    h('hr'),
+    h('button', { class: 'danger', onclick: (e) => { e.stopPropagation(); closeMenus(); del(b); } }, icon('trash'), 'Xóa'));
+
+  const el = h('article', { class: 'card', tabindex: '0', onclick: () => open(b), onkeydown: (e) => { if (e.key === 'Enter') open(b); } },
+    cover(b), wrap,
+    h('div', { class: 'card-body' },
+      h('div', { class: 'card-title' }, b.title),
+      h('div', { class: 'card-meta' }, b.author || 'Không rõ tác giả'),
+      h('div', { class: 'card-meta' }, `${b.chapters} chương · ${fmtNum(b.words)} từ`),
+      tags,
+      h('div', { class: 'bar', title: `Đã đọc ${readPct}%` }, h('i', { style: { width: readPct + '%' } })),
+      h('div', { class: 'card-meta' }, readPct ? `Đã đọc ${readPct}%` : 'Chưa đọc')));
+  return el;
+}
+
+// Tiến độ đọc ước lượng: số đoạn trước vị trí hiện tại, chia đều theo chương (BookMeta không có số đoạn từng chương).
+function estimateRead(b) {
+  const per = b.paragraphs / Math.max(1, b.chapters);
+  return Math.round(b.progress.chapter * per + b.progress.paragraph);
+}
+
+function closeMenus() { document.querySelectorAll('.card-menu .menu').forEach((m) => { m.hidden = true; }); }
+document.addEventListener('click', closeMenus);
+
+function open(b) { closeMenus(); emit('open-book', { id: b.id }); }
+
+async function del(b) {
+  if (!await confirmBox('Xóa sách?', `Xóa "${b.title}" cùng bản dịch và vị trí đọc khỏi thư viện? Không thể hoàn tác (file gốc của bạn không bị xóa).`, 'Xóa', true)) return;
+  try { await api.deleteBook(b.id); toast('Đã xóa sách.', { kind: 'ok' }); await refreshBooks(); paint(); } catch (e) { toastError('Không xóa được', e); }
+}
+
+// ---------- nhập sách ----------
+export async function addFile() {
+  try { const p = await api.pickBookFile(); if (p) await importPaths([p]); } catch (e) { toastError('Không mở được hộp thoại', e); }
+}
+export async function addFolder() {
+  try { const p = await api.pickFolder(); if (p) await importPaths([p]); } catch (e) { toastError('Không mở được hộp thoại', e); }
+}
+
+export async function importPaths(paths) {
+  if (importing) { toast('Đang nhập một sách khác, vui lòng đợi.'); return; }
+  importing = true;
+  if (state.view !== 'library') emit('goto', { view: 'library' });
+  for (const p of paths) {
+    imp = { stage: 'read', current: 0, total: 1, message: 'Đang bắt đầu…' };
+    paint();
+    try {
+      const m = await api.importBook(p);
+      imp = null;
+      await refreshBooks();
+      toast(`Đã nhập "${m.title}".`, { kind: 'ok', action: { label: 'Đọc ngay', run: () => emit('open-book', { id: m.id }) } });
+    } catch (e) {
+      const msg = errMsg(e);
+      imp = { error: msg, hint: hintFor(msg) };
+    }
+    paint();
+  }
+  importing = false;
+}
+
+export function onImportProgress(p) {
+  if (!importing || !imp || imp.error) return;
+  imp = { ...p };
+  if (state.view === 'library') {
+    // cập nhật nhẹ, không vẽ lại cả lưới
+    const box = document.querySelector('.import-box');
+    if (box) box.replaceWith(importBox()); else paint();
+  }
+}
+
+/** Gắn một lần: vùng kéo-thả toàn màn hình (hiệu ứng DOM) + sự kiện file-dropped. */
+export function setupDrop() {
+  const dz = $('#dropzone');
+  let depth = 0;
+  window.addEventListener('dragenter', (e) => { if (e.dataTransfer?.types?.includes('Files')) { depth++; dz.hidden = false; } });
+  window.addEventListener('dragleave', () => { depth = Math.max(0, depth - 1); if (!depth) dz.hidden = true; });
+  window.addEventListener('drop', () => { depth = 0; dz.hidden = true; });
+  api.onFileDropped(({ paths }) => { dz.hidden = true; if (paths?.length) importPaths(paths); });
+  api.onImportProgress(onImportProgress);
+}

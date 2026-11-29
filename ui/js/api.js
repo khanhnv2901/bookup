@@ -1,0 +1,85 @@
+// Lớp bọc duy nhất giữa UI và backend (hợp đồng: docs/DESIGN.md §7.3–7.4).
+// Có window.__TAURI__ → gọi Tauri thật. Không có → dùng js/mock.js (xem UI bằng trình duyệt thường).
+
+const T = typeof window !== 'undefined' ? window.__TAURI__ : undefined;
+export const isMock = !(T && T.core && typeof T.core.invoke === 'function');
+
+let mockMod = null;
+async function mock() {
+  if (!mockMod) mockMod = await import('./mock.js');
+  return mockMod;
+}
+
+/** Gọi command; tham số camelCase. Lỗi luôn được ném dưới dạng Error có message tiếng Việt. */
+async function call(cmd, args = {}) {
+  try {
+    if (!isMock) return await T.core.invoke(cmd, args);
+    return await (await mock()).invoke(cmd, args);
+  } catch (e) {
+    throw e instanceof Error ? e : new Error(typeof e === 'string' ? e : JSON.stringify(e));
+  }
+}
+
+/** Đăng ký sự kiện; callback nhận thẳng payload. Trả về hàm hủy đăng ký. */
+async function on(event, cb) {
+  if (!isMock) return T.event.listen(event, (e) => cb(e.payload));
+  return (await mock()).listen(event, cb);
+}
+
+export const api = {
+  // ---- cài đặt & môi trường ----
+  getSettings: () => call('get_settings'),
+  saveSettings: (settings) => call('save_settings', { settings }),
+  ocrStatus: () => call('ocr_status'),
+  ttsVoices: () => call('tts_voices'),
+  // ---- thư viện ----
+  listBooks: () => call('list_books'),
+  pickBookFile: () => call('pick_book_file'),
+  pickFolder: () => call('pick_folder'),
+  importBook: (path) => call('import_book', { path }),
+  getBook: (id) => call('get_book', { id }),
+  deleteBook: (id) => call('delete_book', { id }),
+  saveProgress: (id, chapter, paragraph) => call('save_progress', { id, chapter, paragraph }),
+  // ---- dịch ----
+  getTranslation: (id, lang) => call('get_translation', lang ? { id, lang } : { id }),
+  translateChapter: (id, chapter) => call('translate_chapter', { id, chapter }),
+  translateBook: (id) => call('translate_book', { id }),
+  cancelTranslation: () => call('cancel_translation'),
+  // GIẢ ĐỊNH NGOÀI HỢP ĐỒNG §7.3 (cho nút "Thử dịch" ở Cài đặt): translate_text { text } -> string
+  translateText: (text) => call('translate_text', { text }),
+  // ---- sách nói ----
+  ttsSpeak: (text, voice) => call('tts_speak', voice ? { text, voice } : { text }),
+  exportFormats: () => call('export_formats'),
+  exportBook: (id, format, mode) => call('export_book', { id, format, mode }),
+  exportAudiobook: (id, mode, voice) => call('export_audiobook', voice ? { id, mode, voice } : { id, mode }),
+  cancelAudiobook: () => call('cancel_audiobook'),
+  // ---- hệ thống ----
+  revealPath: (path) => call('reveal_path', { path }),
+  setWindowTitle: (title) => call('set_window_title', { title }),
+
+  // ---- sự kiện ----
+  onImportProgress: (cb) => on('import-progress', cb),
+  onTranslateProgress: (cb) => on('translate-progress', cb),
+  onTranslateDone: (cb) => on('translate-done', cb),
+  onAudiobookProgress: (cb) => on('audiobook-progress', cb),
+  onAudiobookDone: (cb) => on('audiobook-done', cb),
+  onFileDropped: (cb) => on('file-dropped', cb),
+};
+
+/**
+ * Tạo đối tượng phát tiếng từ kết quả tts_speak { mime, base64 }.
+ * Trả về thứ giống HTMLAudioElement: play() → Promise, pause(), onended, onerror, playbackRate.
+ * Mock trả mime 'application/x-mock-speech' → phát bằng speechSynthesis (trong mock.js).
+ */
+export async function makeAudio(res) {
+  if (res.mime === 'application/x-mock-speech') return (await mock()).createMockAudio(res.base64);
+  const bin = atob(res.base64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const url = URL.createObjectURL(new Blob([bytes], { type: res.mime }));
+  const a = new Audio(url);
+  a.preload = 'auto';
+  a.addEventListener('ended', () => URL.revokeObjectURL(url), { once: true });
+  a._url = url;
+  return a;
+}

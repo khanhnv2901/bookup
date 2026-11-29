@@ -1,0 +1,63 @@
+// Điểm vào: khởi động, điều hướng giữa các màn hình, phím tắt toàn cục.
+import { api, isMock } from './api.js';
+import { state, on } from './state.js';
+import { applyTheme } from './chrome.js';
+import { renderLibrary, setupDrop } from './library.js';
+import { renderReader, openBook, leaveReader, setupTranslateEvents, stepChapter } from './reader.js';
+import { renderSettings } from './settings.js';
+import { setupPlayerEvents, paint as paintPlayer, stopPlayback, playPause, isPlayerOpen } from './player.js';
+import { setupDisguise, toggleBoss, cycleSkin, exitSkin, isSkinActive } from './disguise.js';
+import { toastError, isTyping, $ } from './util.js';
+
+async function show(view, opts = {}) {
+  const leaving = state.view;
+  if (leaving === 'reader' && view !== 'reader') leaveReader();
+  if (view === 'settings' && leaving !== 'settings') state.prevView = leaving;
+  state.view = view;
+  const host = $('#app');
+  if (view === 'library') { stopPlayback(); await renderLibrary(host); }
+  else if (view === 'reader') renderReader(host, opts);
+  else if (view === 'settings') await renderSettings(host);
+  paintPlayer();
+}
+
+async function boot() {
+  applyTheme(state.theme);
+  try { state.settings = await api.getSettings(); } catch (e) { toastError('Không đọc được cài đặt', e); }
+  setupDrop();
+  setupTranslateEvents();
+  setupPlayerEvents();
+  setupDisguise();
+  on('goto', ({ view, ...opts }) => show(view, opts));
+  on('open-book', ({ id }) => openBook(id));
+  document.addEventListener('keydown', onKey, true);
+  window.addEventListener('beforeunload', leaveReader);
+  await show('library');
+  if (isMock) console.info('[BookUp] Chạy với dữ liệu mô phỏng (không có window.__TAURI__).');
+}
+
+function modalOpen() { return !!$('#modals').firstChild; }
+
+function onKey(e) {
+  // Phím sếp: ` hoặc F12 — luôn hoạt động, kể cả khi đang gõ chữ
+  if ((e.key === '`' || e.code === 'Backquote' || e.key === 'F12') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    e.preventDefault(); e.stopPropagation();
+    if (!e.repeat) toggleBoss();
+    return;
+  }
+  if (e.ctrlKey && e.shiftKey && (e.key === 'D' || e.key === 'd')) { e.preventDefault(); cycleSkin(); return; }
+  const skin = isSkinActive();
+  if (state.panic) return;               // màn hình panic: chỉ phím sếp có tác dụng
+  if (e.key === 'Escape' && skin) { e.preventDefault(); exitSkin(); return; }
+  if (isTyping(e) || modalOpen() || e.ctrlKey || e.metaKey || e.altKey) return;
+  if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && (skin || state.view === 'reader') && state.book) {
+    e.preventDefault(); stepChapter(e.key === 'ArrowRight' ? 1 : -1); return;
+  }
+  if (e.key === ' ' && (skin || (state.view === 'reader' && isPlayerOpen()))) {
+    const tag = e.target.tagName;
+    if (!skin && (tag === 'BUTTON' || tag === 'A')) return;
+    e.preventDefault(); playPause();
+  }
+}
+
+boot().catch((e) => { console.error(e); toastError('Khởi động thất bại', e); });

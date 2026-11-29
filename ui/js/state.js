@@ -1,0 +1,70 @@
+// Trạng thái dùng chung + bus sự kiện nội bộ của UI.
+import { store } from './util.js';
+
+export const state = {
+  view: 'library',        // library | reader | settings
+  prevView: 'library',
+  settings: null,
+  books: [],              // BookMeta[]
+  book: null,             // Book đang đọc
+  translation: null,      // Translation (lang đích) của sách đang đọc
+  chapter: 0,
+  activePara: -1,         // đoạn đang được đọc to (chỉ số trong chương)
+  mode: store.get('mode', 'original'),     // original | translated | bilingual
+  theme: store.get('theme', 'light'),      // light | sepia | dark
+  fontSize: store.get('fontSize', 19),
+  tocOpen: store.get('tocOpen', true),
+  skin: null,             // id skin đang bật
+  panic: false,
+  translating: null,      // { bookId, done, total, message } khi "Dịch cả sách" đang chạy
+};
+
+const handlers = new Map();
+export function on(evt, fn) {
+  if (!handlers.has(evt)) handlers.set(evt, new Set());
+  handlers.get(evt).add(fn);
+  return () => handlers.get(evt).delete(fn);
+}
+export function emit(evt, data) {
+  (handlers.get(evt) || []).forEach((fn) => { try { fn(data); } catch (e) { console.error(e); } });
+}
+
+// ---------- nội dung chương theo chế độ xem ----------
+export function chapterOriginal(ci = state.chapter) {
+  return state.book?.chapters[ci]?.paragraphs || [];
+}
+export function chapterTranslated(ci = state.chapter) {
+  return state.translation?.chapters?.[ci] || [];
+}
+export function chapterTitle(ci = state.chapter, mode = state.mode) {
+  const orig = state.book?.chapters[ci]?.title || '';
+  if (mode === 'original') return orig;
+  return state.translation?.chapter_titles?.[ci] || orig;
+}
+export function isChapterTranslated(ci) {
+  const t = chapterTranslated(ci);
+  return t.length > 0 && t.every(Boolean);
+}
+export function hasAnyTranslation(ci = state.chapter) {
+  return chapterTranslated(ci).some(Boolean);
+}
+
+/** Danh sách đoạn "phẳng" cho skin: 1-1 với đoạn gốc; chế độ dịch/song ngữ dùng bản dịch (thiếu thì lấy gốc). */
+export function skinParagraphs(ci = state.chapter) {
+  const o = chapterOriginal(ci);
+  if (state.mode === 'original') return o.slice();
+  const t = chapterTranslated(ci);
+  return o.map((p, i) => t[i] || p);
+}
+
+/** Văn bản + giọng cho TTS của đoạn i, theo chế độ đang xem. */
+export function ttsItem(ci, i) {
+  const o = chapterOriginal(ci)[i];
+  const t = chapterTranslated(ci)[i];
+  const translated = state.mode !== 'original' && !!t;
+  return {
+    text: translated ? t : o,
+    translated,
+    voice: translated ? state.settings?.tts_voice : state.settings?.tts_voice_original,
+  };
+}
