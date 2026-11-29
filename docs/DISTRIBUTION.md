@@ -59,6 +59,7 @@ Thiết kế CI hỗ trợ cả hai trường hợp: nếu secret ký số có m
 | id | Tên hiển thị | Dùng cho | Kích thước ước lượng | Khi nào gợi ý tải |
 |----|--------------|----------|----------------------|-------------------|
 | `voice-vieneu` | Giọng đọc tiếng Việt VieNeu | Sách nói (§ `TTS-VieNeu.md`) | runtime ~150–250 MB + mô hình (Turbo ~vài trăm MB, Nano ~282 MB) | Lần đầu bấm 🎧, hoặc trong wizard |
+| `voice-en-kokoro` | Giọng đọc tiếng Anh Kokoro | Sách nói tiếng Anh (docs/TTS-Kokoro.md) | ~192 MB (`kokoro-v1.0.fp16.onnx` + `voices-v1.0.bin`) | Lần đầu bấm 🎧 ở sách tiếng Anh (S8) |
 | `ocr-latin` | Nhận diện chữ (Anh, Pháp, Đức...) | Sách scan chữ Latin | ~10–15 MB | Lần đầu nhập sách scan |
 | `ocr-cjk` | Nhận diện chữ Trung/Nhật/Hàn | Sách scan CJK | ~20–60 MB | Khi OCR phát hiện ít chữ Latin hoặc người dùng chọn ngôn ngữ CJK |
 
@@ -114,6 +115,8 @@ Trên máy người dùng: app tải gói → giải nén vào `<data>/component
 
 **Triển khai (`voice-pack.yml` + `.github/scripts/build_pack.py`, `make_manifest.py`):**
 - Python: python-build-standalone 3.12 `install_only` (bản mới nhất của release `astral-sh/python-build-standalone`); pip cài `vieneu==3.8.5`. macOS Intel ghim thêm `numba==0.62.1 llvmlite==0.45.1` vì numba mới nhất không còn wheel x86_64.
+- Gói runtime còn có `kokoro-onnx==0.6.1` (cùng Python với `vieneu`; engine Kokoro do S8 làm). Smoke test `import kokoro_onnx` và phiên âm bằng espeak-ng đi kèm wheel `espeakng-loader` (không cần cài gì vào hệ thống) trên cả 4 nền tảng. Thư mục `LICENSES/` trong gói: báo cáo `pip-licenses` (md + json), file LICENSE từng gói, và `espeak-ng.COPYING.txt` (GPL-3.0-or-later; wheel không kèm giấy phép nên CI tải từ nguồn chính thức).
+- Thành phần `voice-en-kokoro` (`build_pack.py kokoro`): tải 2 file mô hình từ release `model-files-v1.1` của kokoro-onnx, kiểm sha256 ghim sẵn trong script (lệch → CI lỗi), đóng `tar.zst` mirror trên Release của BookUp, cài vào `components/voice-en-kokoro/`; khóa nền tảng `any`.
 - Kiểm thử khói: `--fake` (bắt buộc) và tổng hợp thật mô hình Nano (tải ~280 MB; chỉ cảnh báo nếu hỏng vì lỗi mạng Hugging Face).
 - Job `publish` sinh `components.json`, ký bằng `tauri signer sign` nếu có secret `TAURI_SIGNING_PRIVATE_KEY` (không có → cảnh báo, manifest không ký, app sẽ từ chối), rồi tạo/cập nhật Release `release_tag`. Push lên `main` (đổi sidecar/script) chỉ kiểm tra dựng; phát hành thật chỉ khi chạy thủ công (`workflow_dispatch`, tùy chọn `draft`).
 - Gói `ocr-latin`: tải `text-detection.onnx` / `text-recognition.onnx` từ bucket của dự án `ocrs`, chuyển sang `.rten` bằng `rten-convert` và đóng gói **cả hai định dạng** (host cũ của `.rten` đã trả 403). `rten` 0.28 mặc định chỉ nạp `.onnx`; nạp `.rten` cần bật feature `rten_format` (đã kiểm chứng cả hai).

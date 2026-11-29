@@ -21,6 +21,12 @@ import urllib.error
 import socket
 
 VIENEU_VERSION = "3.8.5"
+KOKORO_ONNX_VERSION = "0.6.1"  # docs/TTS-Kokoro.md §4: cùng Python với vieneu
+KOKORO_BASE = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/"
+KOKORO_FILES = {  # sha256 ghim sẵn (kiểm 2026-11-29)
+    "kokoro-v1.0.fp16.onnx": "f3a290d384fbb27966d462905c71a46cef9e5fd00516b40df32a0b4afe77ac96",
+    "voices-v1.0.bin": "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d",
+}
 PBS_REPO = "astral-sh/python-build-standalone"
 TRIPLES = {
     "windows-x86_64": "x86_64-pc-windows-msvc",
@@ -146,6 +152,75 @@ def smoke(root, sidecar, fake, mode="v3nano", timeout=900):
         shutil.rmtree(env["HF_HOME"], ignore_errors=True)
 
 
+KOKORO_CHECK = """
+import kokoro_onnx, espeakng_loader, os, sys
+lib, data = espeakng_loader.get_library_path(), espeakng_loader.get_data_path()
+assert os.path.exists(lib), lib
+assert os.path.isdir(data), data
+from kokoro_onnx.tokenizer import Tokenizer
+ph = Tokenizer().phonemize("Hello world, this is a test.", "en-us")
+assert ph and len(ph) > 10, repr(ph)
+print("kokoro_onnx import OK; espeak-ng đi kèm:", os.path.basename(lib), "->", ph)
+"""
+
+
+def kokoro_check(root):
+    """import kokoro_onnx + espeak-ng chạy được từ wheel espeakng-loader, không cần cài gì vào hệ thống."""
+    env = {k: v for k, v in os.environ.items() if k not in ("ESPEAK_DATA_PATH", "PHONEMIZER_ESPEAK_LIBRARY")}
+    run([py_exe(root), "-I", "-X", "utf8", "-c", KOKORO_CHECK], env=env)
+
+
+def write_licenses(root):
+    """Báo cáo giấy phép của mọi gói Python trong runtime + file LICENSE (espeak-ng có thể là GPL-3.0)."""
+    out = os.path.join(root, "LICENSES")
+    os.makedirs(os.path.join(out, "files"), exist_ok=True)
+    run([sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "pip-licenses"])
+    base = [sys.executable, "-m", "piplicenses", "--python", py_exe(root), "--with-urls", "--with-system"]
+    run(base + ["--format=markdown", "--output-file", os.path.join(out, "pip-licenses.md")])
+    run(base + ["--format=json", "--with-license-file", "--no-license-path", "--output-file", os.path.join(out, "pip-licenses.json")])
+    data = json.load(open(os.path.join(out, "pip-licenses.json"), encoding="utf-8"))
+    n = 0
+    for d in data:
+        text = d.get("LicenseText") or ""
+        if text and text != "UNKNOWN":
+            safe = "".join(c if c.isalnum() or c in "-_." else "_" for c in f"{d['Name']}-{d['Version']}")
+            with open(os.path.join(out, "files", safe + ".LICENSE.txt"), "w", encoding="utf-8") as f:
+                f.write(text)
+            n += 1
+    # Wheel espeakng-loader không kèm file giấy phép: lấy văn bản GPL của espeak-ng từ nguồn chính thức.
+    for name, url in (("espeak-ng.COPYING.txt", "https://raw.githubusercontent.com/espeak-ng/espeak-ng/master/COPYING"),):
+        http(url, os.path.join(out, "files", name))
+        if os.path.getsize(os.path.join(out, "files", name)) < 1000:
+            sys.exit(f"{name} quá nhỏ — tải giấy phép espeak-ng thất bại")
+    with open(os.path.join(out, "README.txt"), "w", encoding="utf-8") as f:
+        f.write("Giấy phép của các thành phần trong gói giọng đọc BookUp.\n"
+                "- pip-licenses.md / .json: báo cáo giấy phép các gói Python (kèm URL).\n"
+                "- files/: nội dung file LICENSE của từng gói (nếu gói cung cấp).\n"
+                "- espeak-ng (đi kèm wheel espeakng-loader, phát âm cho Kokoro) thuộc GPL-3.0-or-later: xem files/espeak-ng.COPYING.txt; mã nguồn: https://github.com/espeak-ng/espeak-ng và https://github.com/thewh1teagle/espeakng-loader\n"
+                "- Python: giấy phép PSF (python-build-standalone, astral-sh).\n")
+    print(f"LICENSES: {len(data)} gói, {n} file LICENSE")
+    miss = [d["Name"] for d in data if d["Name"].lower() in ("espeakng-loader", "kokoro-onnx") and not d.get("LicenseText")]
+    if miss:
+        print("::warning::Thiếu file LICENSE cho:", miss)
+
+
+def build_kokoro(a):
+    work = os.path.abspath(os.path.join(a.out, "_work-kokoro"))
+    shutil.rmtree(work, ignore_errors=True)
+    os.makedirs(work)
+    for name, sha in KOKORO_FILES.items():
+        dest = os.path.join(work, name)
+        http(KOKORO_BASE + name, dest)
+        got = sha256_file(dest)
+        if got != sha:
+            sys.exit(f"{name}: sha256 {got} khác bản ghim {sha} — nguồn đã đổi, cần kiểm tra lại")
+    with open(os.path.join(work, "README.txt"), "w", encoding="utf-8") as f:
+        f.write("Mô hình Kokoro-82M (ONNX fp16) và bộ giọng, từ https://github.com/thewh1teagle/kokoro-onnx (model-files-v1.1). Giấy phép mô hình: Apache-2.0.\n")
+    os.makedirs(a.out, exist_ok=True)
+    write_tar_zst(work, os.path.join(a.out, "voice-en-kokoro"))
+    shutil.rmtree(work, ignore_errors=True)
+
+
 def build_voice(a):
     triple = TRIPLES[a.platform]
     token = os.environ.get("GITHUB_TOKEN")
@@ -161,8 +236,10 @@ def build_voice(a):
     py = py_exe(work)
     # macOS Intel: numba mới nhất không còn wheel x86_64 (kéo theo biên dịch llvmlite) → ghim bản còn wheel.
     extra = PLATFORM_PINS.get(a.platform, [])
-    run([py, "-m", "pip", "install", "--disable-pip-version-check", "--no-warn-script-location", "--no-cache-dir", f"vieneu=={VIENEU_VERSION}", *extra])
+    run([py, "-m", "pip", "install", "--disable-pip-version-check", "--no-warn-script-location", "--no-cache-dir", f"vieneu=={VIENEU_VERSION}", f"kokoro-onnx=={KOKORO_ONNX_VERSION}", *extra])
     run([py, "-I", "-c", "import vieneu;print('vieneu import OK')"])
+    kokoro_check(work)
+    write_licenses(work)
     sidecar = os.path.join(work, "vieneu_server.py")
     shutil.copy(os.path.join(os.path.dirname(__file__), "..", "..", "sidecar", "vieneu_server.py"), sidecar)
     with open(os.path.join(work, "PACK-INFO.json"), "w") as f:
@@ -212,10 +289,12 @@ def main():
     v.add_argument("--out", required=True)
     v.add_argument("--real-smoke", action="store_true")
     v.add_argument("--strict-smoke", action="store_true")
+    k = sub.add_parser("kokoro")
+    k.add_argument("--out", required=True)
     o = sub.add_parser("ocr")
     o.add_argument("--out", required=True)
     a = ap.parse_args()
-    build_voice(a) if a.cmd == "voice" else build_ocr(a)
+    {"voice": build_voice, "ocr": build_ocr, "kokoro": build_kokoro}[a.cmd](a)
 
 
 if __name__ == "__main__":

@@ -24,7 +24,7 @@ on:
       - sidecar/vieneu_server.py
       - .github/workflows/voice-pack.yml
       - .github/scripts/build_pack.py
-    branches: [main]
+    branches: [main, claude/amazing-neumann-44ca53]  # TẠM
 
 permissions:
   contents: write
@@ -79,10 +79,28 @@ jobs:
             dist/ocr-latin.json
           if-no-files-found: error
 
+  kokoro:
+    # Mô hình Kokoro: tải từ release kokoro-onnx, kiểm sha256 ghim sẵn, mirror lên Release của BookUp.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install zstandard
+      - run: python .github/scripts/build_pack.py kokoro --out dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pack-kokoro
+          path: |
+            dist/voice-en-kokoro.tar.zst
+            dist/voice-en-kokoro.json
+          if-no-files-found: error
+
   publish:
     # push lên main chỉ để kiểm tra dựng được; phát hành thật chỉ khi chạy thủ công.
     if: github.event_name == 'workflow_dispatch'
-    needs: [voice, ocr]
+    needs: [voice, ocr, kokoro]
     runs-on: ubuntu-22.04
     env:
       TAG: ${{ inputs.release_tag || 'components' }}

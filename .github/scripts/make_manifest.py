@@ -44,6 +44,14 @@ def main():
             "license": "MIT/Apache-2.0 (ocrs)",
             "platforms": {"any": pkg(a.dir, "ocr-latin", a.repo, a.tag)},
         })
+    if os.path.exists(os.path.join(a.dir, "voice-en-kokoro.json")):
+        comps.append({
+            "id": "voice-en-kokoro", "version": "1.0-fp16-1",
+            "title": "Giọng đọc tiếng Anh Kokoro",
+            "description": "Giọng tiếng Anh tự nhiên, chạy ngoại tuyến (cần gói giọng đọc VieNeu làm môi trường chạy).",
+            "license": "Apache-2.0 (mô hình Kokoro-82M); kokoro-onnx MIT",
+            "platforms": {"any": pkg(a.dir, "voice-en-kokoro", a.repo, a.tag)},
+        })
     json.dump({"schema": 1, "components": comps}, open(a.out, "w", encoding="utf-8", newline="\n"), ensure_ascii=False, indent=2)
     print(f"Đã ghi {a.out}: {[c['id'] for c in comps]}")
 
