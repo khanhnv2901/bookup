@@ -4,6 +4,12 @@ export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
 /** Tạo phần tử DOM: h('div', {class:'a', onclick}, 'text', child) */
+// `el.append(cond ? node : null)` mặc định in chữ "null" ra màn hình; bỏ qua null/undefined/false như h() vẫn làm.
+const nativeAppend = Element.prototype.append;
+Element.prototype.append = function append(...nodes) {
+  return nativeAppend.apply(this, nodes.filter((n) => n != null && n !== false));
+};
+
 export function h(tag, attrs, ...kids) {
   const el = document.createElement(tag);
   if (attrs) {

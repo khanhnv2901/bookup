@@ -6,6 +6,7 @@ use bookup_core::{
     components::{ComponentInfo, Progress},
     export::{self, FormatInfo},
     import::{self, SUPPORTED_EXTENSIONS},
+    library::{self, Library},
     model::resolve_content,
     ocr::{self, OcrStatus},
     translate::{self, Translator},
@@ -346,6 +347,106 @@ pub async fn component_remove(state: State<'_, AppState>, id: String) -> Res<u64
 #[tauri::command]
 pub fn first_run(state: State<'_, AppState>) -> bool {
     !state.library.root().join("settings.json").exists()
+}
+
+// ---------- vị trí thư viện (docs/DISTRIBUTION.md §5 bước 2) ----------
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LibraryInfo {
+    root: String,
+    default_root: String,
+    is_default: bool,
+    files: usize,
+    bytes: u64,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct LibraryMoveDone {
+    ok: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<String>,
+    root: String,
+    leftover: usize,
+}
+
+#[tauri::command]
+pub async fn library_info(state: State<'_, AppState>) -> Res<LibraryInfo> {
+    let root = state.library.root().to_path_buf();
+    let default_root = Library::default_root();
+    let r2 = root.clone();
+    let (files, bytes) = tokio::task::spawn_blocking(move || library::dir_usage(&r2)).await.map_err(join_err)?;
+    Ok(LibraryInfo {
+        is_default: library::same_path(&root, &default_root),
+        root: root.to_string_lossy().into_owned(),
+        default_root: default_root.to_string_lossy().into_owned(),
+        files,
+        bytes,
+    })
+}
+
+/// Di chuyển thư viện sang `path` (chạy nền): `library-move-progress` rồi `library-move-done`.
+/// Xong thì UI mời khởi động lại app (`restart_app`) để dùng thư mục mới.
+#[tauri::command]
+pub fn library_move(app: AppHandle, state: State<'_, AppState>, path: String) -> Res<()> {
+    if state.library_moving.load(Ordering::SeqCst) {
+        return Err("Đang di chuyển thư viện, vui lòng chờ.".into());
+    }
+    if state.vieneu_installing.load(Ordering::Relaxed) || busy(&state).is_some() {
+        return Err("Đang tải/cài thành phần. Hãy chờ xong hoặc hủy rồi thử lại.".into());
+    }
+    let from = state.library.root().to_path_buf();
+    let to = PathBuf::from(path.trim());
+    library::check_target(&from, &to).map_err(aerr)?;
+    if state.library_moving.swap(true, Ordering::SeqCst) {
+        return Err("Đang di chuyển thư viện, vui lòng chờ.".into());
+    }
+    state.cancel_library_move.store(false, Ordering::SeqCst);
+    // Giải phóng file đang mở (sidecar VieNeu giữ venv/log trong thư viện).
+    state.vieneu.shutdown();
+    tauri::async_runtime::spawn(async move {
+        let handle = app.clone();
+        let (f, t) = (from.clone(), to.clone());
+        let result = tokio::task::spawn_blocking(move || {
+            let st = handle.state::<AppState>();
+            library::move_library(
+                &f,
+                &t,
+                &Library::default_root(),
+                &|p| {
+                    let _ = handle.emit("library-move-progress", p);
+                },
+                &st.cancel_library_move,
+            )
+        })
+        .await;
+        let done = match result {
+            Ok(Ok(rep)) => {
+                LibraryMoveDone { ok: true, error: None, root: to.to_string_lossy().into_owned(), leftover: rep.leftover }
+            }
+            Ok(Err(e)) => {
+                LibraryMoveDone { ok: false, error: Some(aerr(e)), root: from.to_string_lossy().into_owned(), leftover: 0 }
+            }
+            Err(e) => {
+                LibraryMoveDone { ok: false, error: Some(join_err(e)), root: from.to_string_lossy().into_owned(), leftover: 0 }
+            }
+        };
+        app.state::<AppState>().library_moving.store(false, Ordering::SeqCst);
+        let _ = app.emit("library-move-done", done);
+    });
+    Ok(())
+}
+
+#[tauri::command]
+pub fn library_move_cancel(state: State<'_, AppState>) {
+    state.cancel_library_move.store(true, Ordering::SeqCst);
+}
+
+/// Khởi động lại app (sau khi đổi thư mục thư viện).
+#[tauri::command]
+pub fn restart_app(app: AppHandle) {
+    app.restart()
 }
 
 // ---------- thư viện ----------

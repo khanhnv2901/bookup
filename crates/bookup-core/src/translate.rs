@@ -8,11 +8,23 @@ use anyhow::{anyhow, bail, Context, Result};
 use serde_json::{json, Value};
 use std::time::Duration;
 
+/// Biến môi trường bật nhà cung cấp `fake` (chỉ test).
+pub const FAKE_ENV: &str = "BOOKUP_TEST_FAKE_TRANSLATOR";
+
 #[derive(Clone)]
 pub enum Provider {
     Google,
-    Claude { key: String, model: String },
-    OpenAi { base: String, key: String, model: String },
+    Claude {
+        key: String,
+        model: String,
+    },
+    OpenAi {
+        base: String,
+        key: String,
+        model: String,
+    },
+    /// Chỉ cho test đầu-cuối (cần đặt `BOOKUP_TEST_FAKE_TRANSLATOR`): thêm tiền tố "[<ngôn ngữ>] " vào từng đoạn, không cần mạng.
+    Fake,
 }
 
 #[derive(Clone)]
@@ -62,6 +74,12 @@ impl Translator {
                     model: s.openai_model.trim().to_string(),
                 }
             }
+            "fake" => {
+                if std::env::var_os(FAKE_ENV).is_none() {
+                    bail!("Nhà cung cấp \"fake\" chỉ dùng trong test (cần đặt biến môi trường {FAKE_ENV}).");
+                }
+                Provider::Fake
+            }
             _ => Provider::Google,
         };
         let client = reqwest::Client::builder()
@@ -76,6 +94,7 @@ impl Translator {
             Provider::Google => "Google Translate",
             Provider::Claude { .. } => "Claude",
             Provider::OpenAi { .. } => "OpenAI-compatible",
+            Provider::Fake => "Fake (test)",
         }
     }
 
@@ -144,6 +163,7 @@ impl Translator {
                 Provider::Google => self.google(paragraphs).await,
                 Provider::Claude { key, model } => self.claude(key, model, paragraphs).await,
                 Provider::OpenAi { base, key, model } => self.openai(base, key, model, paragraphs).await,
+                Provider::Fake => Ok(paragraphs.iter().map(|p| format!("[{}] {p}", self.target)).collect()),
             };
             match r {
                 Ok(v) => return Ok(v),

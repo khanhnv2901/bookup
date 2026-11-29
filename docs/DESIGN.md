@@ -121,7 +121,7 @@ Chỗ lệch / quyết định so với thiết kế gốc:
 - **Cửa sổ** thêm `minWidth/minHeight` (900×600); `bundle.active = false` (chưa có installer); `csp: null` (frontend tĩnh nội bộ, không tải script ngoài).
 - **Crate**: `bookup-app` có `[lib]` (`bookup_app_lib`) + `[[bin]]` để `main.rs` chỉ gọi `run()`. `tauri-plugin-dialog` kéo theo `tauri-plugin-fs` (phụ thuộc bắc cầu, không cấp quyền fs cho frontend).
 - Icon tạo bằng `src-tauri/icons/make_icons.py` (Python thuần), có thể thay bằng icon thật.
-- Thư viện dùng `Library::default_root()` (`%APPDATA%\BookUp`), không dùng `app_data_dir` của Tauri, để CLI và app chung dữ liệu.
+- Thư viện dùng `Library::configured_root()` (mặc định `%APPDATA%\BookUp`, đổi được — xem §3.4), không dùng `app_data_dir` của Tauri, để CLI và app chung dữ liệu.
 
 
 ### 3.3 Trạng thái sau thay Edge bằng VieNeu (2026-11-29)
@@ -136,6 +136,14 @@ Edge TTS đã bị xóa (cùng `tokio-tungstenite`, `hex`); sách nói dùng Vie
 - **CI**: `.github/workflows/ci.yml` (fmt, clippy `-D warnings`, test, build app) trên windows-latest / macos-latest / ubuntu-22.04. Repo nay có `rustfmt.toml` (`max_width = 130`) và toàn bộ code đã được `cargo fmt`.
 
 ---
+
+### 3.4 Trạng thái sau S9 (dọn việc còn thiếu + test đầu-cuối, 2026-11-29)
+
+- **Đổi thư mục thư viện** (DISTRIBUTION §5 bước 2): `Library::configured_root()` đọc `<dữ liệu mặc định>/location.json` (`{"root": "..."}`; biến `BOOKUP_DEFAULT_ROOT` đổi thư mục mặc định, dùng cho chạy thử cô lập/portable). `library::move_library` sao chép → kiểm kích thước từng file → ghi `location.json` → rồi mới xóa bản cũ; lỗi/hủy trước bước ghi vị trí thì bản cũ còn nguyên và phần đã chép được dọn. Chép **cả** thư mục dữ liệu (sách, bản dịch, `settings.json`, thành phần đã tải, venv VieNeu). Command `library_info`, `library_move` (nền; sự kiện `library-move-progress` / `library-move-done`), `library_move_cancel`, `restart_app`; app khởi động lại sau khi chuyển. UI: bước "Thư viện" trong wizard (sau Chào mừng; đổi xong app khởi động lại rồi quay đúng bước Giọng đọc nhờ khóa localStorage) và Cài đặt › Thư viện. **Lưu ý:** venv Python do "Cài VieNeu (nâng cao)" tạo có đường dẫn tuyệt đối nên có thể phải cài lại sau khi chuyển; gói dựng sẵn (`components/`) thì không.
+- **Giọng Windows**: `winrt::speak_wav` khớp giọng theo id → tên đúng → tên không phân biệt hoa/thường (bỏ tiền tố "Microsoft ") → tên chứa chuỗi; chỉ khi không có tên mới chọn theo ngôn ngữ. `SystemVoice` có thêm `id`. Test `tests/windows_voices.rs` (Windows, cần ≥ 2 giọng cùng ngôn ngữ) xác nhận hai giọng cho âm thanh khác nhau; đã kiểm lại trong app thật qua `tts_speak` (David/Zira/Mark ra ba âm thanh khác nhau).
+- **Kéo-thả và "Mở bằng"** kiểm chứng trên bản build thật: kéo file `.txt` từ Explorer thật (chuột thật, OLE drop) vào cửa sổ → nhập đúng; chạy `bookup-app.exe <file.epub>` khi app đang chạy (single-instance) và khi chưa chạy (khởi động lạnh) đều mở đúng sách. **Chưa** thử qua bộ cài NSIS (môi trường tự động chặn việc cài lên máy).
+- **Test đầu-cuối** `crates/bookup-core/tests/e2e.rs` (không cần mạng, cần Python cho sidecar `--fake`): tạo EPUB + PDF → nhập → dịch bằng provider `fake` → sidecar `--fake` ra MP3 → xuất 14 định dạng × 3 chế độ, kiểm cấu trúc (zip/epub nhập lại được/xlsx/json/eml…) → di chuyển thư viện và mở lại. Provider `fake` chỉ bật khi đặt `BOOKUP_TEST_FAKE_TRANSLATOR`; thiếu biến này thì bị từ chối.
+- **Lỗi UX đã sửa khi rà bản build**: (1) `ui/js/settings.js` có chuỗi JS bị xuống dòng giữa chừng (`split('⏎')`) nên không nạp được như ES module; (2) chữ "null" hiện trong hộp thoại (`el.append(cond ? node : null)`) — `Element.append` được bao để bỏ null/false; (3) hộp thoại "Cần tải voice-vieneu" khi chưa lấy được manifest — nay ghi "giọng đọc tiếng Việt"; (4) hộp thoại xác nhận không xuống dòng (`white-space: pre-line`).
 
 ## 4. Mô hình dữ liệu (`model.rs`)
 
