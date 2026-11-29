@@ -1,0 +1,228 @@
+// Thành phần tải thêm (docs/DISTRIBUTION.md §4–6): trạng thái dùng chung, hộp thoại "cần tải", thẻ trong Cài đặt.
+import { api } from './api.js';
+import { h, clear, icon, toast, errMsg, confirmBox, $ } from './util.js';
+
+export const VOICE_ID = 'voice-vieneu';
+export const OCR_ID = 'ocr-latin';
+
+/** Trạng thái dùng chung giữa wizard, hộp thoại và màn hình Thành phần. */
+export const comp = { list: [], installing: null, progress: null, error: null, platform: '', loaded: false };
+const subs = new Set();
+const waiters = new Map(); // id -> [{ resolve }]
+let wired = false;
+
+export function onChange(fn) { subs.add(fn); return () => subs.delete(fn); }
+function notify() { subs.forEach((f) => { try { f(comp); } catch (e) { console.error(e); } }); }
+
+export async function initComponents() {
+  if (!wired) {
+    wired = true;
+    api.onComponentProgress((p) => { comp.progress = p; comp.installing = p.id; notify(); });
+    api.onComponentDone(async (d) => {
+      comp.installing = null; comp.progress = null;
+      await refreshComponents();
+      (waiters.get(d.id) || []).forEach((w) => w.resolve(d));
+      waiters.delete(d.id);
+    });
+  }
+  await refreshComponents();
+}
+
+export async function refreshComponents() {
+  try {
+    const r = await api.componentsList();
+    comp.list = r.components; comp.installing = r.installing; comp.platform = r.platform; comp.error = null;
+  } catch (e) { comp.error = errMsg(e); }
+  comp.loaded = true;
+  notify();
+}
+
+export const find = (id) => comp.list.find((c) => c.id === id);
+export const isInstalled = (id) => !!find(id)?.installedVersion;
+
+/** Bắt đầu cài; Promise settle khi nhận component-done: { id, ok, error?, cancelled }. */
+export function install(id) {
+  return new Promise((resolve, reject) => {
+    if (!waiters.has(id)) waiters.set(id, []);
+    waiters.get(id).push({ resolve });
+    api.componentInstall(id).then(() => { comp.installing = id; comp.progress = null; notify(); }).catch((e) => {
+      waiters.set(id, (waiters.get(id) || []).filter((w) => w.resolve !== resolve));
+      reject(e);
+    });
+  });
+}
+
+// ---------- định dạng ----------
+const nf = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 });
+export function fmtBytes(n) {
+  if (!n) return '0 MB';
+  if (n >= 1e9) return `${nf.format(n / 1e9)} GB`;
+  return `${nf.format(Math.max(0.1, n / 1e6))} MB`;
+}
+function fmtEta(s) {
+  if (s == null) return '';
+  if (s < 60) return `còn ${Math.max(1, s)} giây`;
+  if (s < 3600) return `còn ${Math.ceil(s / 60)} phút`;
+  return `còn ${Math.floor(s / 3600)} giờ ${Math.ceil((s % 3600) / 60)} phút`;
+}
+/** Dung lượng cần tải cho hiển thị: gói + mô hình tải thêm. */
+export function sizeText(c) {
+  if (!c) return '';
+  const total = (c.size || 0) + (c.extraDownloadMb || 0) * 1e6;
+  return total ? `~${fmtBytes(total)}` : '';
+}
+export function progressText(p) {
+  if (!p) return 'Đang chuẩn bị…';
+  const pct = Math.floor(p.percent || 0);
+  switch (p.phase) {
+    case 'manifest': return 'Đang kiểm tra danh sách thành phần…';
+    case 'download': {
+      const sp = p.speedBps > 0 ? ` · ${nf.format(p.speedBps / 1e6)} MB/s` : '';
+      return `Đang tải ${pct}%${sp}${p.etaSecs != null ? ` · ${fmtEta(p.etaSecs)}` : ''}`;
+    }
+    case 'verify': return 'Đang kiểm tra file…';
+    case 'extract': return 'Đang giải nén và cài đặt…';
+    case 'model': return pct > 0 ? `Đang tải mô hình giọng đọc ${pct}%…` : 'Đang nạp mô hình giọng đọc… (lần đầu có thể mất vài phút)';
+    default: return 'Đang xử lý…';
+  }
+}
+export function progressView(id) {
+  const p = comp.progress && comp.progress.id === id ? comp.progress : null;
+  const pct = p ? Math.floor(p.percent || 0) : 0;
+  const indeterminate = !p || ['manifest', 'verify', 'extract'].includes(p.phase) || (p.phase === 'model' && !pct);
+  return h('div', { class: 'comp-prog' },
+    h('div', { class: 'bar' + (indeterminate ? ' indet' : '') }, h('i', { style: { width: indeterminate ? '' : pct + '%' } })),
+    h('div', { class: 'msg' }, progressText(p)));
+}
+
+// ---------- hộp thoại "cần tải" ----------
+/**
+ * Hỏi rồi tải một thành phần, hiện tiến độ trong hộp thoại.
+ * Trả Promise: 'done' (đã cài xong) | 'alt' (chọn phương án thay thế) | 'cancel'.
+ */
+export function installDialog(id, { title, intro, okLabel = 'Tải ngay', altLabel = null } = {}) {
+  return new Promise((resolve) => {
+    const c = find(id);
+    const name = title || c?.title || id;
+    let off = () => {};
+    let state = 'ask';
+    let errText = '';
+    const body = h('div');
+    const back = h('div', { class: 'modal-back' }, h('div', { class: 'modal modal-sm', role: 'dialog', 'aria-modal': 'true' }, body));
+    const close = (v) => { off(); back.remove(); resolve(v); };
+
+    const start = async () => {
+      state = 'run'; errText = ''; paint();
+      try {
+        const d = await install(id);
+        if (d.ok) { close('done'); return; }
+        if (d.cancelled) { close('cancel'); return; }
+        errText = d.error || 'Không rõ lỗi'; state = 'err';
+      } catch (e) { errText = errMsg(e); state = 'err'; }
+      paint();
+    };
+    const paint = () => {
+      clear(body);
+      if (state === 'ask') {
+        body.append(h('h2', null, `Cần tải ${name}`),
+          h('p', null, intro || `Tính năng này cần thành phần “${name}” ${sizeText(c) ? `(${sizeText(c)})` : ''}. Chỉ tải một lần, sau đó dùng được khi không có mạng.`),
+          c && !c.available ? h('p', { class: 'result err' }, 'Chưa có bản cho hệ điều hành này.') : null,
+          h('div', { class: 'modal-actions' },
+            h('button', { class: 'btn', onclick: () => close('cancel') }, 'Để sau'),
+            altLabel ? h('button', { class: 'btn', onclick: () => close('alt') }, altLabel) : null,
+            h('button', { class: 'btn btn-primary', disabled: c && !c.available, onclick: start }, icon('download'), okLabel)));
+      } else if (state === 'run') {
+        body.append(h('h2', null, `Đang tải ${name}`), progressView(id),
+          h('p', { class: 'hint' }, 'Bạn có thể đóng hộp thoại này, việc tải vẫn chạy nền trong Cài đặt › Thành phần.'),
+          h('div', { class: 'modal-actions' },
+            h('button', { class: 'btn', onclick: () => { api.componentCancel(); } }, 'Hủy tải'),
+            h('button', { class: 'btn', onclick: () => close('cancel') }, 'Ẩn')));
+      } else {
+        body.append(h('h2', null, 'Không tải được'),
+          h('p', { class: 'result err', style: { whiteSpace: 'pre-wrap' } }, friendly(errText)),
+          h('div', { class: 'modal-actions' },
+            h('button', { class: 'btn', onclick: () => { navigator.clipboard?.writeText(errText); toast('Đã sao chép chi tiết lỗi.'); } }, 'Sao chép chi tiết lỗi'),
+            h('button', { class: 'btn', onclick: () => close('cancel') }, 'Đóng'),
+            h('button', { class: 'btn btn-primary', onclick: start }, 'Thử lại')));
+      }
+    };
+    off = onChange(() => { if (state === 'run') paint(); });
+    $('#modals').append(back);
+    paint();
+    // Đang có tải dở cho đúng thành phần này → vào thẳng màn tiến độ.
+    if (comp.installing === id) { state = 'run'; paint(); waitExisting(id).then((d) => { if (d.ok) close('done'); else if (d.cancelled) close('cancel'); else { errText = d.error || ''; state = 'err'; paint(); } }); }
+  });
+}
+function waitExisting(id) {
+  return new Promise((resolve) => { if (!waiters.has(id)) waiters.set(id, []); waiters.get(id).push({ resolve }); });
+}
+
+/** Lỗi kỹ thuật → câu tiếng người; chi tiết đầy đủ vẫn nằm ở nút "Sao chép chi tiết lỗi". */
+function friendly(t) {
+  const s = String(t || '');
+  if (/mạng|kết nối|dns|timed out|connect/i.test(s)) return 'Không tải được vì mất kết nối mạng. Hãy kiểm tra Internet rồi bấm Thử lại — phần đã tải sẽ được giữ lại và tiếp tục.';
+  if (/sha256/i.test(s)) return 'File tải về bị lỗi. Hãy bấm Thử lại.';
+  if (/chữ ký/i.test(s)) return 'Danh sách thành phần không đáng tin cậy nên BookUp từ chối tải. Hãy cập nhật BookUp lên bản mới nhất.';
+  return s.split('\n')[0] || 'Có lỗi xảy ra.';
+}
+
+// ---------- màn hình Thành phần (trong Cài đặt) ----------
+export function componentsPanel() {
+  const list = h('div', { class: 'comp-list' });
+  const panel = h('section', { class: 'panel', id: 'comp-panel' }, h('h2', null, 'Thành phần'),
+    h('p', { class: 'desc' }, 'Các phần tải thêm để BookUp đọc thành tiếng và nhận diện chữ. Chỉ tải một lần, dùng được khi không có mạng.'),
+    list);
+  const draw = () => {
+    if (!panel.isConnected && panel.dataset.drawn) { off(); return; }
+    panel.dataset.drawn = '1';
+    clear(list);
+    if (!comp.loaded) { list.append(h('div', { class: 'result' }, 'Đang tải danh sách…')); return; }
+    if (comp.error && !comp.list.length) {
+      list.append(h('div', { class: 'result err' }, comp.error), h('button', { class: 'btn', onclick: refreshComponents }, 'Thử lại'));
+      return;
+    }
+    let used = 0;
+    comp.list.forEach((c) => { used += c.installedBytes || 0; list.append(card(c)); });
+    list.append(h('div', { class: 'hint', style: { marginTop: '10px' } }, `Đang dùng ${fmtBytes(used)} cho các thành phần đã cài.`));
+  };
+  const off = onChange(draw);
+  draw();
+  refreshComponents();
+  return panel;
+}
+
+function card(c) {
+  const busy = comp.installing === c.id;
+  const other = comp.installing && !busy;
+  let status; let kind = '';
+  if (busy) status = null;
+  else if (c.state === 'installed') { status = `Đã cài v${c.installedVersion}`; kind = 'ok'; }
+  else if (c.state === 'update') { status = `Có bản mới (v${c.version}), đang dùng v${c.installedVersion}`; }
+  else status = c.available ? 'Chưa tải' : 'Chưa có bản cho hệ điều hành này';
+  const act = h('div', { class: 'row-inline', style: { marginTop: '8px' } });
+  if (busy) act.append(h('button', { class: 'btn', onclick: () => api.componentCancel() }, 'Hủy'));
+  else {
+    if (c.state === 'absent') act.append(h('button', { class: 'btn btn-primary', disabled: other || !c.available, onclick: () => run(c) }, icon('download'), `Tải${sizeText(c) ? ` (${sizeText(c)})` : ''}`));
+    if (c.state === 'update') act.append(h('button', { class: 'btn btn-primary', disabled: other, onclick: () => run(c) }, 'Cập nhật'));
+    if (c.state !== 'absent') act.append(h('button', { class: 'btn', disabled: other, onclick: () => remove(c) }, icon('trash'), 'Gỡ'));
+  }
+  return h('div', { class: 'comp-card' },
+    h('div', { class: 'comp-head' }, h('b', null, c.title), status ? h('span', { class: 'result ' + kind, style: { margin: 0 } }, status) : null),
+    h('div', { class: 'hint' }, c.description),
+    c.state !== 'absent' && c.installedBytes ? h('div', { class: 'hint' }, `Chiếm ${fmtBytes(c.installedBytes)} trên đĩa.`) : null,
+    c.license ? h('div', { class: 'hint' }, `Giấy phép: ${c.license}`) : null,
+    busy ? progressView(c.id) : null, act);
+}
+
+async function run(c) {
+  const r = await installDialog(c.id, { title: c.title });
+  if (r === 'done') toast(`Đã cài xong “${c.title}”.`, { kind: 'ok' });
+}
+
+async function remove(c) {
+  const extra = c.id === VOICE_ID ? ' Mô hình giọng đọc đã tải cũng bị xóa; giọng nhân bản của bạn được giữ nguyên.' : '';
+  if (!await confirmBox('Gỡ thành phần?', `Gỡ “${c.title}” sẽ giải phóng khoảng ${fmtBytes(c.installedBytes)}.${extra} Bạn có thể tải lại bất cứ lúc nào.`, 'Gỡ', true)) return;
+  try { const freed = await api.componentRemove(c.id); toast(`Đã gỡ, giải phóng ${fmtBytes(freed)}.`, { kind: 'ok' }); }
+  catch (e) { toast(errMsg(e), { kind: 'error' }); }
+  await refreshComponents();
+}

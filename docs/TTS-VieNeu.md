@@ -191,3 +191,11 @@ Máy thử: Windows 10, Intel i5-10500T (6 nhân/12 luồng, **không có VNNI**
 Chưa kiểm chứng: bấm "Cài VieNeu" và nghe trong cửa sổ app thật (đã kiểm hợp đồng command ở Rust + mock UI trong trình duyệt, chưa điều khiển WebView2); nhánh cài bằng `uv`; chế độ `external` với server chính thức của VieNeu (chỉ thử với sidecar của dự án); nhân bản giọng với file audio thật (chỉ thử đường HTTP với sidecar giả); nghe chất lượng giọng bằng tai; Windows fallback khi VieNeu lỗi.
 
 **Giấy phép mô hình** (đọc từ model card, 2026-11-29): `VieNeu-TTS-v3-Turbo` và `VieNeu-TTS-v3-Nano` đều **Apache-2.0**, gồm cả giọng có sẵn (có xác nhận người đọc mẫu đồng ý) và cho phép dùng thương mại; codec MOSS-Audio-Tokenizer-Nano Apache-2.0. Nhân bản giọng là trách nhiệm người dùng. Nano được model card ghi là bản xem trước.
+
+## 10. Thay đổi sau khi có thành phần tải thêm (S7, docs/DISTRIBUTION.md §4.4)
+
+- **Gói dựng sẵn là đường cài mặc định.** `tts::vieneu` chọn Python theo thứ tự `BOOKUP_VIENEU_PYTHON` → `<data>/components/voice-vieneu/python/…` (gói) → venv dự phòng. Nút "Cài VieNeu" ở Cài đặt › Sách nói đổi thành "Cài VieNeu (nâng cao)".
+- **Không còn đòi máy có Python/uv:** luồng venv tự tải `uv` (sha256 ghim) khi máy chưa có (`tts::vieneu_uv`); Python hệ thống chỉ là phương án cuối.
+- **Mô hình** tải vào `<data>/vieneu/hf` (`HF_HOME` do app đặt), ngay sau khi cài gói (không còn chờ tới lần đọc đầu tiên). Sidecar có thêm tham số `--size-hint-mb` và `/health` có trạng thái `downloading` kèm `progress`. `START_TIMEOUT` (180 giây) được đặt lại mỗi khi tiến độ tải tăng.
+- `VieneuStatus` có thêm `download_progress` và `source`; `VieneuService::warm_up(on_progress)` khởi động sidecar và chờ mô hình sẵn sàng.
+- Người đã cài venv cũ vẫn chạy được (venv là nguồn dự phòng), nhưng cache mô hình HF cũ ở `~/.cache/huggingface` không được dùng lại: mô hình sẽ tải lại vào `<data>/vieneu/hf`.
