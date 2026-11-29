@@ -303,7 +303,7 @@ mod tests {
     fn thieu_mo_hinh_bao_ro_rang() {
         let dir = tempfile::tempdir().unwrap();
         let s = OcrSettings { engine: "ocrs".into(), ocrs_model_dir: dir.path().display().to_string(), ..Default::default() };
-        let err = Ocr::from_settings(&s).err().expect("phải lỗi").to_string();
+        let err = Ocr::from_settings(&s).err().unwrap().to_string();
         assert!(err.contains("Nhận diện chữ"), "{err}");
         let st = status(&s);
         assert!(!st.ocrs_available);

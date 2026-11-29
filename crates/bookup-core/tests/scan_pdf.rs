@@ -66,7 +66,7 @@ fn pdf_scan_thieu_mo_hinh_bao_can_tai_goi() {
     let dir = tempfile::tempdir().unwrap();
     let path = scan_pdf(dir.path(), 2);
     // pdfium phải render được trang scan; còn engine ocrs chưa có mô hình thì báo cần tải gói.
-    let err = import_file(&path, &settings("ocrs", dir.path()), NOOP).err().expect("phải lỗi").to_string();
+    let err = import_file(&path, &settings("ocrs", dir.path()), NOOP).err().unwrap().to_string();
     assert!(err.contains("Nhận diện chữ"), "{err}");
 }
 

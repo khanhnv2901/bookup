@@ -90,7 +90,7 @@ pub fn pdfium_available() -> bool {
 }
 
 pub enum PdfRenderer {
-    Pdfium(PdfDocument<'static>),
+    Pdfium(Box<PdfDocument<'static>>),
     #[cfg(windows)]
     WinRt(crate::winrt::PdfRenderer),
 }
@@ -107,7 +107,7 @@ impl PdfRenderer {
         let first_err = match pdfium()
             .and_then(|p| p.load_pdf_from_byte_vec(bytes.to_vec(), None).map_err(|e| anyhow!("pdfium không mở được PDF: {e}")))
         {
-            Ok(doc) => return Ok(Self::Pdfium(doc)),
+            Ok(doc) => return Ok(Self::Pdfium(Box::new(doc))),
             Err(e) => e,
         };
         #[cfg(windows)]

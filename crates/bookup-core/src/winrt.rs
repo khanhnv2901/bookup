@@ -147,7 +147,7 @@ pub fn speak_wav(text: &str, voice: &str, lang: &str, rate_percent: i32) -> Resu
     // Khớp tên giọng được yêu cầu trước (nhiều giọng có thể cùng ngôn ngữ).
     if !voice.is_empty() {
         for v in SpeechSynthesizer::AllVoices()? {
-            if v.DisplayName()?.to_string() == voice {
+            if v.DisplayName()? == voice {
                 chosen = Some(v);
                 break;
             }
