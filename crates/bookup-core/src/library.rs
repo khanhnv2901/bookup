@@ -41,7 +41,9 @@ impl Library {
     }
 
     pub fn load_settings(&self) -> Settings {
-        read_json(&self.root.join("settings.json")).unwrap_or_default()
+        let mut s: Settings = read_json(&self.root.join("settings.json")).unwrap_or_default();
+        s.normalize();
+        s
     }
 
     pub fn save_settings(&self, s: &Settings) -> Result<()> {

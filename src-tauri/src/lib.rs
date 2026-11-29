@@ -4,7 +4,7 @@ mod commands;
 mod state;
 
 use serde::Serialize;
-use tauri::{DragDropEvent, Emitter, WindowEvent};
+use tauri::{DragDropEvent, Emitter, Manager, RunEvent, WindowEvent};
 
 #[derive(Serialize, Clone)]
 struct FileDropped {
@@ -33,6 +33,10 @@ pub fn run() {
             commands::save_settings,
             commands::ocr_status,
             commands::tts_voices,
+            commands::vieneu_status,
+            commands::vieneu_setup,
+            commands::vieneu_start,
+            commands::vieneu_add_voice,
             commands::list_books,
             commands::pick_book_file,
             commands::pick_folder,
@@ -53,6 +57,12 @@ pub fn run() {
             commands::reveal_path,
             commands::set_window_title,
         ])
-        .run(tauri::generate_context!())
-        .expect("lỗi khi chạy BookUp");
+        .build(tauri::generate_context!())
+        .expect("lỗi khi khởi tạo BookUp")
+        .run(|app, event| {
+            // Tắt sidecar VieNeu khi thoát app (sidecar cũng tự thoát nếu app chết đột ngột).
+            if let RunEvent::Exit = event {
+                app.state::<state::AppState>().vieneu.shutdown();
+            }
+        });
 }

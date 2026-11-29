@@ -3,6 +3,12 @@ import { api } from './api.js';
 import { state } from './state.js';
 import { h, clear, icon, toastError, toast, errMsg, store } from './util.js';
 import { topbar } from './chrome.js';
+import { groupVoices } from './voices.js';
+
+// Trạng thái cài đặt VieNeu giữ ngoài paint() để không mất khi vẽ lại.
+let vstat = null;
+let setupLog = [];
+let unsubs = [];
 
 export async function renderSettings(host) {
   clear(host);
@@ -11,11 +17,32 @@ export async function renderSettings(host) {
   host.append(body);
   let s, ocr, voices;
   try {
-    [s, ocr, voices] = await Promise.all([api.getSettings(), api.ocrStatus().catch(() => null), api.ttsVoices().catch(() => ({ edge: [], system: [] }))]);
+    [s, ocr, voices, vstat] = await Promise.all([
+      api.getSettings(), api.ocrStatus().catch(() => null),
+      api.ttsVoices().catch(() => ({ vieneu: [], system: [] })),
+      api.vieneuStatus().catch(() => null)]);
   } catch (e) { toastError('Không tải được cài đặt', e); return; }
   state.settings = s;
   const inner = body.firstChild;
   paint(inner, s, ocr, voices);
+  // Sự kiện cài đặt VieNeu: đăng ký lại mỗi lần vào màn Cài đặt (bỏ đăng ký cũ).
+  unsubs.forEach((u) => { try { u(); } catch { /* bỏ qua */ } });
+  unsubs = [];
+  const refresh = async () => {
+    if (!inner.isConnected) return;
+    [vstat, voices] = await Promise.all([api.vieneuStatus().catch(() => vstat), api.ttsVoices().catch(() => voices)]);
+    if (inner.isConnected) paint(inner, s, ocr, voices);
+  };
+  api.onVieneuSetupProgress((p) => {
+    setupLog.push(p.line); if (setupLog.length > 400) setupLog.shift();
+    const box = document.getElementById('vn-log');
+    if (box) { box.style.display = 'block'; box.textContent = setupLog.join('\n'); box.scrollTop = box.scrollHeight; }
+  }).then((u) => unsubs.push(u));
+  api.onVieneuSetupDone((d) => {
+    if (d.ok) toast('Đã cài xong VieNeu. Mô hình sẽ được tải ở lần đọc đầu tiên.', { kind: 'ok' });
+    else { setupLog.push(`LỖI: ${d.error || ''}`); toast(d.error || 'Cài VieNeu thất bại.', { kind: 'error' }); }
+    refresh();
+  }).then((u) => unsubs.push(u));
 }
 
 function paint(inner, s, ocr, voices) {
@@ -64,14 +91,33 @@ function paint(inner, s, ocr, voices) {
     h('div', { class: 'row-inline' }, tryBtn), tryOut);
 
   // ---- Sách nói ----
-  const edge = voices.edge || [];
   const sys = (voices.system || []).map((v) => [v.name, `${v.name} (${v.lang})`]);
-  const voiceOpts = s.tts_engine === 'windows' ? sys : edge.map((v) => [v.id, v.label]);
+  const vn = voices.vieneu || [];
+  const vieneuSel = (key) => {
+    const groups = groupVoices(vn);
+    const cur = s[key];
+    const known = vn.some((v) => v.id === cur) || sys.some(([n]) => n === cur);
+    return h('select', { onchange: (e) => { s[key] = e.target.value; dirty(); } },
+      !known && cur ? h('option', { value: cur, selected: true }, cur) : null,
+      ...groups.map((g) => h('optgroup', { label: g.label }, g.voices.map((v) => h('option', { value: v.id, selected: v.id === cur }, v.label)))),
+      sys.length ? h('optgroup', { label: 'Giọng Windows' }, sys.map(([n, l]) => h('option', { value: n, selected: n === cur }, l))) : null);
+  };
+  const winSel = (key) => sel(s, key, withCurrent(sys, s[key]));
   const rateOut = h('span', null, `${s.tts_rate > 0 ? '+' : ''}${s.tts_rate}%`);
-  const rate = h('input', { type: 'range', min: -50, max: 100, step: 5, value: s.tts_rate, oninput: (e) => { s.tts_rate = Number(e.target.value); rateOut.textContent = `${s.tts_rate > 0 ? '+' : ''}${s.tts_rate}%`; dirty(); } });
+  const rate = h('input', { type: 'range', min: -25, max: 100, step: 5, value: s.tts_rate, oninput: (e) => { s.tts_rate = Number(e.target.value); rateOut.textContent = `${s.tts_rate > 0 ? '+' : ''}${s.tts_rate}%`; dirty(); } });
+  const repaint = () => paint(inner, s, ocr, voices);
+  const reload = async () => {
+    [vstat, voices] = await Promise.all([api.vieneuStatus().catch(() => vstat), api.ttsVoices().catch(() => voices)]);
+    if (inner.isConnected) repaint();
+  };
+  const saveThenReload = () => { api.saveSettings(s).then(() => { state.settings = s; return reload(); }).catch(() => repaint()); };
+
+  const st = vstat || { installed: false, running: false, loading: false, installing: false, error: null };
+  const external = s.vieneu_mode === 'external';
   const listenOut = h('div', { class: 'result' });
   const listen = h('button', { class: 'btn', onclick: async () => {
-    listen.disabled = true; listenOut.className = 'result'; listenOut.textContent = 'Đang tạo giọng…';
+    listen.disabled = true; listenOut.className = 'result';
+    listenOut.textContent = s.tts_engine !== 'windows' && !st.running ? 'Đang khởi động giọng đọc… (lần đầu có thể mất vài chục giây)' : 'Đang tạo giọng…';
     try {
       await api.saveSettings(s); state.settings = s;
       const { makeAudio } = await import('./api.js');
@@ -80,13 +126,76 @@ function paint(inner, s, ocr, voices) {
       await a.play(); listenOut.textContent = 'Đang phát…';
     } catch (e) { listen.disabled = false; listenOut.className = 'result err'; listenOut.textContent = errMsg(e); }
   } }, icon('headphones'), 'Nghe thử');
+
+  // Khối trạng thái VieNeu
+  let label; let kind = '';
+  if (st.installing) label = 'Đang cài…';
+  else if (st.loading) label = 'Đang khởi động…';
+  else if (st.running) { label = 'Sẵn sàng'; kind = 'ok'; }
+  else if (st.error) { label = `Lỗi: ${st.error.split('\n')[0]}`; kind = 'err'; }
+  else if (!st.installed) label = 'Chưa cài';
+  else label = external ? 'Chưa kết nối' : 'Đã cài, sẽ tự khởi động khi cần';
+  const startOut = h('div', { class: 'result' });
+  const installBtn = h('button', { class: 'btn btn-primary', disabled: st.installing, onclick: async () => {
+    setupLog = ['Bắt đầu cài VieNeu…'];
+    try { await api.vieneuSetup(); vstat = { ...st, installing: true }; repaint(); }
+    catch (e) { toastError('Không bắt đầu cài được', e); }
+  } }, icon('download'), st.installed ? 'Cài lại' : 'Cài VieNeu');
+  const startBtn = h('button', { class: 'btn', disabled: st.installing || st.running || !st.installed, onclick: async () => {
+    startBtn.disabled = true; startOut.className = 'result';
+    startOut.textContent = external ? 'Đang kiểm tra kết nối…' : 'Đang khởi động và nạp mô hình…';
+    try { await api.saveSettings(s); state.settings = s; await api.vieneuStart(); await reload(); }
+    catch (e) { startOut.className = 'result err'; startOut.textContent = errMsg(e); startBtn.disabled = false; }
+  } }, external ? 'Kiểm tra kết nối' : 'Khởi động ngay');
+  const logBox = h('pre', { id: 'vn-log', class: 'code', style: { display: setupLog.length ? 'block' : 'none', maxHeight: '180px', overflow: 'auto', whiteSpace: 'pre-wrap', margin: '8px 0', padding: '8px 10px' } }, setupLog.join('\n'));
+  const vnBox = h('div', { class: 'status-box' },
+    h('div', null, h('b', null, 'VieNeu: '), h('span', { class: kind ? `result ${kind}` : '', style: { margin: 0 } }, label)),
+    external ? null : h('div', { class: 'hint' }, 'Cài lần đầu tải vài trăm MB (môi trường Python) và thêm vài trăm MB mô hình ở lần đọc đầu tiên. Chạy hoàn toàn trên máy bạn, không cần GPU.'));
+  const vieneuFields = h('div', null,
+    field('Chế độ', sel(s, 'vieneu_mode', [['managed', 'Tự quản lý (BookUp cài và chạy)'], ['external', 'Server ngoài (tự chạy)']], () => { repaint(); saveThenReload(); })),
+    external
+      ? h('div', null,
+        field('URL server', text(s, 'vieneu_url', 'text', 'http://127.0.0.1:8000'), 'Server tương thích VieNeu (POST /v1/audio/speech, GET /v1/voices).'),
+        field('Khóa API', text(s, 'vieneu_api_key', 'password', 'Để trống nếu không cần')))
+      : h('div', null,
+        field('Mô hình', sel(s, 'vieneu_model', [['v3turbo', 'Turbo — chất lượng cao (48 kHz)'], ['v3nano', 'Nano — nhẹ và nhanh (24 kHz)']], saveThenReload),
+          'Nano nên dùng khi máy yếu; tiếng Anh và đọc lẫn Việt–Anh kém hơn Turbo.'),
+        field('Độ chính xác', sel(s, 'vieneu_precision', [['fp32', 'fp32 (mặc định)'], ['int8', 'int8 (nhanh hơn)']], saveThenReload),
+          'int8 chỉ cho Turbo và cần CPU đời mới có VNNI; CPU cũ có thể ra tiếng rè.')),
+    h('div', { class: 'row-inline' }, external ? null : installBtn, startBtn), startOut, logBox);
+
+  // Thêm giọng của tôi (nhân bản giọng)
+  const cloneName = h('input', { type: 'text', placeholder: 'Tên giọng, ví dụ: Giọng của tôi', autocomplete: 'off' });
+  const cloneOut = h('div', { class: 'result' });
+  const cloneBtn = h('button', { class: 'btn', disabled: !st.installed, onclick: async () => {
+    const name = cloneName.value.trim();
+    if (!name) { cloneOut.className = 'result err'; cloneOut.textContent = 'Hãy đặt tên cho giọng trước.'; return; }
+    cloneBtn.disabled = true; cloneOut.className = 'result';
+    cloneOut.textContent = 'Chọn file audio mẫu (WAV/MP3, 3–8 giây, một người nói, ít ồn)…';
+    try {
+      const list = await api.vieneuAddVoice(name);
+      voices = { ...voices, vieneu: list };
+      cloneOut.className = 'result ok';
+      cloneOut.textContent = list.some((v) => v.id === name) ? `Đã thêm giọng “${name}”.` : 'Đã hủy.';
+      await reload();
+    } catch (e) { cloneOut.className = 'result err'; cloneOut.textContent = errMsg(e); cloneBtn.disabled = false; }
+  } }, icon('headphones'), 'Thêm giọng của tôi');
+
+  const isV = s.tts_engine !== 'windows';
   const pTts = h('section', { class: 'panel' }, h('h2', null, 'Sách nói'),
-    h('p', { class: 'desc' }, 'Edge cho giọng tự nhiên (cần mạng); giọng Windows dùng được khi ngoại tuyến.'),
-    field('Engine', sel(s, 'tts_engine', [['edge', 'Edge (online)'], ['windows', 'Giọng Windows']], () => paint(inner, s, ocr, voices))),
-    field('Giọng đọc bản dịch', sel(s, 'tts_voice', withCurrent(voiceOpts, s.tts_voice))),
-    field('Giọng đọc bản gốc', sel(s, 'tts_voice_original', withCurrent(voiceOpts, s.tts_voice_original))),
-    field('Tốc độ', h('div', { class: 'row-inline' }, rate, rateOut)),
-    h('div', { class: 'row-inline' }, listen), listenOut);
+    h('p', { class: 'desc' }, 'VieNeu-TTS là mô hình tiếng Việt chạy ngoại tuyến ngay trên máy, đọc được cả tiếng Anh. Giọng Windows dùng làm dự phòng.'),
+    field('Engine', sel(s, 'tts_engine', [['vieneu', 'VieNeu (ngoại tuyến, khuyên dùng)'], ['windows', 'Giọng Windows']], repaint)),
+    isV ? vnBox : null,
+    isV ? vieneuFields : null,
+    field('Giọng đọc bản dịch', isV ? vieneuSel('tts_voice') : winSel('tts_voice')),
+    field('Giọng đọc bản gốc', isV ? vieneuSel('tts_voice_original') : winSel('tts_voice_original')),
+    field('Tốc độ nghe', h('div', { class: 'row-inline' }, rate, rateOut),
+      'Áp dụng khi nghe trong app (đổi tốc độ phát, giữ nguyên cao độ). File sách nói xuất ra luôn ở tốc độ gốc.'),
+    h('div', { class: 'row-inline' }, listen), listenOut,
+    isV ? h('div', { style: { marginTop: '14px' } },
+      field('Nhân bản giọng', h('div', { class: 'row-inline' }, cloneName, cloneBtn),
+        'Chọn một đoạn thu 3–8 giây của một người nói, ít tạp âm. Giọng mới xuất hiện trong danh sách giọng. Chỉ nhân bản giọng của chính bạn hoặc giọng bạn được phép dùng.'),
+      cloneOut) : null);
 
   // ---- OCR ----
   const o = s.ocr;

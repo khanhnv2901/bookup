@@ -1,0 +1,99 @@
+//! Xử lý âm thanh thô: bọc WAV, nối PCM, mã hóa MP3.
+
+/// Bọc PCM s16le mono thành một file WAV đầy đủ header.
+pub fn pcm_to_wav(pcm: &[u8], sample_rate: u32) -> Vec<u8> {
+    let data_len = pcm.len() as u32;
+    let mut out = Vec::with_capacity(44 + pcm.len());
+    out.extend_from_slice(b"RIFF");
+    out.extend_from_slice(&(36 + data_len).to_le_bytes());
+    out.extend_from_slice(b"WAVEfmt ");
+    out.extend_from_slice(&16u32.to_le_bytes()); // kích thước khối fmt
+    out.extend_from_slice(&1u16.to_le_bytes()); // PCM
+    out.extend_from_slice(&1u16.to_le_bytes()); // mono
+    out.extend_from_slice(&sample_rate.to_le_bytes());
+    out.extend_from_slice(&(sample_rate * 2).to_le_bytes()); // byte/giây
+    out.extend_from_slice(&2u16.to_le_bytes()); // block align
+    out.extend_from_slice(&16u16.to_le_bytes()); // bit/mẫu
+    out.extend_from_slice(b"data");
+    out.extend_from_slice(&data_len.to_le_bytes());
+    out.extend_from_slice(pcm);
+    out
+}
+
+/// Đoạn lặng (PCM s16le mono) dài `ms` mili giây.
+pub fn silence(sample_rate: u32, ms: u32) -> Vec<u8> {
+    vec![0u8; (sample_rate as usize * ms as usize / 1000) * 2]
+}
+
+/// Thời lượng (giây) của PCM s16le mono.
+pub fn pcm_seconds(pcm: &[u8], sample_rate: u32) -> f64 {
+    pcm.len() as f64 / 2.0 / sample_rate as f64
+}
+
+/// Đọc WAV 16-bit mono do `pcm_to_wav` tạo ra: (sample_rate, dữ liệu PCM). Dùng cho test và kiểm tra.
+pub fn parse_wav(wav: &[u8]) -> Option<(u32, &[u8])> {
+    if wav.len() < 44 || &wav[0..4] != b"RIFF" || &wav[8..16] != b"WAVEfmt " {
+        return None;
+    }
+    let rate = u32::from_le_bytes(wav[24..28].try_into().ok()?);
+    let data_len = u32::from_le_bytes(wav[40..44].try_into().ok()?) as usize;
+    wav.get(44..44 + data_len).map(|d| (rate, d))
+}
+
+/// Mã hóa PCM s16le mono thành MP3 64 kbps (mono, tiếng nói; nhỏ hơn WAV ~6 lần).
+pub fn pcm_to_mp3(pcm: &[u8], sample_rate: u32) -> anyhow::Result<Vec<u8>> {
+    use anyhow::anyhow;
+    use mp3lame_encoder::{Builder, FlushNoGap, MonoPcm};
+    let samples: Vec<i16> = pcm.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes(*b)).collect();
+    let mut b = Builder::new().ok_or_else(|| anyhow!("không khởi tạo được bộ mã hóa MP3"))?;
+    b.set_num_channels(1).map_err(|e| anyhow!("MP3: {e:?}"))?;
+    b.set_sample_rate(sample_rate).map_err(|e| anyhow!("MP3: {e:?}"))?;
+    b.set_brate(mp3lame_encoder::Bitrate::Kbps64).map_err(|e| anyhow!("MP3: {e:?}"))?;
+    b.set_quality(mp3lame_encoder::Quality::Good).map_err(|e| anyhow!("MP3: {e:?}"))?;
+    let mut enc = b.build().map_err(|e| anyhow!("MP3: {e:?}"))?;
+    let mut out: Vec<u8> = Vec::with_capacity(mp3lame_encoder::max_required_buffer_size(samples.len()));
+    let n = enc
+        .encode(MonoPcm(&samples), out.spare_capacity_mut())
+        .map_err(|e| anyhow!("MP3: {e:?}"))?;
+    // SAFETY: bộ mã hóa đã ghi `n` byte vào vùng dự phòng.
+    unsafe { out.set_len(out.len() + n) };
+    out.reserve(7200);
+    let n = enc.flush::<FlushNoGap>(out.spare_capacity_mut()).map_err(|e| anyhow!("MP3: {e:?}"))?;
+    // SAFETY: như trên.
+    unsafe { out.set_len(out.len() + n) };
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wav_header_dung() {
+        let pcm = vec![1u8, 0, 2, 0, 3, 0];
+        let w = pcm_to_wav(&pcm, 24000);
+        assert_eq!(w.len(), 44 + 6);
+        let (rate, data) = parse_wav(&w).unwrap();
+        assert_eq!(rate, 24000);
+        assert_eq!(data, &pcm[..]);
+        assert_eq!(u32::from_le_bytes(w[4..8].try_into().unwrap()), 36 + 6);
+        assert!(parse_wav(b"khong phai wav").is_none());
+    }
+
+    #[test]
+    fn silence_dung_do_dai() {
+        assert_eq!(silence(24000, 500).len(), 24000);
+        assert!((pcm_seconds(&silence(24000, 500), 24000) - 0.5).abs() < 1e-9);
+    }
+
+    #[test]
+    fn mp3_nho_hon_wav() {
+        // 1 giây sóng sin 440 Hz
+        let pcm: Vec<u8> = (0..24000)
+            .flat_map(|i| (((i as f32 * 440.0 * std::f32::consts::TAU / 24000.0).sin() * 8000.0) as i16).to_le_bytes())
+            .collect();
+        let mp3 = pcm_to_mp3(&pcm, 24000).unwrap();
+        assert!(mp3.len() > 1000 && mp3.len() < pcm.len() / 4, "mp3 = {} byte", mp3.len());
+        assert!(mp3.starts_with(&[0xFF]) || mp3.starts_with(b"ID3"));
+    }
+}

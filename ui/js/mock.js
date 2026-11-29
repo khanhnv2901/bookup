@@ -54,17 +54,43 @@ progress.set(SAMPLE_BOOKS[0].id, { chapter: 1, paragraph: 1, updated_at: '2026-1
 let settings = {
   target_lang: 'vi', translator: 'google', claude_api_key: '', claude_model: 'claude-opus-5-5',
   openai_base_url: 'https://api.openai.com/v1', openai_api_key: '', openai_model: 'gpt-4o-mini',
-  tts_engine: 'edge', tts_voice: 'vi-VN-HoaiMyNeural', tts_voice_original: 'en-US-AriaNeural', tts_rate: 0,
+  tts_engine: 'vieneu', vieneu_mode: 'managed', vieneu_model: 'v3turbo', vieneu_precision: 'fp32',
+  vieneu_url: 'http://127.0.0.1:8000', vieneu_api_key: '',
+  tts_voice: 'Hải Đăng', tts_voice_original: 'Hải Đăng', tts_rate: 0,
   ocr: { engine: 'auto', tesseract_path: '', tesseract_langs: 'eng', windows_lang: '', min_chars_per_page: 30 },
 };
 
-const EDGE_VOICES = [
-  { id: 'vi-VN-HoaiMyNeural', label: 'Hoài My (nữ, Việt)', lang: 'vi-VN' },
-  { id: 'vi-VN-NamMinhNeural', label: 'Nam Minh (nam, Việt)', lang: 'vi-VN' },
-  { id: 'en-US-AriaNeural', label: 'Aria (nữ, Anh-Mỹ)', lang: 'en-US' },
-  { id: 'en-US-GuyNeural', label: 'Guy (nam, Anh-Mỹ)', lang: 'en-US' },
-  { id: 'en-GB-SoniaNeural', label: 'Sonia (nữ, Anh-Anh)', lang: 'en-GB' },
+// Giả lập VieNeu: bắt đầu ở trạng thái "chưa cài" để xem được luồng cài đặt.
+const VIENEU_VOICES = [
+  { id: 'Hải Đăng', label: '⭐ Hải Đăng — Nam · Bắc · Phong cách tự nhiên', custom: false },
+  { id: 'Trúc Ly', label: '⭐ Trúc Ly — Nữ · Bắc · Phong cách tự nhiên', custom: false },
+  { id: 'Thiện Minh', label: '⭐ Thiện Minh — Nam · Bắc · Phong cách kể chuyện', custom: false },
+  { id: 'Quang Sơn', label: 'Quang Sơn — Nam · Trung · Phong cách tự nhiên', custom: false },
+  { id: 'Ngọc Trân', label: 'Ngọc Trân — Nữ · Trung · Phong cách tự nhiên', custom: false },
+  { id: 'Thái Sơn', label: 'Thái Sơn — Nam · Nam · Phong cách kể chuyện', custom: false },
+  { id: 'Kim Thanh', label: 'Kim Thanh — Nữ · Nam · Phong cách đọc truyện', custom: false },
 ];
+const vieneu = { installed: false, installing: false, running: false, loading: false, customVoices: [] };
+const vieneuStatus = () => ({
+  installed: settings.vieneu_mode === 'external' || vieneu.installed,
+  running: vieneu.running, loading: vieneu.loading, installing: vieneu.installing,
+  url: vieneu.running ? 'http://127.0.0.1:51234' : null, mode: settings.vieneu_mode, error: null,
+});
+async function vieneuEnsure() {
+  if (!vieneuStatus().installed) throw new Error('VieNeu chưa được cài. Hãy bấm «Cài VieNeu» trong Cài đặt › Sách nói.');
+  if (!vieneu.running) { vieneu.loading = true; await sleep(1800); vieneu.loading = false; vieneu.running = true; }
+}
+async function vieneuSetupMock() {
+  const steps = [
+    ['venv', 'Tạo môi trường Python…'], ['venv', 'Using CPython 3.12.7'], ['install', 'Cài vieneu==3.8.5 (tải vài trăm MB, vài phút)…'],
+    ['install', 'Downloading onnxruntime-1.32.0 (11.4 MiB)'], ['install', 'Downloading scipy-1.18.1 (36.8 MiB)'],
+    ['install', 'Installed 52 packages'], ['verify', 'Kiểm tra gói vieneu…'], ['verify', 'vieneu import OK'],
+  ];
+  for (const [stage, line] of steps) { await sleep(500); emit('vieneu-setup-progress', { line, stage }); }
+  vieneu.installed = true; vieneu.installing = false;
+  emit('vieneu-setup-done', { ok: true });
+}
+
 const SYSTEM_VOICES = [
   { name: 'Microsoft An', lang: 'vi-VN' },
   { name: 'Microsoft David', lang: 'en-US' },
@@ -158,7 +184,22 @@ export async function invoke(cmd, args = {}) {
     case 'get_settings': return clone(settings);
     case 'save_settings': settings = clone(args.settings); return null;
     case 'ocr_status': return { tesseract_path: null, tesseract_langs: [], windows_available: true, windows_langs: ['vi-VN', 'en-US'], active: 'windows' };
-    case 'tts_voices': return { edge: clone(EDGE_VOICES), system: clone(SYSTEM_VOICES) };
+    case 'tts_voices': return {
+      vieneu: vieneu.installed ? clone([...VIENEU_VOICES, ...vieneu.customVoices]) : [],
+      system: clone(SYSTEM_VOICES),
+    };
+    case 'vieneu_status': return vieneuStatus();
+    case 'vieneu_setup':
+      if (vieneu.installing) throw new Error('VieNeu đang được cài, vui lòng chờ.');
+      vieneu.installing = true; vieneu.running = false; vieneuSetupMock(); return null;
+    case 'vieneu_start': await vieneuEnsure(); return vieneuStatus();
+    case 'vieneu_add_voice': {
+      await vieneuEnsure(); await sleep(800);
+      const nm = String(args.name || '').trim();
+      if (!nm) throw new Error('Hãy đặt tên cho giọng.');
+      if (!vieneu.customVoices.some((v) => v.id === nm)) vieneu.customVoices.push({ id: nm, label: nm, custom: true });
+      return clone([...VIENEU_VOICES, ...vieneu.customVoices]);
+    }
     case 'list_books': {
       return [...books.keys()].map(meta).sort((a, b) =>
         (b.progress?.updated_at || '').localeCompare(a.progress?.updated_at || '') || b.imported_at.localeCompare(a.imported_at));
@@ -203,6 +244,8 @@ export async function invoke(cmd, args = {}) {
     case 'cancel_translation': cancelTr = true; return null;
     case 'translate_text': await sleep(500); return '(Bản dịch thử) Xin chào, đây là câu dịch mẫu.';
     case 'tts_speak': {
+      // Chưa cài VieNeu: bản thật rơi về giọng Windows; mock bắt chước bằng speechSynthesis.
+      if (vieneuStatus().installed && !String(args.voice || '').startsWith('Microsoft')) await vieneuEnsure();
       const json = JSON.stringify({ text: args.text, voice: args.voice || '' });
       const bytes = new TextEncoder().encode(json);
       let bin = ''; bytes.forEach((b) => { bin += String.fromCharCode(b); });

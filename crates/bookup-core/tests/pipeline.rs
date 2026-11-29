@@ -358,12 +358,3 @@ async fn net_google_translate() {
     assert!(out.iter().all(|x| !x.trim().is_empty()));
     println!("{out:?}");
 }
-
-#[tokio::test]
-#[ignore = "cần mạng"]
-async fn net_edge_tts() {
-    let s = Settings::default();
-    let a = bookup_core::tts::synthesize(&s, "Xin chào, đây là sách nói.", &s.tts_voice).await.unwrap();
-    assert!(a.bytes.len() > 2000);
-    assert!(a.bytes.starts_with(b"ID3") || a.bytes[0] == 0xFF, "không phải MP3");
-}
