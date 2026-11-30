@@ -190,13 +190,10 @@ impl Library {
 
     /// Danh sách đánh dấu dạng Markdown (để xuất kèm sách).
     pub fn bookmarks_markdown(&self, book: &Book) -> String {
-        let mut out = format!("# Đánh dấu — {}
-
-", book.title);
+        let mut out = format!("# Đánh dấu — {}\n\n", book.title);
         for b in self.load_bookmarks(&book.id) {
             let ch = book.chapters.get(b.chapter).map(|c| c.title.as_str()).unwrap_or("");
-            out.push_str(&format!("- Chương {} ({}), đoạn {}: {}
-", b.chapter + 1, ch, b.paragraph + 1, b.snippet));
+            out.push_str(&format!("- Chương {} ({}), đoạn {}: {}\n", b.chapter + 1, ch, b.paragraph + 1, b.snippet));
         }
         out
     }

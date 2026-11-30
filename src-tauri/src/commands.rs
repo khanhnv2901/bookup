@@ -699,7 +699,12 @@ pub async fn export_bookmarks(app: AppHandle, state: State<'_, AppState>, id: St
     let md = state.library.bookmarks_markdown(&book);
     let name = format!("{} - danh dau.md", safe_name(&book.title));
     let picked = tokio::task::spawn_blocking(move || {
-        app.dialog().file().set_file_name(name).add_filter("Markdown", &["md"]).blocking_save_file().and_then(|f| f.into_path().ok())
+        app.dialog()
+            .file()
+            .set_file_name(name)
+            .add_filter("Markdown", &["md"])
+            .blocking_save_file()
+            .and_then(|f| f.into_path().ok())
     })
     .await
     .map_err(join_err)?;
