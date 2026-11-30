@@ -2,8 +2,9 @@
 import { store } from './util.js';
 
 export const state = {
-  view: 'library',        // library | reader | settings
+  view: 'library',        // library | reader | settings | vocab
   prevView: 'library',
+  vocabFrom: 'library',   // màn hình trước khi vào Từ vựng (nút Quay lại)
   settings: null,
   books: [],              // BookMeta[]
   book: null,             // Book đang đọc

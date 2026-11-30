@@ -103,6 +103,41 @@ enum Cmd {
     },
     /// Liệt kê định dạng xuất
     Formats,
+    /// Sổ từ vựng: list | due | add | export (dữ liệu ở <thư viện>/vocab.json)
+    Vocab {
+        #[command(subcommand)]
+        cmd: VocabCmd,
+    },
+}
+
+#[derive(Subcommand)]
+enum VocabCmd {
+    /// Liệt kê cả sổ (JSON)
+    List,
+    /// Liệt kê từ đến hạn ôn hôm nay (JSON)
+    Due,
+    /// Lưu một từ (không gọi mạng trừ khi có --lookup)
+    Add {
+        term: String,
+        /// Câu chứa từ (ví dụ)
+        #[arg(long)]
+        sentence: Option<String>,
+        #[arg(long)]
+        meaning: Option<String>,
+        /// Ngôn ngữ của từ
+        #[arg(long, default_value = "en")]
+        lang: String,
+        /// Tra nghĩa bằng dịch vụ dịch đã cấu hình (có thể gọi mạng)
+        #[arg(long)]
+        lookup: bool,
+    },
+    /// Xuất ra stdout hoặc --output: csv | anki
+    Export {
+        #[arg(long, default_value = "csv")]
+        format: String,
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+    },
 }
 
 fn main() {
@@ -314,6 +349,47 @@ async fn run(cli: Cli) -> Result<()> {
             }
         }
         Cmd::OcrStatus => print_json(&ocr::status(&settings.ocr))?,
+        Cmd::Vocab { cmd } => {
+            use bookup_core::vocab::{self, VocabEntry, VocabExample};
+            let now = chrono::Local::now();
+            match cmd {
+                VocabCmd::List => print_json(&lib.load_vocab()?)?,
+                VocabCmd::Due => print_json(&lib.vocab_due(now)?)?,
+                VocabCmd::Add { term, sentence, meaning, lang, lookup } => {
+                    let mut e = VocabEntry::new(&term, &lang, now);
+                    e.meaning = meaning.unwrap_or_default();
+                    let sentence = sentence.unwrap_or_default();
+                    if !sentence.is_empty() {
+                        e.examples.push(VocabExample { sentence: sentence.clone(), ..Default::default() });
+                    }
+                    if lookup {
+                        let to = settings.target_for(Some(&lang), None);
+                        let t = translate::Translator::from_settings(&settings)?;
+                        let r = vocab::lookup(&t, &term, &sentence, &lang, &to).await?;
+                        if e.meaning.is_empty() {
+                            e.meaning = r.meaning;
+                        }
+                        e.detail = r.detail;
+                    }
+                    print_json(&lib.vocab_add_or_merge(e)?.0)?;
+                }
+                VocabCmd::Export { format, output } => {
+                    let all = lib.load_vocab()?;
+                    let text = match format.as_str() {
+                        "csv" => vocab::vocab_csv(&all),
+                        "anki" => vocab::vocab_anki_tsv(&all),
+                        _ => anyhow::bail!("--format phải là csv hoặc anki"),
+                    };
+                    match output {
+                        Some(p) => {
+                            std::fs::write(&p, text)?;
+                            println!("{}", p.display());
+                        }
+                        None => print!("{text}"),
+                    }
+                }
+            }
+        }
         Cmd::Formats => {
             for f in export::formats() {
                 println!("{:<8} {:<9} .{:<5} {}", f.id, f.group, f.ext, f.description);

@@ -6,6 +6,13 @@ Ghi chú của mục khớp với phiên bản được dùng làm nội dung Re
 ## [Chưa phát hành]
 
 ### Mới
+- **Sổ từ vựng và ôn tập** (chung cho cả thư viện, lưu ở `vocab.json` cạnh sách nên đổi chỗ thư viện là mang theo):
+  - Bôi đen một từ hoặc cụm ≤ 6 từ ở văn bản gốc, bấm **Lưu từ** (hoặc phím V). Sổ lưu từ kèm câu ví dụ, bản dịch đoạn nếu đã có và tên sách; lưu lại cùng từ ở sách khác thì gộp thêm ví dụ (tối đa 5), không tạo bản thứ hai. Không có mạng vẫn lưu được, nghĩa để trống và gõ tay.
+  - Nghĩa được tra **chỉ sau khi bấm Lưu từ**: Google chỉ dịch từ, còn Claude/Gemini/OpenAI/AI cài trên máy trả nghĩa theo ngữ cảnh câu cùng từ loại, phiên âm và một dòng giải thích. Bôi đen thôi vẫn không gửi gì đi.
+  - **Gạch chấm các từ trong sổ** khi đọc (bật/tắt ở Aa ▾), rê chuột để xem nghĩa.
+  - Màn **Từ vựng**: Ôn tập thẻ lật (Space lật, phím 1–4 chấm Quên/Khó/Nhớ/Dễ, mỗi nút ghi khoảng thời gian tới lần ôn sau, "Mở trong sách" nhảy tới đúng đoạn) và Danh sách (tìm không dấu, lọc, sửa nghĩa tại chỗ, "Đã thuộc", xóa). Nút "Từ vựng · N" ở thanh trên và thẻ "N từ cần ôn hôm nay" ở Thư viện.
+  - Xuất **CSV** (mở bằng Excel) hoặc **Anki** (.txt: Anki → File → Import).
+  - CLI: `bookup vocab list | due | add | export --format csv|anki`.
 - **Tô sáng và ghi chú**: bôi đen chữ rồi bấm "Tô sáng" (4 màu: vàng, xanh lá, xanh dương, hồng) hoặc "Ghi chú" (Ctrl+Enter để lưu). Bấm vào chữ đã tô để đổi màu, sửa ghi chú, sao chép trích dẫn hoặc xóa; rê chuột vào chữ có ghi chú để xem. Tô được cả trên bản gốc lẫn bản dịch, không giới hạn độ dài, và vẫn đúng chỗ khi đổi Gốc/Dịch/Song ngữ. Mọi thứ lưu trong thư mục thư viện (`annotations.json`), không gửi gì lên mạng.
 - Tab "Đánh dấu" ở mục lục thành **"Ghi chú"**: gộp đánh dấu trang, tô sáng và ghi chú theo chương, lọc theo "Có ghi chú" hoặc màu, bấm để nhảy tới đoạn. Nút "Xuất ghi chú (.md)" (cũng có ở menu ⋮) xuất cả ba loại.
 - Ghi chú cho cả đoạn: nút 💬 ở lề trái, dưới nút đánh dấu trang.

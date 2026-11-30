@@ -2,6 +2,7 @@
 // cùng tên command, cùng tham số camelCase, cùng payload event, cùng dạng dữ liệu (snake_case như serde).
 
 import { SAMPLE_BOOKS } from './sample-data.js';
+import { vocabInvoke } from './mock-vocab.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const now = () => new Date().toISOString();
@@ -309,6 +310,7 @@ const IMPORT_TEXT = [
 // ---------------- invoke ----------------
 export async function invoke(cmd, args = {}) {
   await sleep(40);
+  if (cmd.startsWith('vocab_')) return vocabInvoke(cmd, args, settings);
   switch (cmd) {
     case 'get_settings': return clone(settings);
     case 'api_key_status': return keyStatus();

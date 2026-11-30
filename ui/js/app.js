@@ -6,6 +6,8 @@ import { renderLibrary, setupDrop, addFile, importPaths } from './library.js';
 import { setupUpdates } from './updates.js';
 import { renderReader, openBook, leaveReader, setupTranslateEvents, stepChapter } from './reader.js';
 import { renderSettings } from './settings.js';
+import { renderVocab, setupVocabView } from './vocab.js';
+import { setupVocab } from './vocab-store.js';
 import { setupPlayerEvents, paint as paintPlayer, playPause, isPlayerOpen, isPlaying, seekBy, skipNext, skipPrev } from './player.js';
 import { setupDisguise, toggleBoss, cycleSkin, exitSkin, isSkinActive } from './disguise.js';
 import { toastError, isTyping, $ } from './util.js';
@@ -20,11 +22,13 @@ async function show(view, opts = {}) {
     leaveReader();
   }
   if (view === 'settings' && leaving !== 'settings') state.prevView = leaving;
+  if (view === 'vocab' && leaving !== 'vocab' && leaving !== 'settings') state.vocabFrom = leaving;
   state.view = view;
   const host = $('#app');
   if (view === 'library') await renderLibrary(host);   // đang nghe thì phát tiếp, thanh phát thu gọn (player.js)
   else if (view === 'reader') renderReader(host, opts);
   else if (view === 'settings') await renderSettings(host);
+  else if (view === 'vocab') await renderVocab(host, opts);
   paintPlayer();
 }
 
@@ -35,6 +39,8 @@ async function boot() {
   setupTranslateEvents();
   setupPlayerEvents();
   setupDisguise();
+  setupVocab();
+  setupVocabView();
   on('goto', ({ view, ...opts }) => show(view, opts));
   on('open-book', ({ id }) => { api.touchBook(id).catch(() => {}); openBook(id); });
   document.addEventListener('keydown', onKey, true);

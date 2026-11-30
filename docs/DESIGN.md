@@ -213,6 +213,7 @@ Quy tắc:
    ├─ progress.json
    ├─ cover.jpg | cover.none      (ảnh bìa ≤360×540; cover.none = đã thử, không có bìa)
    └─ bookmarks.json              (đánh dấu trang: [{chapter, paragraph, snippet, created_at}]; hết đánh dấu thì xóa file)
+%APPDATA%\BookUp\vocab.json            (sổ từ vựng chung cả thư viện, xem §5.2)
    └─ annotations.json            (tô sáng + ghi chú: [Annotation]; hết thì xóa file; xem §5.x bên dưới)
 ```
 
@@ -220,6 +221,26 @@ Quy tắc:
 - `id` được kiểm tra `[A-Za-z0-9-]+` trước khi ghép đường dẫn (chống path traversal).
 - `list()` sắp xếp theo lần đọc gần nhất (progress.updated_at) rồi ngày nhập.
 - API key lưu plaintext trong `settings.json` (v1). Ghi rõ trong màn hình Cài đặt.
+
+### 5.2 Sổ từ vựng (`vocab.rs`, `<root>/vocab.json`)
+
+Một file chung cho cả thư viện (một từ có thể gặp ở nhiều sách), nằm trong thư mục thư viện nên `move_library` chép theo. JSON đọc được, ghi atomic, mọi trường có `#[serde(default)]`. File hỏng thì mọi lệnh ghi báo lỗi và **không ghi đè** (khỏi mất dữ liệu); sổ rỗng thì xóa file. Mọi lần đọc-sửa-ghi qua một khóa chung trong tiến trình.
+
+`VocabEntry { id, term, lang, meaning, detail, examples: [VocabExample], created_at, due, interval_days, ease, reps, lapses, suspended }`; `VocabExample { sentence, translation, book_id, book_title, chapter, paragraph }`.
+
+- Trùng khi cùng `(lang, term.to_lowercase())`: `vocab_add_or_merge` gộp ví dụ (bỏ câu trùng, tối đa 5, câu mới vượt quá thì bỏ), giữ `meaning`/`detail` cũ, chỉ điền nghĩa mới khi nghĩa cũ trống. Câu ví dụ cắt ≤ 300 ký tự.
+- **Lịch ôn** (SM-2 rút gọn), hàm thuần `schedule(entry, grade, now)`; khoảng ôn mới luôn tính theo `ease` trước khi đổi, `ease` kẹp [1.3, 3.0]:
+
+  | Mức | Khoảng ôn | `ease` | Khác |
+  |---|---|---|---|
+  | Quên | 0, ôn lại sau 10 phút | −0.20 | `lapses` +1, `reps` về 0 |
+  | Khó | `max(1, i × 1.2)` ngày | −0.15 | |
+  | Nhớ | 1 ngày nếu mới, ngược lại `i × ease` | giữ | |
+  | Dễ | 3 ngày nếu mới, ngược lại `i × ease × 1.3` | +0.15 | |
+
+  Từ mới lưu có `due = now` nên đến hạn ngay. `suspended` ("Đã thuộc") không bao giờ đến hạn. Thống kê "đã thuộc" = `interval_days ≥ 21`. `preview_days` cho UI nhãn thời gian trên bốn nút.
+- **Tra nghĩa** `vocab::lookup` → `Translator::lookup_term` (translate.rs): LLM (Claude, Gemini, OpenAI, CLI) một lời gọi, system prompt thay thế (`system_override`) yêu cầu JSON `{meaning, detail}` (nghĩa theo ngữ cảnh câu ≤ 8 từ; detail: từ loại, IPA nếu tiếng Anh, một dòng giải thích), đi qua cùng đường gọi/thử lại/lỗi như dịch; parse hỏng thì cả chuỗi là `meaning`. Google: `meaning = dịch(từ)`, `detail` trống. Fake: không cần mạng (test). Từ và câu được dặn là dữ liệu chưa tin cậy, không phải lệnh.
+- **Xuất**: `vocab_csv` (UTF-8 có BOM để Excel đọc đúng tiếng Việt; cột term, meaning, detail, example, translation, book); `vocab_anki_tsv` theo định dạng "Text files" của Anki (`#separator:tab`, `#html:true`, `#deck:BookUp`; mặt trước: từ + câu ví dụ có từ in đậm `<b>`, mặt sau: nghĩa + detail + bản dịch câu; nội dung được thoát HTML, tab/xuống dòng đổi thành khoảng trắng/`<br>`).
 
 ### 5.1 Settings
 
@@ -449,6 +470,17 @@ Tất cả trả `Result<T, String>` (thông điệp lỗi tiếng Việt, đọ
 | `save_progress` | `id`, `chapter`, `paragraph` | `()` | Frontend gọi có debounce ~1s |
 | `list_bookmarks` | `id` | `Bookmark[]` | `Bookmark { chapter, paragraph, snippet, created_at }`, sắp theo chương rồi đoạn. Chưa có/hỏng file → mảng rỗng |
 | `toggle_bookmark` | `id`, `chapter`, `paragraph`, `snippet` | `Bookmark[]` (danh sách mới) | Chưa có thì thêm, có rồi thì bỏ. `snippet` (chữ đang xem của đoạn) được gom khoảng trắng và cắt 160 ký tự. Lưu `bookmarks.json`; xóa sách (`delete_book`) xóa luôn file này; thư viện chuyển chỗ chép cả thư mục sách nên file đi theo |
+| `export_bookmarks` | `id` | `string \| null` | Hộp thoại lưu `.md` (danh sách "Chương n (tên), đoạn m: trích đoạn"); `null` nếu hủy; lỗi nếu sách chưa có đánh dấu |
+| `vocab_list` | – | `VocabEntry[]` | Cả sổ, mới nhất trước. File hỏng → lỗi |
+| `vocab_add` | `entry` (chỉ cần `term`, `lang`; `examples?`, `meaning?`) | `VocabEntry` | Lưu hoặc gộp với từ trùng (§5.2) |
+| `vocab_update` | `entry` | `VocabEntry` | Ghi đè theo `id` (sửa nghĩa, `suspended`); giữ `created_at` |
+| `vocab_delete` | `id` | `()` | |
+| `vocab_due` | – | `VocabEntry[]` | Từ đến hạn ôn (không gồm đã thuộc), đến hạn sớm nhất trước |
+| `vocab_review` | `id`, `grade` (1 Quên, 2 Khó, 3 Nhớ, 4 Dễ) | `VocabEntry` | Áp `schedule` rồi lưu |
+| `vocab_preview` | `id` | `[f32; 4]` | Số ngày tới lần ôn sau cho bốn mức |
+| `vocab_stats` | – | `{ total, due, learned, suspended }` | |
+| `vocab_lookup` | `term`, `sentence?`, `from`, `to` | `{ meaning, detail }` | **Gọi mạng nếu dịch vụ là online**; UI chỉ gọi sau khi người dùng bấm "Lưu từ" |
+| `vocab_export` | `format` (`csv`\|`anki`) | `string \| null` | Hộp thoại lưu; `null` nếu hủy; lỗi nếu sổ trống |
 | `list_annotations` | `id` | `Annotation[]` | Sắp theo (chương, đoạn, vị trí). Chưa có/hỏng file → mảng rỗng |
 | `save_annotation` | `id`, `annotation` | `Annotation` (đã lưu) | `annotation.id` rỗng → thêm (lõi tạo id `[a-z0-9]{12}` và `created_at`), có id → sửa (giữ `created_at`). Kiểm tra `start <= end`, `color` ∈ yellow/green/blue/pink, `note` ≤ 10 000 ký tự |
 | `delete_annotation` | `id`, `annId` | `Annotation[]` (còn lại) | Hết thì xóa file |
@@ -566,6 +598,9 @@ Nguyên tắc chung:
    - **Chế độ tập trung:** phím `Z` hoặc ⋮ › Chế độ tập trung ẩn thanh công cụ và mục lục; rê chuột lên mép trên (10px) thì thanh trượt xuống, rời ra thì ẩn; Tab vào thanh cũng làm nó hiện; `Z` hoặc `Esc` để thoát. Esc chỉ thoát tập trung khi không có menu/ô tìm/bong bóng đang mở và **không đang ngụy trang**; mọi phím tắt của màn Đọc (Ctrl+F, Z, Esc…) bị bỏ qua khi có skin/panic/hộp thoại nên không đè phím sếp (`` ` ``, F12, Ctrl+Shift+D, Esc của skin).
    - **Dịch xong:** đang xem "Gốc" mà dịch xong chương/cả sách → toast có nút "Xem bản dịch" / "Xem song ngữ". Bấm "Dịch sang …" ở banner "chương chưa dịch" thì dịch xong tự chuyển sang Song ngữ.
    - **Bôi đen để dịch nhanh:** chọn một từ/cụm ≤ 300 ký tự trong vùng đọc → bong bóng nhỏ "Dịch" / "Nghe" gần vùng chọn (phím tắt `T` / `N` khi bong bóng đang hiện, `Esc` đóng). Bôi đen **không gọi mạng**; chỉ khi bấm "Dịch" mới gọi `translate_text` (đoạn đó, từ ngôn ngữ của đoạn sang đích — chọn trong bản dịch thì dịch ngược về ngôn ngữ gốc) và hiện kết quả ngay trong bong bóng (Sao chép / Đóng); "Nghe" gọi `tts_speak` rồi phát tại chỗ (tạm dừng sách nói đang chạy). Ẩn khi cuộn khỏi vùng chọn, đổi chương, vào ngụy trang.
+   - **Lưu từ vào sổ từ vựng** (`vocabButton(info)` trong `reader-select.js`, logic dùng chung ở `vocab-store.js`): vùng chọn ≤ 6 từ nằm trọn trong **một đoạn gốc** (không phải bản dịch) thì bong bóng có thêm "Lưu từ" (phím `V`). Bấm: (1) lưu ngay với nghĩa trống (ví dụ = câu chứa vùng chọn cắt theo dấu câu, kèm bản dịch cả đoạn nếu đã có); (2) rồi mới gọi `vocab_lookup` và điền nghĩa vào ô nghĩa của bong bóng, nhưng không đè nếu người dùng đã gõ; lỗi mạng chỉ báo nhẹ "Bạn có thể tự gõ nghĩa" + Thử lại. Bong bóng hiện từ, nghĩa (sửa tại chỗ, Enter lưu), detail, Nghe, Xong. Từ đã có trong sổ thì nút thành "Trong sổ ✓": chỉ xem, không gọi mạng, kèm "Thêm câu này" nếu câu hiện tại chưa là ví dụ.
+   - **Gạch chân từ trong sổ** (Aa ▾ › "Gạch chân từ trong sổ", mặc định Bật): gạch chấm (`span.vw`, màu `--accent`) các từ trong sổ ở văn bản gốc, cùng ngôn ngữ, khớp nguyên từ không phân biệt hoa thường; cụm nhiều từ khớp trọn cụm; `title` là nghĩa. Bộ khớp dựng một lần mỗi khi sổ đổi (Set cho từ đơn, một regex chỉ cho các cụm); chỉ chạy trên đoạn đang vẽ, sau `chapter-painted`, không chạy lúc cuộn; hoãn tới khi bong bóng đóng để không phá vùng chọn. Không áp ở chế độ "Dịch" (đoạn đang hiện bản dịch). Đo trên mock (`?vocab=2000`, 2 001 từ): ≈ 1 ms cho chương 3 đoạn, ≈ 50 ms cho chương giả 303 đoạn / 7 777 chỗ khớp, một lần mỗi lần vẽ.
+   - **Màn Từ vựng** (view `vocab`, `js/vocab.js`; vào từ nút "Từ vựng · N" ở thanh trên Thư viện — N là số từ đến hạn — từ thẻ "N từ cần ôn hôm nay · Ôn ngay" ở Thư viện, hoặc menu ⋮ của màn Đọc; thoát bằng Esc / ← / "Quay lại" về màn trước). **Ôn tập**: thẻ lật; mặt trước từ to, nghe, câu ví dụ có từ được tô; Space/Enter/bấm để lật; mặt sau nghĩa (ô nhập nếu còn trống), detail, bản dịch câu, tên sách + "Mở trong sách" (nhảy tới đoạn); bốn nút Quên/Khó/Nhớ/Dễ (phím 1–4) ghi khoảng ôn kế tiếp ("10 phút", "1 ngày"…); Quên thì thẻ quay lại cuối hàng đợi trong phiên; hết thẻ hiện "Xong hôm nay". **Danh sách**: tìm bỏ dấu, lọc tất cả/đến hạn/đã thuộc/theo sách, sắp mới nhất hoặc A–Z, sửa nghĩa tại chỗ, Đã thuộc/Ôn lại, xóa (có xác nhận), Xuất ▾ CSV/Anki (ghi chú "Anki → File → Import"). Danh sách hiện 200 dòng một lần ("Hiện thêm").
    - **Đánh dấu trang:** 🔖 ở lề trái của đoạn (bật/tắt, `aria-pressed`); lưu theo sách ở `bookmarks.json` (§5, lệnh `list_bookmarks`/`toggle_bookmark`/`export_bookmarks` ở §7.3). Xóa sách xóa luôn file. Các định dạng sách không có chỗ chứa đánh dấu/ghi chú: dùng "Xuất ghi chú (.md)".
    - **Tô sáng và ghi chú** (`ui/js/reader-notes.js`, lưu ở `annotations.json`): bôi đen → bong bóng `Dịch · Nghe · Tô sáng ▾ · Ghi chú` (hàng nút Tô sáng/Ghi chú do `annotateButtons(info)` ở `reader-select.js` dựng). Tô sáng: bấm = màu dùng gần nhất, ▾ mở 4 chấm màu (vàng/xanh lá/xanh dương/hồng). Ghi chú: ô nhập trong bong bóng, Ctrl+Enter lưu, Esc hủy, lưu thì đồng thời tô sáng. Dịch/Nghe vẫn chỉ cho vùng chọn ≤ 300 ký tự nằm trong một đoạn; Tô sáng/Ghi chú không giới hạn độ dài, vùng chọn vắt nhiều đoạn thì cắt thành một tô sáng mỗi đoạn (chỉ có Tô sáng, không có Ghi chú). Bàn phím: chọn chữ bằng Shift+mũi tên, Tab vào bong bóng (xoay vòng), Esc đóng.
    - **Vị trí:** `start`/`end` là UTF-16 code unit trên chữ của `.para` (bỏ chữ trong các nút), `layer` là `orig` hoặc `trans:<lang>` nên tô bản gốc chỉ hiện ở bản gốc. Khi vẽ, nếu `text.slice(start, end) !== quote` (bản dịch làm lại) thì tìm `quote` trong đoạn: đúng một chỗ → dùng, không thì không tô trong văn bản và danh sách ghi "không còn khớp" (không xóa dữ liệu). Tô sáng chồng nhau: cái tạo sau nằm trong cùng và thắng. Ghi chú cho cả đoạn (`start = end = 0`, `quote` rỗng) dùng nút 💬 ở lề trái dưới 🔖.
@@ -646,6 +681,9 @@ Hành vi chung:
 | `ink2 / read-bg` | nhãn chương / nền đọc | 6.16 | 5.95 | 6.53 |
 | `accent / read-bg` | chữ bản dịch, 🔖 / nền đọc | 5.69 | 6.03 | 7.43 |
 | `ink2 / surface` | ô tìm, thanh tiến độ / nền thanh | 6.26 | 6.11 | 6.19 |
+| `ink / accent-soft` | thẻ "cần ôn hôm nay", `.vw:hover` (sổ từ vựng) | 11.94 | 7.52 | 9.65 |
+
+Sổ từ vựng (`ui/css/vocab.css`) không thêm token màu: gạch chân `.vw` dùng `--accent` trên nền đọc (đã có ở cặp `accent / read-bg`), chữ tô từ cần học dùng `ink / hl`, nhãn "Đến hạn" dùng `danger / surface`.
 
 - Bố cục không vỡ ở cửa sổ 1024×700 trở lên.
 - Font đọc: serif cho vùng đọc (Georgia/"Noto Serif"), sans cho UI (Segoe UI); hỗ trợ đủ dấu tiếng Việt.
@@ -677,6 +715,9 @@ bookup export <id> --format <id> --mode original|translated|bilingual [--lang en
 bookup speak <id> --chapter N [--voice ...] [--mode ...] [--lang en|vi|...] -o out.mp3
 bookup ocr-status
 bookup formats
+bookup vocab list | due                        # sổ từ vựng (JSON); <thư viện>/vocab.json
+bookup vocab add <từ> [--sentence ...] [--meaning ...] [--lang en] [--lookup]   # --lookup mới gọi mạng
+bookup vocab export --format csv|anki [-o file]
 ```
 
 ---
