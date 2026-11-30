@@ -29,7 +29,9 @@ if (typeof document !== 'undefined') {
 
 // ---------------- dữ liệu ----------------
 const books = new Map();       // id -> Book
-const translations = new Map(); // id -> Translation (lang 'vi')
+const translations = new Map(); // `${id}|${lang}` -> Translation
+const bookTarget = new Map();   // id -> ngôn ngữ đích riêng của sách
+const tkey = (id, l) => `${id}|${l}`;
 const sampleVi = new Map();     // id -> bản dịch "chuẩn" dùng khi giả lập dịch
 const progress = new Map();     // id -> Progress
 
@@ -47,7 +49,7 @@ for (const s of SAMPLE_BOOKS) {
       tr.chapters[ci] = [...s.vi[ci].p];
     }
   }
-  translations.set(s.id, tr);
+  translations.set(tkey(s.id, 'vi'), tr);
 }
 progress.set(SAMPLE_BOOKS[0].id, { chapter: 1, paragraph: 1, updated_at: '2026-11-28T21:10:00+07:00' });
 
@@ -59,7 +61,7 @@ function keyStatus() {
 }
 
 let settings = {
-  target_lang: 'vi', translator: 'google', claude_model: 'claude-opus-5-5', gemini_model: 'gemini-3.8-flash', cli_consent: {},
+  target_for_vi: 'en', target_for_other: 'vi', translator: 'google', claude_model: 'claude-opus-5-5', gemini_model: 'gemini-3.8-flash', cli_consent: {},
   openai_base_url: 'https://api.openai.com/v1', openai_model: 'gpt-4o-mini',
   tts_engine: 'vieneu', vieneu_mode: 'managed', vieneu_model: 'v3turbo', vieneu_precision: 'fp32',
   vieneu_url: 'http://127.0.0.1:8000', vieneu_api_key: '',
@@ -183,56 +185,69 @@ const FORMATS = [
 
 // ---------------- hàm phụ ----------------
 const words = (t) => (t.match(/\S+/g) || []).length;
-function pct(id) {
-  const tr = translations.get(id); const b = books.get(id);
+function targetOf(id) {
+  const b = books.get(id); const bl = b.language || 'en';
+  const t = bookTarget.get(id) || (bl === 'vi' ? settings.target_for_vi : settings.target_for_other);
+  return t === bl ? (bl === 'vi' ? 'en' : 'vi') : t;
+}
+function trOf(id, lang) {
+  const k = tkey(id, lang);
+  if (!translations.has(k)) {
+    const b = books.get(id);
+    translations.set(k, { lang, chapter_titles: b.chapters.map(() => null), chapters: b.chapters.map((c) => c.paragraphs.map(() => null)) });
+  }
+  return translations.get(k);
+}
+function pct(id, lang = targetOf(id)) {
+  const tr = trOf(id, lang); const b = books.get(id);
   let total = 0, done = 0;
   b.chapters.forEach((c, i) => c.paragraphs.forEach((_, j) => { total++; if (tr.chapters[i]?.[j]) done++; }));
   return total ? Math.round((done * 100) / total) : 0;
 }
 function meta(id) {
   const b = books.get(id);
-  const p = pct(id);
   return {
     id, title: b.title, author: b.author, format: b.format, imported_at: b.imported_at,
     chapters: b.chapters.length,
     paragraphs: b.chapters.reduce((n, c) => n + c.paragraphs.length, 0),
     words: b.chapters.reduce((n, c) => n + c.paragraphs.reduce((m, t) => m + words(t), 0), 0),
     ocr_pages: b.ocr_pages,
-    translations: p > 0 ? [['vi', p]] : [],
+    target_lang: targetOf(id),
+    translations: [...translations.keys()].filter((k) => k.startsWith(id + '|')).map((k) => [k.split('|')[1], pct(id, k.split('|')[1])]).filter(([, p]) => p > 0),
     progress: progress.get(id) || null,
   };
 }
-function fakeTranslate(id, ci, pj) {
+function fakeTranslate(id, ci, pj, lang) {
   const vi = sampleVi.get(id);
-  if (vi) return vi[ci].p[pj];
-  return '(Bản dịch thử) ' + books.get(id).chapters[ci].paragraphs[pj];
+  if (vi && lang === 'vi') return vi[ci].p[pj];
+  return `(Bản dịch thử ${lang}) ` + books.get(id).chapters[ci].paragraphs[pj];
 }
-function fakeTitle(id, ci) {
+function fakeTitle(id, ci, lang) {
   const vi = sampleVi.get(id);
-  return vi ? vi[ci].t : '(Bản dịch thử) ' + books.get(id).chapters[ci].title;
+  return vi && lang === 'vi' ? vi[ci].t : `(Bản dịch thử ${lang}) ` + books.get(id).chapters[ci].title;
 }
 const clone = (o) => JSON.parse(JSON.stringify(o));
 
 let cancelTr = false;
 let cancelAb = false;
 
-async function translateOne(id, ci, totalTodo, doneBefore) {
-  const tr = translations.get(id);
+async function translateOne(id, ci, totalTodo, doneBefore, lang) {
+  const tr = trOf(id, lang);
   const b = books.get(id);
   let done = doneBefore;
-  if (!tr.chapter_titles[ci]) { await sleep(150); tr.chapter_titles[ci] = fakeTitle(id, ci); }
+  if (!tr.chapter_titles[ci]) { await sleep(150); tr.chapter_titles[ci] = fakeTitle(id, ci, lang); }
   for (let j = 0; j < b.chapters[ci].paragraphs.length; j++) {
     if (tr.chapters[ci][j]) continue;
     if (cancelTr) return { done, cancelled: true };
     await sleep(450);
-    tr.chapters[ci][j] = fakeTranslate(id, ci, j);
+    tr.chapters[ci][j] = fakeTranslate(id, ci, j, lang);
     done++;
     emit('translate-progress', { bookId: id, chapter: ci, done, total: totalTodo, message: `Đang dịch chương ${ci + 1}, đoạn ${j + 1}/${b.chapters[ci].paragraphs.length}` });
   }
   return { done, cancelled: false };
 }
-function todoCount(id, chapters) {
-  const tr = translations.get(id);
+function todoCount(id, chapters, lang) {
+  const tr = trOf(id, lang);
   let n = 0;
   for (const ci of chapters) tr.chapters[ci].forEach((x) => { if (!x) n++; });
   return n;
@@ -328,27 +343,36 @@ export async function invoke(cmd, args = {}) {
       if (!b) throw new Error('Không tìm thấy sách.');
       return clone(b);
     }
-    case 'delete_book': books.delete(args.id); translations.delete(args.id); progress.delete(args.id); return null;
+    case 'delete_book': for (const k of [...translations.keys()]) if (k.startsWith(args.id + '|')) translations.delete(k); books.delete(args.id); bookTarget.delete(args.id); progress.delete(args.id); return null;
     case 'get_translation': {
-      if (!translations.has(args.id)) throw new Error('Không tìm thấy sách.');
-      return clone({ ...translations.get(args.id), lang: args.lang || 'vi' });
+      if (!books.has(args.id)) throw new Error('Không tìm thấy sách.');
+      return clone(trOf(args.id, args.lang || targetOf(args.id)));
+    }
+    case 'get_book_target': return targetOf(args.id);
+    case 'set_book_target': {
+      const b = books.get(args.id);
+      if (args.lang && args.lang === (b.language || 'en')) throw new Error('Sách này đã là ngôn ngữ đó; hãy chọn ngôn ngữ đích khác.');
+      if (args.lang) bookTarget.set(args.id, args.lang); else bookTarget.delete(args.id);
+      return targetOf(args.id);
     }
     case 'translate_chapter': {
       cancelTr = false;
-      const total = todoCount(args.id, [args.chapter]);
-      await translateOne(args.id, args.chapter, total, 0);
-      return clone(translations.get(args.id));
+      const lang = args.lang || targetOf(args.id);
+      const total = todoCount(args.id, [args.chapter], lang);
+      await translateOne(args.id, args.chapter, total, 0, lang);
+      return clone(trOf(args.id, lang));
     }
     case 'translate_book': {
       cancelTr = false;
       const id = args.id;
+      const lang = args.lang || targetOf(id);
       const all = books.get(id).chapters.map((_, i) => i);
-      const total = todoCount(id, all);
+      const total = todoCount(id, all, lang);
       (async () => {
         let done = 0;
         try {
           for (const ci of all) {
-            const r = await translateOne(id, ci, total, done);
+            const r = await translateOne(id, ci, total, done, lang);
             done = r.done;
             if (r.cancelled) { emit('translate-done', { bookId: id, ok: false, error: 'Đã hủy. Phần đã dịch được giữ lại.' }); return; }
           }
@@ -375,14 +399,14 @@ export async function invoke(cmd, args = {}) {
     case 'save_progress': progress.set(args.id, { chapter: args.chapter, paragraph: args.paragraph, updated_at: now() }); return null;
     case 'export_formats': return clone(FORMATS);
     case 'export_book': {
-      if (args.mode !== 'original' && pct(args.id) === 0) throw new Error('Sách chưa được dịch. Hãy dịch ít nhất một chương hoặc chọn nội dung "Bản gốc".');
+      if (args.mode !== 'original' && pct(args.id, args.lang || targetOf(args.id)) === 0) throw new Error('Sách chưa được dịch. Hãy dịch ít nhất một chương hoặc chọn nội dung "Bản gốc".');
       const f = FORMATS.find((x) => x.id === args.format);
       if (!f) throw new Error('Định dạng không được hỗ trợ.');
       await sleep(600);
       return `C:\\Users\\Ban\\Documents\\${f.group === 'disguise' ? 'Bao_cao_Q4_' : ''}${books.get(args.id).title.replace(/\s+/g, '_')}.${f.ext}`;
     }
     case 'export_audiobook': {
-      if (args.mode === 'translated' && pct(args.id) === 0) throw new Error('Sách chưa được dịch nên chưa thể tạo sách nói bản dịch.');
+      if (args.mode === 'translated' && pct(args.id, args.lang || targetOf(args.id)) === 0) throw new Error('Sách chưa được dịch nên chưa thể tạo sách nói bản dịch.');
       cancelAb = false;
       const id = args.id; const b = books.get(id);
       const dir = `C:\\Users\\Ban\\Music\\${b.title.replace(/\s+/g, '_')}`;
@@ -428,7 +452,6 @@ async function importBook(path) {
     imported_at: now(), ocr_pages: ocr ? pages : 0,
     chapters: IMPORT_TEXT.map(([title, ps]) => ({ title, paragraphs: [...ps] })),
   });
-  translations.set(id, { lang: 'vi', chapter_titles: IMPORT_TEXT.map(() => null), chapters: IMPORT_TEXT.map(([, ps]) => ps.map(() => null)) });
   return meta(id);
 }
 

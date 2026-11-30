@@ -328,7 +328,7 @@ fn library_roundtrip_and_path_traversal() {
     assert!(lib.list().unwrap().is_empty());
     let s = Settings::default();
     lib.save_settings(&s).unwrap();
-    assert_eq!(lib.load_settings().target_lang, "vi");
+    assert_eq!(lib.load_settings().target_for(Some("en"), None), "vi");
 }
 
 #[test]

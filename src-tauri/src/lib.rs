@@ -76,6 +76,8 @@ pub fn run() {
             commands::get_book,
             commands::delete_book,
             commands::get_translation,
+            commands::get_book_target,
+            commands::set_book_target,
             commands::translate_chapter,
             commands::translate_book,
             commands::cancel_translation,

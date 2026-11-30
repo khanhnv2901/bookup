@@ -7,7 +7,7 @@
 //! <root>/books/<id>/progress.json
 //! ```
 
-use crate::model::{Book, BookMeta, Progress, Translation};
+use crate::model::{Book, BookMeta, BookPrefs, Progress, Translation};
 use crate::settings::Settings;
 use anyhow::{Context, Result};
 use serde::{de::DeserializeOwned, Serialize};
@@ -112,6 +112,23 @@ impl Library {
         write_json(&path, t)
     }
 
+    pub fn load_prefs(&self, id: &str) -> BookPrefs {
+        read_json(&self.book_dir(id).join("prefs.json")).unwrap_or_default()
+    }
+
+    /// Đặt ngôn ngữ đích riêng cho sách (`None` = quay về quy tắc mặc định).
+    pub fn set_book_target(&self, id: &str, lang: Option<&str>) -> Result<()> {
+        validate_id(id)?;
+        let mut p = self.load_prefs(id);
+        p.target_lang = lang.map(crate::text::lang_base).filter(|l| !l.is_empty());
+        write_json(&self.book_dir(id).join("prefs.json"), &p)
+    }
+
+    /// Ngôn ngữ đích hiện hành của sách.
+    pub fn target_for(&self, book: &Book, settings: &Settings) -> String {
+        settings.target_for(book.detect_language().as_deref(), self.load_prefs(&book.id).target_lang.as_deref())
+    }
+
     pub fn load_progress(&self, id: &str) -> Option<Progress> {
         read_json(&self.book_dir(id).join("progress.json")).ok()
     }
@@ -124,11 +141,12 @@ impl Library {
 
     pub fn list(&self) -> Result<Vec<BookMeta>> {
         let mut out = Vec::new();
+        let settings = self.load_settings();
         for entry in std::fs::read_dir(self.root.join("books"))? {
             let entry = entry?;
             let id = entry.file_name().to_string_lossy().to_string();
             let Ok(book) = self.load_book(&id) else { continue };
-            out.push(self.meta(&book));
+            out.push(self.meta_with(&book, &settings));
         }
         out.sort_by(|a, b| {
             let ka = a.progress.as_ref().map(|p| p.updated_at.clone()).unwrap_or_else(|| a.imported_at.clone());
@@ -139,6 +157,10 @@ impl Library {
     }
 
     pub fn meta(&self, book: &Book) -> BookMeta {
+        self.meta_with(book, &self.load_settings())
+    }
+
+    fn meta_with(&self, book: &Book, settings: &Settings) -> BookMeta {
         let total = book.paragraph_count().max(1);
         let mut translations = Vec::new();
         if let Ok(rd) = std::fs::read_dir(self.book_dir(&book.id)) {
@@ -162,6 +184,7 @@ impl Library {
             words: book.word_count(),
             ocr_pages: book.ocr_pages,
             language: book.language.clone(),
+            target_lang: self.target_for(book, settings),
             translations,
             progress: self.load_progress(&book.id),
         }

@@ -75,6 +75,14 @@ impl Translation {
     }
 }
 
+/// Tùy chọn riêng của từng cuốn (lưu ở `prefs.json`).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BookPrefs {
+    /// Ngôn ngữ đích do người dùng chọn cho cuốn này; `None` = theo quy tắc mặc định trong Settings.
+    pub target_lang: Option<String>,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Progress {
     pub chapter: usize,
@@ -95,6 +103,9 @@ pub struct BookMeta {
     pub ocr_pages: usize,
     #[serde(default)]
     pub language: Option<String>,
+    /// Ngôn ngữ đích hiện hành của sách (lựa chọn riêng hoặc theo quy tắc mặc định).
+    #[serde(default)]
+    pub target_lang: String,
     /// lang -> % đã dịch
     pub translations: Vec<(String, u8)>,
     pub progress: Option<Progress>,

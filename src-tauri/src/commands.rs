@@ -640,19 +640,64 @@ pub fn save_progress(state: State<'_, AppState>, id: String, chapter: usize, par
 
 // ---------- dịch ----------
 
-#[tauri::command]
-pub fn get_translation(state: State<'_, AppState>, id: String, lang: Option<String>) -> Res<Translation> {
-    let book = state.library.load_book(&id).map_err(aerr)?;
-    let lang = lang.unwrap_or_else(|| state.settings().target_lang);
-    Ok(state.library.load_translation(&book, &lang))
+/// Ngôn ngữ đích cần dùng: tham số do UI truyền (nếu có) > lựa chọn riêng của sách > quy tắc mặc định.
+fn resolve_lang(state: &AppState, book: &Book, lang: Option<String>) -> String {
+    match lang.map(|l| bookup_core::text::lang_base(&l)).filter(|l| !l.is_empty()) {
+        Some(l) => l,
+        None => state.library.target_for(book, &state.settings()),
+    }
+}
+
+/// Bộ dịch cho chiều (ngôn ngữ sách → `target`). Từ chối dịch sang chính ngôn ngữ của sách.
+fn translator_for(settings: &Settings, book: &Book, target: &str) -> Result<Translator, String> {
+    let book_lang = book.detect_language();
+    if book_lang.as_deref() == Some(target) {
+        return Err(format!("Sách này đã là tiếng {}; hãy chọn ngôn ngữ đích khác.", translate::language_name(target)));
+    }
+    Ok(Translator::from_settings(settings).map_err(aerr)?.with_langs(book_lang.as_deref(), target))
 }
 
 #[tauri::command]
-pub async fn translate_chapter(app: AppHandle, state: State<'_, AppState>, id: String, chapter: usize) -> Res<Translation> {
+pub fn get_translation(state: State<'_, AppState>, id: String, lang: Option<String>) -> Res<Translation> {
+    let book = state.library.load_book(&id).map_err(aerr)?;
+    let lang = resolve_lang(&state, &book, lang);
+    Ok(state.library.load_translation(&book, &lang))
+}
+
+/// Ngôn ngữ đích hiện hành của sách (riêng hoặc theo quy tắc) và các ngôn ngữ đã có bản dịch.
+#[tauri::command]
+pub fn get_book_target(state: State<'_, AppState>, id: String) -> Res<String> {
+    let book = state.library.load_book(&id).map_err(aerr)?;
+    Ok(state.library.target_for(&book, &state.settings()))
+}
+
+/// Đặt ngôn ngữ đích riêng cho một cuốn (`None`/rỗng = quay về quy tắc mặc định). Trả về ngôn ngữ đích hiện hành.
+#[tauri::command]
+pub fn set_book_target(state: State<'_, AppState>, id: String, lang: Option<String>) -> Res<String> {
+    let book = state.library.load_book(&id).map_err(aerr)?;
+    let lang = lang.filter(|l| !l.trim().is_empty());
+    if let (Some(l), Some(b)) = (lang.as_deref(), book.detect_language()) {
+        if bookup_core::text::lang_base(l) == b {
+            return Err(format!("Sách này đã là tiếng {}; hãy chọn ngôn ngữ đích khác.", translate::language_name(&b)));
+        }
+    }
+    state.library.set_book_target(&id, lang.as_deref()).map_err(aerr)?;
+    Ok(state.library.target_for(&book, &state.settings()))
+}
+
+#[tauri::command]
+pub async fn translate_chapter(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+    chapter: usize,
+    lang: Option<String>,
+) -> Res<Translation> {
     let settings = state.settings();
     let book = state.library.load_book(&id).map_err(aerr)?;
-    let translator = Translator::from_settings(&settings).map_err(aerr)?;
-    let mut tr = state.library.load_translation(&book, &settings.target_lang);
+    let lang = resolve_lang(&state, &book, lang);
+    let translator = translator_for(&settings, &book, &lang)?;
+    let mut tr = state.library.load_translation(&book, &lang);
     state.cancel_translate.store(false, Ordering::Relaxed);
     bookup_core::cli_ai::reset_cancel();
     let book_id = id.clone();
@@ -683,15 +728,16 @@ pub async fn translate_chapter(app: AppHandle, state: State<'_, AppState>, id: S
 }
 
 #[tauri::command]
-pub fn translate_book(app: AppHandle, state: State<'_, AppState>, id: String) -> Res<()> {
+pub fn translate_book(app: AppHandle, state: State<'_, AppState>, id: String, lang: Option<String>) -> Res<()> {
     let settings = state.settings();
     let book = state.library.load_book(&id).map_err(aerr)?;
-    let translator = Translator::from_settings(&settings).map_err(aerr)?;
+    let lang = resolve_lang(&state, &book, lang);
+    let translator = translator_for(&settings, &book, &lang)?;
     state.cancel_translate.store(false, Ordering::Relaxed);
     bookup_core::cli_ai::reset_cancel();
     tauri::async_runtime::spawn(async move {
         let state = app.state::<AppState>();
-        let result = run_translate_book(&app, &state, &book, &settings, &translator).await;
+        let result = run_translate_book(&app, &state, &book, &lang, &translator).await;
         let done = match result {
             Ok(()) => TranslateDone { book_id: book.id.clone(), ok: true, error: None },
             Err(e) => TranslateDone { book_id: book.id.clone(), ok: false, error: Some(format!("{e:#}")) },
@@ -705,10 +751,10 @@ async fn run_translate_book(
     app: &AppHandle,
     state: &AppState,
     book: &Book,
-    settings: &Settings,
+    lang: &str,
     translator: &Translator,
 ) -> anyhow::Result<()> {
-    let mut tr = state.library.load_translation(book, &settings.target_lang);
+    let mut tr = state.library.load_translation(book, lang);
     tr.fit_to(book);
     // Tổng số đoạn cần dịch cho cả phiên (tính theo đoạn, gồm tiêu đề chương).
     let pending = |tr: &Translation, c: usize| -> usize {
@@ -752,8 +798,14 @@ pub fn cancel_translation(state: State<'_, AppState>) {
 }
 
 #[tauri::command]
-pub async fn translate_text(state: State<'_, AppState>, text: String) -> Res<String> {
-    let translator = Translator::from_settings(&state.settings()).map_err(aerr)?;
+pub async fn translate_text(
+    state: State<'_, AppState>,
+    text: String,
+    source: Option<String>,
+    lang: Option<String>,
+) -> Res<String> {
+    let target = lang.map(|l| bookup_core::text::lang_base(&l)).filter(|l| !l.is_empty()).unwrap_or_else(|| "vi".into());
+    let translator = Translator::from_settings(&state.settings()).map_err(aerr)?.with_langs(source.as_deref(), &target);
     let out = translator.translate_batch(&[text]).await.map_err(aerr)?;
     out.into_iter().next().ok_or_else(|| "không nhận được bản dịch".to_string())
 }
@@ -786,11 +838,12 @@ pub async fn export_book(
     id: String,
     format: String,
     mode: String,
+    lang: Option<String>,
 ) -> Res<Option<String>> {
     let mode: ContentMode = mode.parse().map_err(aerr)?;
-    let settings = state.settings();
     let book = state.library.load_book(&id).map_err(aerr)?;
-    let tr = state.library.load_translation(&book, &settings.target_lang);
+    let lang = resolve_lang(&state, &book, lang);
+    let tr = state.library.load_translation(&book, &lang);
     if mode != ContentMode::Original && tr.translated_count() == 0 {
         return Err("Sách chưa được dịch. Hãy dịch trước hoặc chọn xuất bản gốc.".into());
     }
@@ -839,11 +892,13 @@ pub async fn export_audiobook(
     id: String,
     mode: String,
     voice: Option<String>,
+    lang: Option<String>,
 ) -> Res<Option<String>> {
     let mode: ContentMode = mode.parse().map_err(aerr)?;
     let settings = state.settings();
     let book = state.library.load_book(&id).map_err(aerr)?;
-    let tr = state.library.load_translation(&book, &settings.target_lang);
+    let lang = resolve_lang(&state, &book, lang);
+    let tr = state.library.load_translation(&book, &lang);
     if mode != ContentMode::Original && tr.translated_count() == 0 {
         return Err("Sách chưa được dịch. Hãy dịch trước hoặc chọn bản gốc.".into());
     }
@@ -916,7 +971,7 @@ async fn run_audiobook(
             );
             !state.cancel_audiobook.load(Ordering::Relaxed)
         };
-        let langs = tts::chapter_langs(book_lang.as_deref(), &settings.target_lang, mode, &c.paragraphs);
+        let langs = tts::chapter_langs(book_lang.as_deref(), &tr.lang, mode, &c.paragraphs);
         let audio = tts::synthesize_long_with(settings, &state.vieneu, &c.paragraphs, voice, &langs, &progress).await?;
         let file = dir.join(format!("{:02} - {}.{}", i + 1, safe_name(&c.title), audio.extension()));
         std::fs::write(file, &audio.bytes)?;
@@ -946,7 +1001,7 @@ pub async fn cli_ai_check(state: State<'_, AppState>, id: String) -> Res<bookup_
         return Err(format!("Bạn chưa bật cho phép dùng {} để dịch.", kind.name()));
     }
     bookup_core::cli_ai::reset_cancel();
-    Ok(bookup_core::cli_ai::check(kind, &translate::system_prompt(&s.target_lang)).await)
+    Ok(bookup_core::cli_ai::check(kind, &translate::system_prompt(None, "vi")).await)
 }
 
 /// Mở trang hướng dẫn lấy khóa API trong trình duyệt mặc định. Chỉ cho phép vài địa chỉ https đã biết.

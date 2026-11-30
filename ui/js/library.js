@@ -1,6 +1,6 @@
 // Màn hình Thư viện + hộp tiến độ nhập + hộp thoại Xuất.
 import { api } from './api.js';
-import { state, emit } from './state.js';
+import { state, emit, langVi } from './state.js';
 import { h, clear, icon, toast, toastError, errMsg, splitError, copyText, confirmBox, fmtNum, hash, $ } from './util.js';
 import { topbar } from './chrome.js';
 import { openExportDialog } from './exportdlg.js';
@@ -83,9 +83,10 @@ function card(b) {
   const total = Math.max(1, b.paragraphs);
   const readParas = b.progress ? Math.min(total, estimateRead(b)) : 0;
   const readPct = Math.round((readParas / total) * 100);
-  const tr = b.translations.find(([l]) => l === (state.settings?.target_lang || 'vi'));
   const tags = h('div', { class: 'tags' });
-  if (tr && tr[1] > 0) tags.append(h('span', { class: 'tag' }, tr[1] >= 100 ? 'Đã dịch xong' : `Đã dịch ${tr[1]}%`));
+  // % đã dịch theo từng ngôn ngữ (đích hiện hành đứng đầu).
+  const trs = b.translations.filter(([, p]) => p > 0).sort((a, c) => (c[0] === b.target_lang) - (a[0] === b.target_lang) || a[0].localeCompare(c[0]));
+  for (const [l, p] of trs) tags.append(h('span', { class: 'tag', title: `Bản dịch ${langVi(l)}` }, p >= 100 ? `${l.toUpperCase()}: đã dịch xong` : `${l.toUpperCase()}: ${p}%`));
   if (b.ocr_pages > 0) tags.append(h('span', { class: 'tag plain' }, `OCR ${b.ocr_pages} trang`));
 
   const menu = h('div', { class: 'menu', hidden: true });

@@ -35,7 +35,7 @@ Phiên bản tài liệu: 1.0 — 2026-11-29. Tài liệu này là **nguồn s�
 - Đồng bộ đám mây, tài khoản người dùng, bản mobile.
 - Sách có DRM (Kindle/Adobe) — không gỡ DRM.
 - Đẩy trực tiếp lên Google Sheets qua API (v1 xuất CSV/XLSX rồi người dùng import).
-- Các ngôn ngữ đích khác tiếng Việt: code hỗ trợ tham số `target_lang`, UI v1 chỉ hiện "Tiếng Việt".
+- Dịch hai chiều (S12): ngôn ngữ đích chọn **theo từng cuốn** (sách Việt → `en`, sách khác → `vi`, đổi được); nhiều bản dịch song song. Xem §4, §5.1, §6.3.
 
 ### 1.4 Nền tảng
 
@@ -174,9 +174,13 @@ struct Progress { chapter: usize, paragraph: usize, updated_at: String }
 struct BookMeta {            // dùng cho màn hình thư viện
     id, title, author, format, imported_at,
     chapters: usize, paragraphs: usize, words: usize, ocr_pages: usize,
-    translations: Vec<(String /*lang*/, u8 /*% đã dịch*/)>,
+    target_lang: String,     // ngôn ngữ đích hiện hành của sách (riêng hoặc theo quy tắc mặc định)
+    translations: Vec<(String /*lang*/, u8 /*% đã dịch*/)>,   // mỗi bản dịch một phần trăm
     progress: Option<Progress>,
 }
+
+// Tùy chọn riêng từng cuốn, lưu ở books/<id>/prefs.json
+struct BookPrefs { target_lang: Option<String> }   // None = theo quy tắc mặc định trong Settings
 
 enum ContentMode { Original, Translated, Bilingual }   // serde: "original"|"translated"|"bilingual"
 ```
@@ -184,6 +188,7 @@ enum ContentMode { Original, Translated, Bilingual }   // serde: "original"|"tra
 Quy tắc:
 
 - Đoạn văn là đơn vị nhỏ nhất cho dịch, TTS, đánh dấu vị trí đọc. Không lưu đoạn rỗng.
+- **Ngôn ngữ đích theo sách** (`Settings::target_for(book_lang, book_pref)`): lựa chọn riêng của sách (`prefs.json`) thắng; không có thì sách tiếng Việt → `Settings.target_for_vi` (mặc định `en`), sách khác hoặc chưa nhận diện → `Settings.target_for_other` (mặc định `vi`). Không bao giờ dịch sang chính ngôn ngữ của sách (trùng thì lùi về `vi`, hoặc `en` nếu sách là tiếng Việt). Một cuốn có nhiều bản dịch cùng lúc (`translation.vi.json`, `translation.en.json`, …), chuyển qua lại bằng ô chọn ngôn ngữ đích; mỗi bản có % riêng trong `BookMeta.translations`.
 - `Translated`: đoạn chưa dịch thì lấy bản gốc. `Bilingual`: gốc rồi dịch xen kẽ.
 - Chương > 12.000 từ tự chia nhỏ ~5.000 từ/phần (tiêu đề "<tên chương> 1, 2...").
 
@@ -196,7 +201,8 @@ Quy tắc:
 ├─ settings.json
 └─ books\<id>\
    ├─ book.json
-   ├─ translation.<lang>.json
+   ├─ translation.<lang>.json     (nhiều file: một bản dịch mỗi ngôn ngữ đích)
+   ├─ prefs.json                  (ngôn ngữ đích riêng của sách; không có = theo quy tắc mặc định)
    └─ progress.json
 ```
 
@@ -209,7 +215,9 @@ Quy tắc:
 
 ```rust
 struct Settings {
-    target_lang: String,          // "vi"
+    target_for_vi: String,        // sách tiếng Việt → dịch sang (mặc định "en")
+    target_for_other: String,     // sách ngôn ngữ khác → dịch sang (mặc định "vi")
+    // `target_lang` (cũ, một đích cố định) chỉ còn đọc để di trú: "vi" → bỏ; ngôn ngữ khác → thành `target_for_other`; không ghi lại
     translator: String,           // "google" | "claude" | "gemini" | "openai"
     claude_model: String,         // mặc định "claude-opus-5-5"
     gemini_model: String,         // mặc định "gemini-3.8-flash" (Flash ổn định, rẻ/nhanh; kiểm tra aistudio.google.com/docs/models 2026-11-30)
@@ -296,6 +304,7 @@ Hàm chạy đồng bộ (blocking) — tầng Tauri gọi trong `spawn_blocking
 
 ```rust
 Translator::from_settings(&Settings) -> Result<Translator>
+translator.with_langs(source: Option<&str> /*None = tự nhận diện*/, target: &str) -> Translator   // chiều dịch; mọi provider dùng chung
 translator.make_batches(Vec<(usize, String)>) -> Vec<Vec<(usize, String)>>   // theo batch_chars()
 translator.translate_batch(&[String]).await -> Result<Vec<String>>           // cùng số phần tử, cùng thứ tự
 translator.provider_name()
@@ -304,7 +313,7 @@ translate::translate_chapter(&Library, &Book, &mut Translation, chapter, &Transl
 
 | Provider | Chi tiết |
 |----------|----------|
-| Google | `POST https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=<lang>&dt=t`, body form `q=<các đoạn nối bằng \n>`. Ghép `[0][*][0]`, tách lại theo `\n`. Lô ≤ 4.000 ký tự. Nếu POST bị từ chối khi test, chuyển sang GET với lô nhỏ hơn (URL ≤ ~8 KB sau mã hóa). |
+| Google | `POST https://translate.googleapis.com/translate_a/single?client=gtx&sl=<nguồn|auto>&tl=<đích>&dt=t` (`sl` = ngôn ngữ sách nếu biết, không thì `auto`; `zh` → `zh-CN`), body form `q=<các đoạn nối bằng \n>`. Ghép `[0][*][0]`, tách lại theo `\n`. Lô ≤ 4.000 ký tự. Nếu POST bị từ chối khi test, chuyển sang GET với lô nhỏ hơn (URL ≤ ~8 KB sau mã hóa). |
 | Claude | Raw HTTP (Rust chưa có SDK chính thức): `POST https://api.anthropic.com/v1/messages`, header `x-api-key`, `anthropic-version: 2026-10-21`, `anthropic-beta: server-side-fallback-2026-07-01`; body `{model, max_tokens: 16000, system, messages:[{role:"user", content:<JSON array các đoạn>}], fallbacks:"default"}`. Model mặc định `claude-opus-5-5` (người dùng đổi được). Kiểm tra `stop_reason == "refusal"` trước khi đọc `content`; chỉ lấy block `type=="text"`. Không gửi `temperature`/`thinking`. Lô ≤ 6.000 ký tự. |
 | Gemini | Raw HTTP: `POST https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent`, khóa ở header `x-goog-api-key` (không để trong URL); body `{systemInstruction:{parts:[{text}]}, contents:[{role:"user",parts:[{text:<JSON array các đoạn>}]}], generationConfig:{responseMimeType:"application/json"}, safetySettings:[4 nhóm HARM_CATEGORY_* ở BLOCK_ONLY_HIGH]}` → `candidates[0].content.parts[*].text` (bỏ phần `thought`). Model mặc định `gemini-3.8-flash`, người dùng đổi được. Bị chặn (`promptFeedback.blockReason` hoặc `finishReason` ∈ SAFETY/PROHIBITED_CONTENT/BLOCKLIST/SPII/RECITATION) → lỗi "Gemini từ chối dịch đoạn này vì bộ lọc an toàn"; lô nhiều đoạn tự rơi về dịch từng đoạn, đoạn lẻ báo lỗi rõ. `MAX_TOKENS` → coi là kết quả cắt cụt (dịch lại từng đoạn). Khóa miễn phí tạo ở Google AI Studio (aistudio.google.com/apikey). Lô ≤ 6.000 ký tự. Địa chỉ gốc đổi được bằng `BOOKUP_GEMINI_BASE_URL` (chỉ để test với server giả). |
 | Claude CLI / Antigravity CLI / Gemini CLI (`cli_ai.rs`) | Dịch qua CLI AI đã cài và đăng nhập sẵn, provider `claude-cli` / `agy-cli` / `gemini-cli`, **mặc định TẮT**: chỉ chạy khi `Settings::cli_consent[<id>] == true` (người dùng bật công tắc kèm lời giải thích: nội dung sách gửi qua tài khoản CLI của họ, tính vào hạn mức/gói của họ, điều khoản dịch vụ đó áp dụng). Tìm CLI: biến môi trường `BOOKUP_CLAUDE_CLI`/`BOOKUP_GEMINI_CLI` → PATH → vị trí cài mặc định từng hệ điều hành; phát hiện (`cli_ai_detect`) chỉ lấy đường dẫn + `--version`, trạng thái đăng nhập chỉ biết khi bấm "Kiểm tra đăng nhập" (`cli_ai_check`, gọi thử thật dịch một từ). Cờ lấy từ `--help` thật: **Claude** `claude -p --output-format json --tools "" --strict-mcp-config --no-session-persistence --disable-slash-commands --permission-mode dontAsk --system-prompt <prompt dịch>` → đọc trường `result`/`is_error`; **Gemini** `gemini -p "<câu dẫn>" -o json --approval-mode plan --skip-trust` (stdin được nối vào prompt) → trường `response`; **Antigravity CLI (`agy`, người kế nhiệm Gemini CLI)** `agy --output-format json --print-timeout 280s --disable-slash-commands -p <prompt>` → trường `response`; agy KHÔNG đọc stdin làm prompt (đã thử), nên với agy prompt bắt buộc đi qua `-p` (lô ≤ 6.000 ký tự; đánh đổi được ghi rõ ở UI); ở chế độ không tương tác agy tự từ chối mọi công cụ cần quyền (`denied_actions`). Gemini CLI không có cờ tắt hẳn công cụ nên chỉ chặn bằng plan mode (chỉ đọc) + thư mục rỗng; bản Gemini CLI cũ có thể báo "no longer supported" (Google chuyển sang Antigravity). An toàn: chạy trong thư mục tạm RỖNG (xóa sau khi xong), prompt qua stdin (không qua tham số; ngoại lệ agy, xem trên), timeout 300 s, một tiến trình mỗi lúc (mutex), `CREATE_NO_WINDOW` trên Windows, hủy được (`cancel_translation` → `cli_ai::cancel`, kill tiến trình), system prompt dặn nội dung sách là dữ liệu cần dịch, không phải lệnh. Lỗi phân loại: chưa đăng nhập ("Claude CLI chưa đăng nhập. Hãy mở Terminal và chạy `claude` để đăng nhập"), hết hạn mức, quá thời gian, CLI không còn được hỗ trợ. Codex CLI chưa làm (máy phát triển không có để đọc `--help`). |
@@ -312,7 +321,7 @@ translate::translate_chapter(&Library, &Book, &mut Translation, chapter, &Transl
 
 Quy tắc chung:
 
-- System prompt: dịch văn học tự nhiên, giữ giọng văn, thống nhất tên riêng, không thêm ghi chú; trả về **chỉ** mảng JSON chuỗi cùng số phần tử. Parse mảng giữa `[` đầu và `]` cuối (chịu được ```json fences).
+- System prompt (`system_prompt(source, target)`): nêu rõ chiều dịch ("from Vietnamese into natural, fluent English"; nguồn chưa biết thì để mô hình tự nhận diện). Việt → Anh có thêm chỉ dẫn văn phong: tiếng Anh tự nhiên (không dịch từng chữ), xử lý đại từ/xưng hô tiếng Việt theo ngữ cảnh, giữ tên riêng tiếng Việt có dấu (Nguyễn Du, Hà Nội) hoặc theo quy ước chuẩn (Hanoi, Saigon), không phiên âm lung tung. Dịch văn học tự nhiên, giữ giọng văn, thống nhất tên riêng, không thêm ghi chú; trả về **chỉ** mảng JSON chuỗi cùng số phần tử. Parse mảng giữa `[` đầu và `]` cuối (chịu được ```json fences).
 - Lệch số phần tử hoặc lỗi format → dịch lại từng đoạn. Đoạn dài hơn kích thước lô → `chunk_text` rồi nối.
 - Retry tối đa 2 lần, backoff 2s/4s, cho 429/5xx/lỗi mạng.
 - **Quy ước lỗi "nói tiếng người"** (cả `translate.rs` và `components.rs`): thông điệp lỗi có dạng `câu tiếng người\nchi tiết: <kỹ thuật: URL, mã HTTP, lỗi hệ điều hành>`. UI chỉ hiện dòng đầu; phần chi tiết chỉ có trong nút "Sao chép chi tiết". 401/403 → "không chấp nhận khóa API", 429 → "đang giới hạn số lượt", 5xx → "máy chủ đang gặp sự cố", lỗi mạng → "không kết nối được".
@@ -406,15 +415,17 @@ Tất cả trả `Result<T, String>` (thông điệp lỗi tiếng Việt, đọ
 | `import_book` | `path` | `BookMeta` | `spawn_blocking`; emit `import-progress` |
 | `get_book` | `id` | `Book` | |
 | `delete_book` | `id` | `()` | Frontend tự hỏi xác nhận trước |
-| `get_translation` | `id`, `lang?` | `Translation` | `lang` mặc định `settings.target_lang` |
-| `translate_chapter` | `id`, `chapter` | `Translation` (toàn bộ, đã cập nhật) | Chỉ dịch đoạn còn `None`; emit `translate-progress` |
-| `translate_book` | `id` | `()` | Chạy nền (`tauri::async_runtime::spawn`), tuần tự từng chương; emit `translate-progress`, kết thúc emit `translate-done { bookId, ok, error? }` |
+| `get_translation` | `id`, `lang?` | `Translation` | `lang` mặc định = ngôn ngữ đích hiện hành của sách; chưa dịch → bản rỗng |
+| `get_book_target` | `id` | `string` | Ngôn ngữ đích hiện hành (riêng hoặc theo quy tắc mặc định) |
+| `set_book_target` | `id`, `lang?` | `string` | Đặt đích riêng cho sách (`lang` rỗng = theo quy tắc mặc định); từ chối đích trùng ngôn ngữ sách; trả đích hiện hành |
+| `translate_chapter` | `id`, `chapter`, `lang?` | `Translation` (toàn bộ, đã cập nhật) | Chỉ dịch đoạn còn `None`; emit `translate-progress` |
+| `translate_book` | `id`, `lang?` | `()` | Chạy nền (`tauri::async_runtime::spawn`), tuần tự từng chương; emit `translate-progress`, kết thúc emit `translate-done { bookId, ok, error? }` |
 | `cancel_translation` | – | `()` | Đặt cờ; dừng sau lô hiện tại |
 | `tts_speak` | `text`, `voice?`, `lang?` | `{ mime: "audio/wav", base64 }` | `voice` rỗng → giọng của `lang` trong `tts_voices`. Thiếu thành phần → lỗi `need-component:<id>:<msg>` |
 | `save_progress` | `id`, `chapter`, `paragraph` | `()` | Frontend gọi có debounce ~1s |
 | `export_formats` | – | `FormatInfo[]` | |
-| `export_book` | `id`, `format`, `mode` | `string \| null` (đường dẫn đã lưu) | Hộp thoại lưu với `suggested_file_name`; null nếu hủy |
-| `export_audiobook` | `id`, `mode` (`original`/`translated`), `voice?` | `string \| null` (thư mục) | Chạy nền; mỗi chương một file `NN - <tên>.mp3` (`.wav` với giọng Windows); emit `audiobook-progress` (theo từng đoạn); hủy bằng `cancel_audiobook` |
+| `export_book` | `id`, `format`, `mode`, `lang?` | `string \| null` (đường dẫn đã lưu) | Hộp thoại lưu với `suggested_file_name`; null nếu hủy |
+| `export_audiobook` | `id`, `mode` (`original`/`translated`/`bilingual`), `voice?`, `lang?` | `string \| null` (thư mục) | Chạy nền; mỗi chương một file `NN - <tên>.mp3` (`.wav` với giọng Windows); emit `audiobook-progress` (theo từng đoạn); hủy bằng `cancel_audiobook` |
 | `cancel_audiobook` | – | `()` | |
 | `reveal_path` | `path` | `()` | `explorer /select,<path>` |
 | `set_window_title` | `title` | `()` | Dùng cho skin ngụy trang |
@@ -422,7 +433,7 @@ Tất cả trả `Result<T, String>` (thông điệp lỗi tiếng Việt, đọ
 | `check_update` | – | `UpdateInfo \| null` | Hỏi máy chủ cập nhật; `UpdateInfo = { currentVersion, version, notes?, date? }` |
 | `install_update` | – | `()` | Tải + cài bản mới + khởi động lại; tiến độ qua event `update-progress` |
 | `skip_update_version` | `version` | `()` | "Bỏ qua bản này": không tự báo lại đúng bản đó |
-| `translate_text` | `text` | `string` | **Bổ sung bởi S2** cho nút "Thử dịch" ở Cài đặt (§9.2.5): dịch một câu bằng translator hiện hành (UI đã `save_settings` ngay trước đó). Hợp đồng gốc không có command nào dịch văn bản tự do. |
+| `translate_text` | `text`, `source?`, `lang?` | `string` | **Bổ sung bởi S2** cho nút "Thử dịch" ở Cài đặt (§9.2.5): dịch một câu bằng translator hiện hành (UI đã `save_settings` ngay trước đó). Hợp đồng gốc không có command nào dịch văn bản tự do. |
 
 ### 7.4 Sự kiện (Rust → JS, `window.__TAURI__.event.listen`)
 
@@ -496,28 +507,28 @@ Nguyên tắc chung:
 ### 9.2 Màn hình
 
 1. **Thư viện**
-   - Lưới thẻ sách: tên, tác giả, định dạng, số chương/từ, thanh % đã đọc, nhãn "Đã dịch 45%", nhãn "OCR n trang".
+   - Lưới thẻ sách: tên, tác giả, định dạng, số chương/từ, thanh % đã đọc, nhãn % đã dịch **theo từng ngôn ngữ** ("EN: 45%", "VI: đã dịch xong"; đích hiện hành đứng đầu), nhãn "OCR n trang".
    - Nút "Thêm sách" (chọn file), "Thêm thư mục ảnh", vùng kéo-thả toàn màn hình.
    - Hộp tiến độ nhập (stage + thanh % + thông điệp), lỗi hiện rõ kèm gợi ý.
    - Menu thẻ: Đọc, Xuất…, Xóa (hỏi xác nhận).
 2. **Đọc**
    - Thanh trái: mục lục (chương đã dịch có dấu ✓), thu gọn được.
    - Vùng đọc: tiêu đề chương, các đoạn; đoạn đang được đọc to được tô sáng và tự cuộn tới.
-   - Thanh công cụ: ← Thư viện · chế độ xem **Gốc / Tiếng Việt / Song ngữ** · "Dịch chương này" · "Dịch cả sách" (+ thanh tiến độ, nút Hủy) · cỡ chữ A-/A+ · theme · Xuất… · Ngụy trang ▾.
+   - Thanh công cụ: ← Thư viện · chế độ xem **Gốc / <tên ngôn ngữ đích> / Song ngữ** (sách Việt: "Gốc / English / Song ngữ") · ô chọn ngôn ngữ đích ("Đích: tiếng Anh", nhớ riêng từng cuốn) · "Dịch chương này sang tiếng Anh" · "Dịch cả sách sang tiếng Anh" (+ thanh tiến độ, nút Hủy) · cỡ chữ A-/A+ · theme · Xuất… · Ngụy trang ▾.
    - Chuyển chương: nút trước/sau cuối trang, phím ←/→.
    - Lưu vị trí: đoạn đầu tiên đang nhìn thấy (IntersectionObserver), debounce 1s.
-   - Chế độ Tiếng Việt khi chương chưa dịch: hiện bản gốc kèm banner "Chương này chưa dịch — [Dịch ngay]".
+   - Chế độ bản dịch khi chương chưa dịch: hiện bản gốc kèm banner "Chương này chưa dịch sang tiếng Anh — [Dịch sang tiếng Anh]" (nhãn theo ngôn ngữ đích). Skin ngụy trang hiển thị đúng bản đang xem (bản dịch đích khi ở chế độ dịch/song ngữ).
 3. **Trình phát sách nói** (thanh dưới cùng, hiện khi bấm 🎧)
-   - Play/Pause, đoạn trước/sau, chọn giọng **theo ngôn ngữ đang đọc** (gốc → ngôn ngữ sách, dịch → `target_lang`, song ngữ → hai ô; danh sách VieNeu gom Bắc/Nam/Trung, Kokoro gom Mỹ/Anh × Nữ/Nam kèm điểm A/B/C), tốc độ 0.75×–2× bằng `playbackRate` (giữ cao độ). Mở trình phát sẽ khởi động sẵn giọng Việt và gợi ý tải đúng lúc (sách tiếng Anh mà chưa có Kokoro → "Tải giọng tiếng Anh (190 MB)"); lần đầu hiện "Đang khởi động giọng đọc…".
+   - Play/Pause, đoạn trước/sau, chọn giọng **theo ngôn ngữ đang đọc** (gốc → ngôn ngữ sách, dịch → ngôn ngữ đích của sách, song ngữ → hai ô, vd Việt–Anh: đoạn Việt giọng VieNeu, đoạn Anh giọng Kokoro; danh sách VieNeu gom Bắc/Nam/Trung, Kokoro gom Mỹ/Anh × Nữ/Nam kèm điểm A/B/C), tốc độ 0.75×–2× bằng `playbackRate` (giữ cao độ). Mở trình phát sẽ khởi động sẵn giọng Việt và gợi ý tải đúng lúc (sách tiếng Anh mà chưa có Kokoro → "Tải giọng tiếng Anh (190 MB)"); lần đầu hiện "Đang khởi động giọng đọc…".
    - Phát lần lượt từng đoạn: gọi `tts_speak`, phát bằng `Audio` từ blob URL; **tải trước 2 đoạn kế tiếp**; hết chương tự sang chương sau.
    - Nút "Xuất sách nói" → `export_audiobook` (gốc / dịch / song ngữ; mỗi đoạn dùng giọng của ngôn ngữ mình).
    - Phím tắt: Space (play/pause khi không gõ chữ).
 4. **Xuất** (hộp thoại)
-   - Chọn nội dung: Gốc / Bản dịch / Song ngữ.
+   - Chọn nội dung: Gốc / Bản dịch / Song ngữ; khi xuất bản dịch/song ngữ chọn thêm **bản dịch nào** (các ngôn ngữ đã dịch, kèm %). `lang` của EPUB/HTML ghi theo bản xuất (bản dịch → ngôn ngữ bản dịch; gốc/song ngữ → ngôn ngữ sách); mục lục "Mục lục" hoặc "Contents" theo ngôn ngữ đó. Nút "Xuất sách nói" ở trình phát dùng bản dịch đang xem.
    - Hai nhóm định dạng (Bản mềm / Ngụy trang) từ `export_formats`, kèm mô tả.
    - Xong: thông báo + nút "Mở thư mục" (`reveal_path`).
 5. **Cài đặt**
-   - Dịch: chọn Google / Gemini / Claude / OpenAI-compatible / Claude CLI / Antigravity CLI / Gemini CLI (nhóm "Dùng AI đã cài trên máy": trạng thái từng CLI, công tắc cho phép kèm giải thích, "Kiểm tra đăng nhập", "Dùng để dịch"; wizard bước Dịch nhắc nếu phát hiện CLI); trường key/model/base URL hiện theo lựa chọn; ô khóa chỉ hiện "Đã lưu ••••1234" + nút Thay / Xóa (không bao giờ có khóa đầy đủ); Gemini có link hướng dẫn lấy khóa miễn phí (Google AI Studio), ô model có gợi ý; cảnh báo khi kho mật khẩu không dùng được; nút "Thử dịch" (dịch câu mẫu).
+   - Dịch: quy tắc ngôn ngữ đích mặc định ("Sách tiếng Việt dịch sang" mặc định English; "Sách ngôn ngữ khác dịch sang" mặc định Tiếng Việt); chọn Google / Gemini / Claude / OpenAI-compatible / Claude CLI / Antigravity CLI / Gemini CLI (nhóm "Dùng AI đã cài trên máy": trạng thái từng CLI, công tắc cho phép kèm giải thích, "Kiểm tra đăng nhập", "Dùng để dịch"; wizard bước Dịch nhắc nếu phát hiện CLI); trường key/model/base URL hiện theo lựa chọn; ô khóa chỉ hiện "Đã lưu ••••1234" + nút Thay / Xóa (không bao giờ có khóa đầy đủ); Gemini có link hướng dẫn lấy khóa miễn phí (Google AI Studio), ô model có gợi ý; cảnh báo khi kho mật khẩu không dùng được; nút "Thử dịch" (dịch câu mẫu).
    - Sách nói: engine VieNeu/Windows; khối trạng thái VieNeu + nút "Cài VieNeu" (log trực tiếp), chế độ managed/external, model Turbo/Nano, fp32/int8; giọng bản dịch/bản gốc, tốc độ nghe, "Nghe thử", "Thêm giọng của tôi" (nhân bản giọng). Xem `docs/TTS-VieNeu.md` §5.
    - OCR: engine, đường dẫn Tesseract, ngôn ngữ; khối trạng thái từ `ocr_status` + hướng dẫn cài Tesseract.
    - Ghi chú bảo mật: khóa API nằm trong kho mật khẩu của hệ điều hành, không nằm trong `settings.json`.
@@ -580,9 +591,9 @@ Dùng `clap` (derive). Thư viện mặc định giống app (`Library::default_
 bookup import <file|folder>                    # in BookMeta
 bookup list
 bookup show <id> [--chapter N]                 # in chương ra stdout
-bookup translate <id> [--chapter N] [--provider google|claude|openai]
-bookup export <id> --format <id> --mode original|translated|bilingual -o <path>
-bookup speak <id> --chapter N [--voice ...] -o out.mp3
+bookup translate <id> [--chapter N] [--provider google|claude|openai] [--to en|vi|...]   # mặc định: đích của sách
+bookup export <id> --format <id> --mode original|translated|bilingual [--lang en|vi|...] -o <path>
+bookup speak <id> --chapter N [--voice ...] [--mode ...] [--lang en|vi|...] -o out.mp3
 bookup ocr-status
 bookup formats
 ```

@@ -172,7 +172,7 @@ async fn nhap_dich_nghe_xuat_va_doi_thu_muc() {
     let translator = Translator::from_settings(&settings).unwrap();
     let cancel = AtomicBool::new(false);
     for book in [&epub_book, &pdf_book] {
-        let mut tr = lib.load_translation(book, &settings.target_lang);
+        let mut tr = lib.load_translation(book, "vi");
         for c in 0..book.chapters.len() {
             translate::translate_chapter(&lib, book, &mut tr, c, &translator, &cancel, &|_, _| {}).await.unwrap();
         }

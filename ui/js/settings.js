@@ -1,6 +1,6 @@
 // Màn hình Cài đặt: Dịch · Sách nói · OCR · Ngụy trang · ghi chú bảo mật.
 import { api } from './api.js';
-import { state } from './state.js';
+import { state, LANGS } from './state.js';
 import { h, clear, icon, toastError, toast, errMsg, splitError, store } from './util.js';
 import { topbar } from './chrome.js';
 import { groupVoices, groupKokoro, systemFor } from './voices.js';
@@ -177,8 +177,11 @@ function paint(inner, s, ocr, voices) {
   };
   drawCli();
   api.cliAiDetect().then((l) => { cliList = l; if (cliBox.isConnected) drawCli(); }).catch(() => { cliList = []; drawCli(); });
+  const LANG_OPTS = LANGS.map(([k, n, vi]) => [k, `${n} (${vi})`]);
   const pTrans = h('section', { class: 'panel' }, h('h2', null, 'Dịch'),
-    h('p', { class: 'desc' }, 'Chọn dịch vụ dịch sang Tiếng Việt. Bản dịch được lưu sau từng lô nên không mất công khi tắt app giữa chừng.'),
+    h('p', { class: 'desc' }, 'Chọn dịch vụ dịch và ngôn ngữ đích mặc định. Mỗi cuốn có thể đổi ngôn ngữ đích riêng ngay trong màn hình đọc, và giữ nhiều bản dịch cùng lúc. Bản dịch được lưu sau từng lô nên không mất công khi tắt app giữa chừng.'),
+    field('Sách tiếng Việt dịch sang', sel(s, 'target_for_vi', LANG_OPTS.filter(([k]) => k !== 'vi'))),
+    field('Sách ngôn ngữ khác dịch sang', sel(s, 'target_for_other', LANG_OPTS)),
     field('Dịch vụ', sel(s, 'translator', [['google', 'Google (miễn phí, không cần khóa)'], ['gemini', 'Gemini (khóa miễn phí từ Google AI Studio)'], ['claude', 'Claude (cần khóa API)'], ['openai', 'OpenAI-compatible'], ['claude-cli', 'Claude CLI (AI đã cài trên máy)'], ['agy-cli', 'Antigravity CLI (AI đã cài trên máy)'], ['gemini-cli', 'Gemini CLI (AI đã cài trên máy)']], drawProvider)),
     providerFields, warnBox, cliBox,
     h('div', { class: 'row-inline' }, tryBtn), tryOut);

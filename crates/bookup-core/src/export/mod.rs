@@ -122,19 +122,28 @@ pub fn format_info(id: &str) -> Option<FormatInfo> {
     formats().into_iter().find(|f| f.id == id)
 }
 
+/// Ngôn ngữ (BCP 47) ghi vào `lang` của bản xuất: gốc / song ngữ → ngôn ngữ sách ("und" nếu chưa rõ); dịch → ngôn ngữ bản dịch.
+pub fn content_lang(book: &Book, translation: Option<&Translation>, mode: ContentMode) -> String {
+    match (mode, translation) {
+        (ContentMode::Translated, Some(t)) if !t.lang.trim().is_empty() => t.lang.clone(),
+        _ => book.detect_language().unwrap_or_else(|| "und".into()),
+    }
+}
+
 pub fn export(book: &Book, translation: Option<&Translation>, mode: ContentMode, format: &str, out: &Path) -> Result<()> {
     if mode != ContentMode::Original && translation.is_none_or(|t| t.translated_count() == 0) {
         bail!("Sách chưa được dịch. Hãy dịch trước hoặc chọn xuất bản gốc.");
     }
     let chapters = resolve_content(book, translation, mode);
+    let lang = content_lang(book, translation, mode);
     if let Some(parent) = out.parent() {
         std::fs::create_dir_all(parent)?;
     }
     match format {
         "txt" => plain::txt(book, &chapters, out),
-        "md" => plain::markdown(book, &chapters, out),
-        "html" => plain::html(book, &chapters, out),
-        "epub" => plain::epub(book, &chapters, mode, out),
+        "md" => plain::markdown(book, &chapters, &lang, out),
+        "html" => plain::html(book, &chapters, &lang, out),
+        "epub" => plain::epub(book, &chapters, &lang, out),
         "xlsx" => disguise::xlsx(book, &chapters, out),
         "csv" => disguise::csv(book, &chapters, out),
         "py" => disguise::code(book, &chapters, disguise::Lang::Python, out),

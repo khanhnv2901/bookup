@@ -8,6 +8,7 @@ export const state = {
   books: [],              // BookMeta[]
   book: null,             // Book đang đọc
   translation: null,      // Translation (lang đích) của sách đang đọc
+  target: null,           // ngôn ngữ đích hiện hành của sách đang đọc (riêng từng cuốn)
   chapter: 0,
   activePara: -1,         // đoạn đang được đọc to (chỉ số trong chương)
   mode: store.get('mode', 'original'),     // original | translated | bilingual
@@ -59,7 +60,18 @@ export function skinParagraphs(ci = state.chapter) {
 
 /** Ngôn ngữ của bản gốc (Book.language, mặc định 'en' khi chưa nhận diện được) và của bản dịch. */
 export const originalLang = () => state.book?.language || 'en';
-export const targetLang = () => state.settings?.target_lang || 'vi';
+export const targetLang = () => state.target || 'vi';
+
+/** Ngôn ngữ đích chọn được: [mã, tên gốc (nhãn nút xem), cách gọi trong câu tiếng Việt]. */
+export const LANGS = [
+  ['vi', 'Tiếng Việt', 'tiếng Việt'], ['en', 'English', 'tiếng Anh'], ['fr', 'Français', 'tiếng Pháp'], ['de', 'Deutsch', 'tiếng Đức'],
+  ['es', 'Español', 'tiếng Tây Ban Nha'], ['it', 'Italiano', 'tiếng Ý'], ['pt', 'Português', 'tiếng Bồ Đào Nha'], ['ru', 'Русский', 'tiếng Nga'],
+  ['zh', '中文', 'tiếng Trung'], ['ja', '日本語', 'tiếng Nhật'], ['ko', '한국어', 'tiếng Hàn'], ['th', 'ไทย', 'tiếng Thái'],
+];
+/** Tên gốc của ngôn ngữ ("English"), dùng cho nhãn nút chế độ xem. */
+export const langNative = (c) => LANGS.find(([k]) => k === c)?.[1] || String(c || '').toUpperCase();
+/** Cách gọi trong câu: "tiếng Anh". */
+export const langVi = (c) => LANGS.find(([k]) => k === c)?.[2] || `ngôn ngữ ${String(c || '').toUpperCase()}`;
 
 /** Văn bản + ngôn ngữ + giọng cho TTS của đoạn i, theo chế độ đang xem. `voice` rỗng = backend chọn theo `lang`. */
 export function ttsItem(ci, i) {
