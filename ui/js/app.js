@@ -48,8 +48,9 @@ async function boot() {
 function modalOpen() { return !!$('#modals').firstChild; }
 
 function onKey(e) {
-  // Phím sếp: ` hoặc F12 — luôn hoạt động, kể cả khi đang gõ chữ
-  if ((e.key === '`' || e.code === 'Backquote' || e.key === 'F12') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+  // Phím sếp: F12 luôn hoạt động; ` chỉ khi không đang gõ chữ (để gõ được dấu ` vào ô khóa API, URL…).
+  const plain = !e.ctrlKey && !e.metaKey && !e.altKey;
+  if (plain && (e.key === 'F12' || ((e.key === '`' || e.code === 'Backquote') && !isTyping(e)))) {
     e.preventDefault(); e.stopPropagation();
     if (!e.repeat) toggleBoss();
     return;

@@ -445,7 +445,7 @@ async function importBook(path, skipPackPrompt) {
   // Tên file có chữ Hán / "tiếng trung" → mô phỏng gợi ý tải Tesseract + gói tiếng Trung.
   if (!skipPackPrompt && /[\u4e00-\u9fff]|tieng[ _-]?trung|chinese/.test(lower)) {
     const need = ['ocr-tesseract', 'tessdata-chi_sim'].filter((id) => !comps.find((c) => c.id === id).installedVersion);
-    if (need.length) throw new Error(`need-ocr-pack:chi_sim:${need.join(',')}:Sách này có vẻ là tiếng trung giản thể — cần gói nhận diện tiếng trung giản thể để đọc chữ trong sách scan.`);
+    if (need.length) throw new Error(`need-ocr-pack:chi_sim:${need.join(',')}:Sách này có vẻ là sách scan tiếng Trung giản thể, nên cần tải thêm gói nhận diện chữ tương ứng để đọc.`);
   }
   if (/\.(mobi|azw3?|doc)$/.test(lower)) {
     throw new Error('Định dạng này chưa được hỗ trợ.\nHãy chuyển sang EPUB bằng Calibre (hoặc DOCX bằng Word) rồi nhập lại.');
