@@ -157,7 +157,7 @@ fn need_pack(lang: &str, has_exe: bool) -> anyhow::Error {
     anyhow::Error::new(NeedsOcrPack {
         lang: lang.to_string(),
         ids,
-        message: format!("Sách này có vẻ là {name} — cần gói nhận diện {name} để đọc chữ trong sách scan."),
+        message: format!("Sách này có vẻ là sách scan {name}, nên cần tải thêm gói nhận diện chữ tương ứng để đọc."),
     })
 }
 
