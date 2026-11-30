@@ -19,12 +19,16 @@ export function linkBar(d) {
   if (d) deps = d;
   const input = h('input', {
     type: 'text', id: 'link-input', placeholder: 'Dán link bài báo hoặc truyện…', value: urlText, spellcheck: 'false', autocomplete: 'off',
-    'aria-label': 'Link bài báo hoặc truyện', oninput: (e) => { urlText = e.target.value; },
+    'aria-label': 'Link bài báo hoặc truyện', oninput: (e) => { urlText = e.target.value; sync(); },
   });
+  const readBtn = h('button', { class: 'btn', type: 'submit' }, 'Đọc');
+  // chỉ nổi bật (primary) khi ô đã có chữ
+  function sync() { readBtn.classList.toggle('btn-primary', !!input.value.trim()); }
+  sync();
   const go = () => { const u = urlText.trim(); if (u) startPreview(u); else input.focus(); };
   return h('form', { class: 'linkbar', onsubmit: (e) => { e.preventDefault(); go(); } },
     icon('globe'), input,
-    h('button', { class: 'btn btn-primary', type: 'submit' }, 'Đọc'));
+    readBtn);
 }
 
 /** Gắn một lần: Ctrl+V ở Thư viện mà clipboard là link thì điền vào ô (không tự đọc clipboard khi chưa nhấn Ctrl+V). */
@@ -38,7 +42,7 @@ export function setupLinkPaste() {
     e.preventDefault();
     urlText = txt;
     const input = $('#link-input');
-    if (input) { input.value = txt; input.focus(); input.select(); }
+    if (input) { input.value = txt; input.dispatchEvent(new Event('input')); input.focus(); input.select(); }
   });
   api.onImportProgress((p) => { if (p && p.stage === 'web' && current) current.setProgress(p); });
   api.onWebCaptured((r) => onCaptured(r));
@@ -52,17 +56,19 @@ function makeModal() {
 
 function showWorking(m, text, { stoppable = true } = {}) {
   const bar = h('i', { style: { width: '0%' } });
+  const barBox = h('div', { class: 'bar indet' }, bar);
   const msg = h('div', { class: 'msg', role: 'status' }, text);
   const stop = h('button', { class: 'btn', onclick: () => { stop.disabled = true; stop.textContent = 'Đang dừng…'; api.webCancel().catch(() => {}); } }, 'Dừng');
   m.set({
     title: text,
-    content: [h('div', { class: 'head' }, h('span', { class: 'spinner' }), 'Vui lòng đợi…'), h('div', { class: 'bar' }, bar), msg],
+    content: [h('div', { class: 'head' }, h('span', { class: 'spinner' }), 'Vui lòng đợi…'), barBox, msg],
     actions: stoppable ? [stop] : [],
   });
   current = {
     m,
     setProgress: (p) => {
       const pct = p.total ? Math.min(100, Math.round((p.current / p.total) * 100)) : 0;
+      barBox.classList.toggle('indet', !p.total);
       bar.style.width = pct + '%';
       msg.textContent = p.message || '';
     },
@@ -105,8 +111,8 @@ async function startPreview(url) {
   }
 }
 
-function numInput(value, min, max, id) {
-  return h('input', { type: 'number', id, value: String(value), min: String(min), max: String(max), class: 'wp-num', 'aria-label': id });
+function numInput(value, min, max, id, label) {
+  return h('input', { type: 'number', id, value: String(value), min: String(min), max: String(max), class: 'wp-num', 'aria-label': label || id });
 }
 
 function showPreview(m, pv, pastedUrl) {
@@ -130,19 +136,25 @@ function showPreview(m, pv, pastedUrl) {
   } else if (!isSerial) {
     actions.append(h('button', { class: 'btn btn-primary', onclick: () => run('single') }, 'Đọc ngay'));
   } else {
-    const n = numInput(50, 1, 2000, 'wp-n');
+    const n = numInput(50, 1, 2000, 'wp-n', 'Số chương cần lấy tiếp');
     actions.append(
       h('button', { class: 'btn btn-primary', onclick: () => run('single') }, pv.is_toc ? 'Đọc chương đầu' : 'Đọc chương này'),
-      h('div', { class: 'wp-row' }, h('button', { class: 'btn', onclick: () => run('chain', { max: Math.max(1, +n.value || 50) }) }, 'Lấy', ' ', n, ' ', 'chương tiếp'),
+      h('div', { class: 'wp-row' }, h('span', null, 'Lấy'), n, h('span', null, 'chương tiếp'),
+        h('button', { class: 'btn', onclick: () => run('chain', { max: Math.max(1, +n.value || 50) }) }, 'Lấy'),
         h('span', { class: 'hint' }, 'tính từ chương này')));
     if (pv.toc_count) {
-      const from = numInput(1, 1, pv.toc_count, 'wp-from');
-      const to = numInput(Math.min(pv.toc_count, 300), 1, pv.toc_count, 'wp-to');
-      const total = pv.toc_more ? `${pv.toc_count}+` : String(pv.toc_count);
-      actions.append(h('div', { class: 'wp-row' },
-        h('button', { class: 'btn', onclick: () => run('toc', { from: Math.max(1, +from.value || 1), to: Math.max(1, +to.value || pv.toc_count) }) }, `Lấy cả truyện (${total} chương)`),
-        h('span', { class: 'hint' }, 'hoặc chương ', from, ' đến ', to),
-      ));
+      const from = numInput(1, 1, pv.toc_count, 'wp-from', 'Từ chương');
+      const to = numInput(Math.min(pv.toc_count, 300), 1, pv.toc_count, 'wp-to', 'Đến chương');
+      const range = () => ({ from: Math.max(1, +from.value || 1), to: Math.max(1, +to.value || pv.toc_count) });
+      const label = () => {
+        const r = range();
+        if (r.from === 1 && r.to >= pv.toc_count) return `Lấy cả truyện (${pv.toc_more ? pv.toc_count + '+' : pv.toc_count} chương)`;
+        return `Lấy ${Math.max(0, r.to - r.from + 1)} chương (${r.from}–${r.to})`;
+      };
+      const btn = h('button', { class: 'btn', onclick: () => run('toc', range()) }, label());
+      const sync = () => { btn.textContent = label(); };
+      from.addEventListener('input', sync); to.addEventListener('input', sync);
+      actions.append(h('div', { class: 'wp-row' }, h('span', null, 'Từ chương'), from, h('span', null, 'đến'), to, btn));
     }
   }
   actions.append(h('button', { class: 'btn btn-ghost', onclick: () => m.close() }, 'Đóng'));
@@ -159,6 +171,7 @@ async function runImport(m, url, mode, opts = {}) {
     const r = await api.webImport(url, mode, opts);
     busy = false; current = null;
     m.close();
+    urlText = ''; { const li = $('#link-input'); if (li) { li.value = ''; li.dispatchEvent(new Event('input')); } }
     await deps.refresh();
     announce(r);
   } catch (e) {

@@ -114,6 +114,7 @@ function toolbar() {
   const chips = h('div', { class: 'chips', role: 'group', 'aria-label': 'Lọc sách' });
   for (const [key, label, fn] of FILTERS) {
     const n = all.filter(fn).length;
+    if (n === 0 && key !== fFilter && ['translated', 'web', 'ocr'].includes(key)) continue;   // chip tùy chọn rỗng: ẩn cho gọn một hàng
     chips.append(h('button', { class: 'chip', type: 'button', 'aria-pressed': String(key === fFilter), 'data-filter': key, onclick: () => {
       fFilter = key; store.set('lib.filter', key);
       chips.querySelectorAll('.chip').forEach((c) => c.setAttribute('aria-pressed', String(c.dataset.filter === key)));
@@ -148,7 +149,11 @@ function paintResults() {
   const list = filtered();
   const total = state.books.length;
   const count = $('#lib-count');
-  if (count) count.textContent = list.length === total ? `${total} cuốn` : `${list.length}/${total} cuốn`;
+  if (count) {
+    const filtering = !!query.trim() || fFilter !== 'all';
+    count.hidden = !filtering;
+    count.textContent = filtering ? `${list.length}/${total} cuốn` : '';
+  }
   clear(host);
   if (!list.length) {
     const searching = query.trim() || fFilter !== 'all';
@@ -285,13 +290,17 @@ function hintFor(msg) {
   return 'Kiểm tra file còn nguyên vẹn, không bị khóa mật khẩu, rồi thử lại.';
 }
 
+const MONO_STOP = new Set(['on', 'of', 'in', 'to', 'at', 'a', 'an', 'the', 'and', 'or', 'for', 'by', 'with', 'from', 'và', 'của', 'ở', 'về', 'là', 'cho', 'với', 'trong', 'những', 'các', 'một']);
+const CJK_RE = /[㐀-鿿぀-ヿ가-힯]/;
 /** Chữ cái đầu của tên sách: 2 chữ (từ đầu + từ thứ hai), hoặc 1 chữ với tiếng Trung/Nhật/Hàn và tên một từ. */
 export function monogram(title) {
-  const words = String(title || '').replace(/[^\p{L}\p{N}\s]/gu, ' ').trim().split(/\s+/).filter(Boolean);
-  if (!words.length) return '?';
-  const first = [...words[0]][0];
-  if (words.length === 1 || /[㐀-鿿぀-ヿ가-힯]/.test(first)) return first.toLocaleUpperCase('vi');
-  return (first + [...words[1]][0]).toLocaleUpperCase('vi');
+  const all = String(title || '').replace(/[^\p{L}\p{N}\s]/gu, ' ').trim().split(/\s+/).filter(Boolean);
+  if (!all.length) return '?';
+  // chữ thứ hai bỏ qua từ ngắn / stop-word ("Notes on Quiet Mornings" → NQ)
+  const rest = all.slice(1).filter((w) => w.length > 1 && !MONO_STOP.has(w.toLocaleLowerCase('vi')));
+  const first = [...all[0]][0];
+  if (!rest.length || CJK_RE.test(first)) return first.toLocaleUpperCase('vi');
+  return (first + [...rest[0]][0]).toLocaleUpperCase('vi');
 }
 
 // Bìa ảnh thật: nạp khi thẻ lọt vào màn hình; sách cũ chưa có bìa thì tạo dần, từng cuốn một.
@@ -378,7 +387,12 @@ function card(b) {
       e.stopPropagation();
       const wasOpen = !menu.hidden;
       closeMenus();
-      if (!wasOpen) { menu.hidden = false; e.currentTarget.setAttribute('aria-expanded', 'true'); }
+      if (!wasOpen) {
+        menu.hidden = false; menu.classList.remove('up'); e.currentTarget.setAttribute('aria-expanded', 'true');
+        // sát mép dưới cửa sổ / khung cuộn: mở lên trên
+        const r = menu.getBoundingClientRect(), body = document.querySelector('.lib-body'), lim = Math.min(window.innerHeight, body ? body.getBoundingClientRect().bottom : window.innerHeight);
+        if (r.bottom > lim - 8) menu.classList.add('up');
+      }
     } }, icon('more')), menu);
   menu.append(...[
     h('button', { onclick: (e) => { e.stopPropagation(); open(b); } }, icon('book'), 'Đọc'),

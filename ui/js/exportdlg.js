@@ -2,7 +2,7 @@
 import { api } from './api.js';
 import { exportAudiobookFor } from './player.js';
 import { state, langNative } from './state.js';
-import { h, icon, toastError, errMsg, splitError, $ } from './util.js';
+import { h, icon, toastError, errMsg, splitError, openModal } from './util.js';
 
 const MODES = [['original', 'Bản gốc'], ['translated', 'Bản dịch'], ['bilingual', 'Song ngữ']];
 
@@ -25,19 +25,13 @@ export async function openExportDialog(bookId, title) {
   const lists = h('div');
   const langBox = h('div', { class: 'fmt-group' });
   const exportBtn = h('button', { class: 'btn btn-primary', onclick: run }, icon('download'), 'Xuất');
-  const closeBtn = h('button', { class: 'btn', onclick: close }, 'Đóng');
+  const closeBtn = h('button', { class: 'btn', onclick: () => m.close() }, 'Đóng');
+  const m = openModal({
+    title: 'Xuất sách', size: 'md', cls: 'export-modal', closable: true, backdropClose: true,
+    content: [h('p', null, title || ''), h('div', { class: 'fmt-group' }, h('h3', null, 'Nội dung'), modeSeg), langBox, lists, result],
+    actions: [closeBtn, exportBtn],
+  });
 
-  const back = h('div', { class: 'modal-back', onclick: (e) => { if (e.target === back) close(); } },
-    h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Xuất sách' },
-      h('h2', null, 'Xuất sách'),
-      h('p', null, title || ''),
-      h('div', { class: 'fmt-group' }, h('h3', null, 'Nội dung'), modeSeg),
-      langBox, lists, result,
-      h('div', { class: 'modal-actions' }, closeBtn, exportBtn)));
-  back.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } });
-  $('#modals').append(back);
-
-  function close() { back.remove(); }
 
   function paint() {
     // Ô chọn bản dịch: chỉ hiện khi xuất bản dịch / song ngữ.
@@ -52,10 +46,10 @@ export async function openExportDialog(bookId, title) {
     lists.replaceChildren(...[['normal', 'Bản mềm'], ['disguise', 'Ngụy trang (trông như tài liệu công việc)']].map(([g, label]) =>
       h('div', { class: 'fmt-group' }, h('h3', null, label),
         h('div', { class: 'fmt-list' }, formats.filter((f) => f.group === g).map((f) =>
-          h('button', { class: 'fmt' + (f.id === fmt ? ' on' : ''), onclick: () => { fmt = f.id; paint(); } },
+          h('button', { class: 'fmt' + (f.id === fmt ? ' on' : ''), 'aria-pressed': String(f.id === fmt), onclick: () => { fmt = f.id; paint(); } },
             h('b', null, f.label), h('span', null, f.description)))))),
       h('div', { class: 'fmt-group' }, h('h3', null, 'Sách nói'),
-        h('div', { class: 'fmt-list' }, h('button', { class: 'fmt', onclick: () => { close(); exportAudiobookFor(bookId, mode, lang); } },
+        h('div', { class: 'fmt-list' }, h('button', { class: 'fmt' + (fmt === 'audiobook' ? ' on' : ''), 'aria-pressed': String(fmt === 'audiobook'), onclick: () => { fmt = 'audiobook'; paint(); } },
           h('b', null, 'Sách nói (MP3)'), h('span', null, 'Mỗi chương một file MP3, đọc bằng giọng đã chọn trong Cài đặt')))));
   }
   paint();
@@ -66,6 +60,7 @@ export async function openExportDialog(bookId, title) {
     exportBtn.disabled = true;
     exportBtn.replaceChildren(h('span', { class: 'spinner' }), 'Đang xuất…');
     result.replaceChildren();
+    if (fmt === 'audiobook') { busy = false; m.close(); exportAudiobookFor(bookId, mode, lang); return; }
     try {
       const path = await api.exportBook(bookId, fmt, mode, lang);
       if (!path) { result.replaceChildren(h('div', { class: 'result' }, 'Đã hủy lưu file.')); return; }

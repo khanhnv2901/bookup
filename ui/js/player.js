@@ -455,7 +455,7 @@ function popover(len, chTitle) {
       h('label', null, 'Tốc độ', mkSpeed()),
       ...playerLangs().map((l) => h('label', null, `Giọng ${l.toUpperCase()}`, mkVoiceSel(l))),
       h('label', null, 'Âm lượng', mkVolume()),
-      h('div', { class: 'pm-more-row' }, mkSleepBtn(), 'Hẹn giờ tắt', mkListBtn(), 'Danh sách đoạn'),
+      h('div', { class: 'pm-more-row' }, mkSleepBtn(), h('button', { class: 'btn btn-ghost btn-sm', onclick: () => togglePop('sleep') }, 'Hẹn giờ tắt'), mkListBtn(), h('button', { class: 'btn btn-ghost btn-sm', onclick: () => togglePop('list') }, 'Danh sách đoạn')),
       h('div', { class: 'pm-more-row' }, mkExport(true)));
   }
   return null;
@@ -483,7 +483,7 @@ export function paint() {
       h('em', { class: 'pm-text' }, note, it.text || '—')));
 
   const bar = h('div', { id: 'pr-seek', class: 'pm-bar', role: 'slider', tabindex: 0, 'aria-label': 'Tiến độ chương', 'aria-valuemin': 0, 'aria-valuemax': Math.round(T.total), 'aria-valuenow': 0,
-    onpointerdown: barDown, onpointermove: barMove, onpointerup: barUp, onpointercancel: barUp },
+    onkeydown: barKey, onpointerdown: barDown, onpointermove: barMove, onpointerup: barUp, onpointercancel: barUp },
   h('div', { id: 'pr-ticks', class: 'ticks' }), h('i', { id: 'pr-fill' }), h('b', { id: 'pr-thumb' }));
   const mid = h('div', { class: 'pm-mid' },
     h('div', { class: 'pm-btns' },
@@ -501,7 +501,19 @@ export function paint() {
     h('button', { class: 'btn btn-icon btn-ghost', title: 'Đóng trình phát', 'aria-label': 'Đóng trình phát', onclick: closePlayer }, icon('x')));
 
   clear(hostEl).append(h('div', { class: 'player pm', role: 'region', 'aria-label': 'Trình phát sách nói' }, popover(len, chTitle), left, mid, right));
-  barSig = ''; tick(true); syncMedia();
+  barSig = ''; tick(true); syncMedia(); placeSleepPop();
+}
+
+/** Neo popover hẹn giờ theo nút của nó (không đặt cứng). */
+function placeSleepPop() {
+  const pp = $('.pm-pop-sleep');
+  const host = pp?.offsetParent;
+  if (!host) return;
+  const cands = [...document.querySelectorAll('.player.pm .pm-ibtn, .player.pm .pm-morebtn')].filter((b) => b.offsetParent);
+  const btn = cands[0];
+  if (!btn) return;
+  const hb = host.getBoundingClientRect(), bb = btn.getBoundingClientRect();
+  pp.style.right = `${Math.round(Math.max(8, Math.min(hb.right - bb.right, hb.width - pp.offsetWidth - 8)))}px`;
 }
 
 /** Thanh thu gọn ở Thư viện/Cài đặt: nghe tiếp khi chuyển màn; bấm vào tên để quay lại đúng sách. */
@@ -518,6 +530,14 @@ function paintMini(hostEl) {
 
 // ---------- thanh tiến độ ----------
 let barSig = '';
+function barKey(e) {
+  const T = timeline();
+  const t = e.key === 'Home' ? 0 : e.key === 'End' ? T.total : e.key === 'ArrowUp' ? elapsed() + SEEK_STEP : e.key === 'ArrowDown' ? elapsed() - SEEK_STEP : null;
+  if (t === null) return;
+  e.preventDefault();
+  seekTo(Math.max(0, Math.min(T.total, t)));
+  tick();
+}
 function barFrac(e) { const r = $('#pr-seek')?.getBoundingClientRect(); return r && r.width ? Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) : 0; }
 function showFrac(f) {
   const T = timeline();
@@ -562,8 +582,9 @@ function startTicker() {
   ticker = setInterval(() => {
     if (!open) return;
     tick();
-    if (sleep?.mode === 'min' && ++n % 20 === 0) paintBadge();
-    if (playing && ++n % 4 === 0) syncMedia();
+    n++;
+    if (sleep?.mode === 'min' && n % 20 === 0) paintBadge();
+    if (playing && n % 4 === 0) syncMedia();
   }, 250);
 }
 function stopTicker() { if (ticker) clearInterval(ticker); ticker = null; }
@@ -581,6 +602,9 @@ export async function exportAudiobookFor(bookId, mode, lang) {
 
 export function setupPlayerEvents() {
   setupMedia();
+  // Toast và hộp nhập sách nổi lên trên thanh phát (đo chiều cao thật, gồm cả bản thu gọn).
+  const ph = $('#player-host');
+  if (ph && window.ResizeObserver) new ResizeObserver(() => document.documentElement.style.setProperty('--player-h', `${ph.offsetHeight}px`)).observe(ph);
   // Đóng popover khi bấm ra ngoài hoặc nhấn Esc.
   document.addEventListener('pointerdown', (e) => { if (pop && !e.target.closest?.('.pm-pop, .pm-ibtn, .pm-morebtn, .pm-btn-list, [aria-haspopup]')) { pop = null; paint(); } });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && pop) { pop = null; paint(); } });

@@ -107,6 +107,9 @@ export function renderReader(el, opts = {}) {
   const quiet = () => !T.bar.contains(document.activeElement) && !document.querySelector('.reader-tools .menu:not([hidden])');
   T.bar.addEventListener('pointerleave', () => { if (quiet()) setPeek(false); });
   el.addEventListener('pointermove', (e) => { if (state.zen && el.classList.contains('rd-peek') && e.clientY > T.bar.getBoundingClientRect().bottom + 6 && quiet()) setPeek(false); });
+  // popover/menu đóng khi con trỏ đứng yên ngoài thanh: nhả peek (không thì kẹt mở)
+  new MutationObserver(() => { if (state.zen && el.classList.contains('rd-peek') && quiet() && !T.bar.matches(':hover')) setPeek(false); })
+    .observe(T.bar, { attributes: true, attributeFilter: ['hidden'], subtree: true });
   T.bar.addEventListener('focusin', () => setPeek(true));
   T.bar.addEventListener('focusout', (e) => { if (!T.bar.contains(e.relatedTarget)) setPeek(false); });
   bookStarts = []; let acc = 0; for (const c of state.book.chapters) { bookStarts.push(acc); acc += c.paragraphs.length; } bookTotal = Math.max(1, acc);
@@ -384,7 +387,11 @@ function updateMeter() {
 }
 
 // ---------- chế độ tập trung (Zen) ----------
-function setPeek(on) { if (state.zen) host?.classList.toggle('rd-peek', on); }
+function setPeek(on) {
+  if (!state.zen) return;
+  if (on) host?.style.setProperty('--rd-tools-h', `${host.querySelector('#rd-tools')?.offsetHeight || 48}px`);
+  host?.classList.toggle('rd-peek', on);
+}
 export function toggleZen(force) {
   if (!host || state.view !== 'reader') return;
   state.zen = typeof force === 'boolean' ? force : !state.zen;
