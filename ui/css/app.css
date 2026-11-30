@@ -8,13 +8,14 @@
   --surface: #ffffff;
   --surface2: #efebe4;
   --ink: #2b2723;
-  --ink2: #6f675d;
+  --ink2: #685f55;
   --line: #ded8cd;
-  --accent: #b4532f;
+  --accent: #a64a27;
   --accent-ink: #ffffff;
   --accent-soft: #f6e3da;
   --danger: #b3261e;
-  --ok: #2e7d4f;
+  --danger-ink: #ffffff;
+  --ok: #29724a;
   --hl: #fff1b8;
   --shadow: 0 1px 2px rgba(40, 30, 20, .08), 0 6px 18px rgba(40, 30, 20, .08);
   --read-bg: #fffdf9;
@@ -22,13 +23,13 @@
   color-scheme: light;
 }
 html[data-theme="sepia"] {
-  --bg: #ece1c8; --surface: #f6ecd5; --surface2: #e5d8b8; --ink: #4a3a28; --ink2: #8a7556; --line: #d4c4a0;
-  --accent: #9a4a22; --accent-soft: #ead3b5; --hl: #f3dc92; --read-bg: #f4e9cf; --read-ink: #4a3a28;
+  --bg: #ece1c8; --surface: #f6ecd5; --surface2: #e5d8b8; --ink: #4a3a28; --ink2: #66553a; --line: #d4c4a0; --ok: #256139;
+  --accent: #8c411c; --accent-soft: #ead3b5; --hl: #f3dc92; --read-bg: #f4e9cf; --read-ink: #4a3a28;
   --shadow: 0 1px 2px rgba(70, 50, 20, .1), 0 6px 18px rgba(70, 50, 20, .1);
 }
 html[data-theme="dark"] {
-  --bg: #15171b; --surface: #1d2025; --surface2: #262a31; --ink: #dedad2; --ink2: #98948b; --line: #343841;
-  --accent: #e39a5c; --accent-ink: #1b1308; --accent-soft: #3a2c20; --danger: #ef7b72; --ok: #5cc28a; --hl: #4a4020;
+  --bg: #15171b; --surface: #1d2025; --surface2: #262a31; --ink: #dedad2; --ink2: #a39f96; --line: #343841;
+  --accent: #e39a5c; --accent-ink: #1b1308; --accent-soft: #3a2c20; --danger: #ef7b72; --danger-ink: #1b0a09; --ok: #5cc28a; --hl: #4a4020;
   --read-bg: #191b1f; --read-ink: #d8d4cc; --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 6px 18px rgba(0, 0, 0, .35);
   color-scheme: dark;
 }
@@ -61,7 +62,7 @@ a { color: var(--accent); }
 .btn:disabled { opacity: .5; cursor: default; }
 .btn-primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
 .btn-primary:hover { background: var(--accent); filter: brightness(1.08); }
-.btn-danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+.btn-danger { background: var(--danger); border-color: var(--danger); color: var(--danger-ink); }
 .btn-danger:hover { background: var(--danger); filter: brightness(1.08); }
 .btn-ghost { border-color: transparent; background: transparent; }
 .btn-icon { width: 34px; padding: 0; justify-content: center; }
