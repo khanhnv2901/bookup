@@ -15,9 +15,21 @@ export function cycleTheme() {
   applyTheme(THEMES[(i + 1) % THEMES.length][0]);
 }
 
+const THEME_ICON = { light: 'sun', sepia: 'page', dark: 'moon' };
+
+/** Nút đổi giao diện: biểu tượng và tooltip phản ánh theme hiện tại (sáng = mặt trời, sepia = trang giấy, tối = mặt trăng). */
 export function themeButton() {
-  const btn = h('button', { class: 'btn btn-icon', title: 'Đổi giao diện sáng/sepia/tối', 'aria-label': 'Đổi theme' }, icon(state.theme === 'dark' ? 'moon' : 'sun'));
-  btn.addEventListener('click', () => { cycleTheme(); btn.replaceChildren(icon(state.theme === 'dark' ? 'moon' : 'sun')); });
+  const btn = h('button', { class: 'btn btn-icon' });
+  const draw = () => {
+    const i = THEMES.findIndex(([k]) => k === state.theme);
+    const cur = THEMES[i][1];
+    const next = THEMES[(i + 1) % THEMES.length][1];
+    btn.title = `Giao diện: ${cur}. Bấm để đổi sang ${next}`;
+    btn.setAttribute('aria-label', `Đổi giao diện (đang là ${cur})`);
+    btn.replaceChildren(icon(THEME_ICON[state.theme] || 'sun'));
+  };
+  btn.addEventListener('click', () => { cycleTheme(); draw(); });
+  draw();
   return btn;
 }
 
