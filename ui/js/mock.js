@@ -35,6 +35,7 @@ const tkey = (id, l) => `${id}|${l}`;
 const sampleVi = new Map();     // id -> bản dịch "chuẩn" dùng khi giả lập dịch
 const progress = new Map();     // id -> Progress
 const bookmarks = new Map();    // id -> [{ chapter, paragraph, snippet, created_at }]
+const annotations = new Map();  // id -> [Annotation] (xem model.rs)
 
 for (const s of SAMPLE_BOOKS) {
   books.set(s.id, {
@@ -418,7 +419,7 @@ export async function invoke(cmd, args = {}) {
       if (!b) throw new Error('Không tìm thấy sách.');
       return clone(b);
     }
-    case 'delete_book': for (const k of [...translations.keys()]) if (k.startsWith(args.id + '|')) translations.delete(k); books.delete(args.id); bookTarget.delete(args.id); progress.delete(args.id); bookmarks.delete(args.id); return null;
+    case 'delete_book': for (const k of [...translations.keys()]) if (k.startsWith(args.id + '|')) translations.delete(k); books.delete(args.id); bookTarget.delete(args.id); progress.delete(args.id); bookmarks.delete(args.id); annotations.delete(args.id); return null;
     case 'get_translation': {
       if (!books.has(args.id)) throw new Error('Không tìm thấy sách.');
       return clone(trOf(args.id, args.lang || targetOf(args.id)));
@@ -482,10 +483,34 @@ export async function invoke(cmd, args = {}) {
       if (v.length) bookmarks.set(args.id, v); else bookmarks.delete(args.id);
       return clone(v);
     }
-    case 'export_bookmarks': {
-      if (!(bookmarks.get(args.id) || []).length) throw new Error('Sách này chưa có đánh dấu nào.');
+    case 'list_annotations': return clone(annotations.get(args.id) || []);
+    case 'save_annotation': {
+      if (!books.has(args.id)) throw new Error('Không tìm thấy sách.');
+      const a = { ...args.annotation };
+      if (a.start > a.end) throw new Error('Vùng tô không hợp lệ.');
+      if (!['yellow', 'green', 'blue', 'pink'].includes(a.color)) throw new Error('Màu tô không hợp lệ: ' + a.color);
+      if ([...(a.note || '')].length > 10000) throw new Error('Ghi chú quá dài (tối đa 10 000 ký tự).');
+      const v = annotations.get(args.id) || [];
+      if (!a.layer) a.layer = 'orig';
+      if (!a.id) { a.id = Math.random().toString(36).slice(2, 14).padEnd(12, '0'); a.created_at = a.updated_at = now(); v.push(a); }
+      else {
+        const i = v.findIndex((x) => x.id === a.id);
+        if (i < 0) throw new Error('Không tìm thấy ghi chú ' + a.id);
+        a.created_at = v[i].created_at; a.updated_at = now(); v[i] = a;
+      }
+      v.sort((x, y) => x.chapter - y.chapter || x.paragraph - y.paragraph || x.start - y.start);
+      annotations.set(args.id, v);
+      return clone(a);
+    }
+    case 'delete_annotation': {
+      const v = (annotations.get(args.id) || []).filter((x) => x.id !== args.annId);
+      if (v.length) annotations.set(args.id, v); else annotations.delete(args.id);
+      return clone(v);
+    }
+    case 'export_notes': {
+      if (!(bookmarks.get(args.id) || []).length && !(annotations.get(args.id) || []).length) throw new Error('Sách này chưa có đánh dấu hay ghi chú nào.');
       await sleep(300);
-      return `C:\Users\Ban\Documents\${books.get(args.id).title.replace(/\s+/g, '_')}_danh_dau.md`;
+      return `C:\\Users\\Ban\\Documents\\${books.get(args.id).title.replace(/\s+/g, '_')}_ghi_chu.md`;
     }
     case 'save_progress': progress.set(args.id, { ...(progress.get(args.id) || {}), chapter: args.chapter, paragraph: args.paragraph, updated_at: now() }); return null;
     case 'export_formats': return clone(FORMATS);

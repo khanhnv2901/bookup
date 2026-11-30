@@ -50,6 +50,8 @@ const PAIRS = [
   ['danger-ink', 'danger', '.btn-danger'],
   ['ok', 'surface', '.result.ok / panel'], ['ok', 'bg', 'chữ OK / nền app'], ['ok', 'surface2', 'chữ OK / nền phụ'],
   ['read-ink', 'read-bg', 'chữ sách / nền đọc'], ['ink', 'hl', 'chữ / đoạn đang đọc'],
+  ['read-ink', 'hl-yellow', 'chữ / tô sáng vàng'], ['read-ink', 'hl-green', 'chữ / tô sáng xanh lá'], ['read-ink', 'hl-blue', 'chữ / tô sáng xanh dương'], ['read-ink', 'hl-pink', 'chữ / tô sáng hồng'],
+  ['ink', 'hl-yellow', 'chữ danh sách ghi chú / tô vàng'], ['ink', 'hl-green', 'chữ danh sách ghi chú / tô xanh lá'], ['ink', 'hl-blue', 'chữ danh sách ghi chú / tô xanh dương'], ['ink', 'hl-pink', 'chữ danh sách ghi chú / tô hồng'],
   ['read-ink', 'hit', 'chữ khớp khi tìm (mark.hit)'], ['read-ink', 'hit-cur', 'chữ khớp đang chọn (mark.hit.cur)'],
   ['ink2', 'read-bg', 'nhãn chương / nền đọc'], ['accent', 'read-bg', 'chữ bản dịch, 🔖 / nền đọc'], ['ink2', 'surface', 'ô tìm, thanh tiến độ / nền thanh'],
 ];
