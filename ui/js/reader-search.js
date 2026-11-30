@@ -178,7 +178,7 @@ export function applyHighlights() {
     let pos = 0;
     for (const i of idxs) {
       const x = hits[i];
-      const a = map[x.s]; const b = map[x.s + x.len - 1] + 1;
+      const a = map[x.s]; const b = map[x.s + x.len];
       if (a < pos) continue;
       wrapRange(el, a, b, () => h('mark', { class: 'hit' + (i === cur ? ' cur' : '') }));   // xuyên qua cả <mark> tô sáng
       pos = b;

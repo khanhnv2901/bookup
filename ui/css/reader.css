@@ -98,7 +98,7 @@ html[data-theme="dark"] { --hl-yellow: #5a4d12; --hl-green: #1f4d34; --hl-blue: 
 #app.rd-zen.rd-peek #rd-tools, #app.rd-zen #rd-tools:focus-within { transform: none; }
 #app.rd-zen .zen-hot { display: block; position: absolute; top: 0; left: 0; right: 0; height: 10px; z-index: 29; }
 #app.rd-zen.rd-peek .zen-hot { pointer-events: none; }
-#app.rd-zen .rd-meter-txt { opacity: .75; }
+#app.rd-zen.rd-peek .rd-find { top: calc(var(--rd-tools-h, 48px) + 12px); }
 
 /* ---------- bong bóng dịch nhanh khi bôi đen ---------- */
 .sel-bubble { position: fixed; z-index: 40; max-width: min(340px, calc(100vw - 16px)); background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); padding: 5px; font-family: var(--font-ui); font-size: 14px; }

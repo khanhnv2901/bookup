@@ -20,6 +20,15 @@ Ghi chú của mục khớp với phiên bản được dùng làm nội dung Re
 ### Đổi
 - Bản dịch được làm lại mà chữ tô sáng không còn khớp thì không tô sai chỗ: mục đó ghi "không còn khớp" trong danh sách (dữ liệu vẫn còn).
 
+### Đã sửa
+- **Thư viện**: menu ⋮ của sách không còn bị cắt (nhất là ở dạng danh sách) và tự mở lên trên khi sát mép dưới; chip lọc rỗng được ẩn để thanh lọc gọn một hàng; số cuốn chỉ hiện khi đang lọc/tìm; nút "Đọc" của ô link chỉ nổi bật khi có link; ký hiệu bìa bỏ qua từ nối (on, of, và, của…).
+- **Đọc từ link**: ô số không còn nằm trong nút (bấm vào ô số không chạy nữa), nhãn "Lấy … chương" khớp khoảng thực sự sẽ lấy, nhãn tiếng Việt cho trợ năng, thanh tiến độ "đang xử lý" khi chưa biết tổng, xóa ô link sau khi nhập.
+- **Trình phát**: điều khiển bên phải chỉ gom vào ⋮ dưới 1080px; nhãn "Hẹn giờ tắt"/"Danh sách đoạn" bấm được; popover hẹn giờ neo theo nút; thanh tua thêm Home/End/↑/↓; chữ đoạn đang đọc đạt tương phản AA; sửa nhịp hẹn giờ phút bị tăng đôi; toast và hộp nhập sách nổi lên trên thanh phát.
+- **Hộp thoại Xuất**: bẫy focus, Esc, focus ban đầu; thẻ "Sách nói (MP3)" chỉ chọn, bấm "Xuất" mới chạy.
+- **Chế độ tập trung**: chữ tiến độ đạt AA; ô tìm không bị thanh công cụ che; đóng menu không còn làm thanh công cụ kẹt mở.
+- **Tìm trong sách**: không còn cắt dấu tổ hợp (NFD) khi tô sáng.
+- **Cửa sổ "Mở trang trong app"**: nút chính ở giao diện Tối đạt tương phản AA, có viền focus.
+
 ## [0.1.2]
 
 ### Mới
