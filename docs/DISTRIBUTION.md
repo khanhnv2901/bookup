@@ -61,7 +61,8 @@ Thiết kế CI hỗ trợ cả hai trường hợp: nếu secret ký số có m
 | `voice-vieneu` | Giọng đọc tiếng Việt VieNeu | Sách nói (§ `TTS-VieNeu.md`) | runtime ~150–250 MB + mô hình (Turbo ~vài trăm MB, Nano ~282 MB) | Lần đầu bấm 🎧, hoặc trong wizard |
 | `voice-en-kokoro` | Giọng đọc tiếng Anh Kokoro | Sách nói tiếng Anh (docs/TTS-Kokoro.md) | ~192 MB (`kokoro-v1.0.fp16.onnx` + `voices-v1.0.bin`) | Lần đầu bấm 🎧 ở sách tiếng Anh (S8) |
 | `ocr-latin` | Nhận diện chữ (Anh, Pháp, Đức...) | Sách scan chữ Latin | ~10–15 MB | Lần đầu nhập sách scan |
-| `ocr-cjk` | Nhận diện chữ Trung/Nhật/Hàn | Sách scan CJK | ~20–60 MB | Khi OCR phát hiện ít chữ Latin hoặc người dùng chọn ngôn ngữ CJK |
+| `ocr-tesseract` | Tesseract (nhận diện chữ nhiều ngôn ngữ) | Sách scan mọi ngôn ngữ, kể cả CJK | Windows ~42 MB, Linux ~15–25 MB (gói theo nền tảng; **không có cho macOS**, xem §4.5) | Nút trong Cài đặt › OCR; hoặc khi nhập sách scan mà tên sách gợi ý một ngôn ngữ chưa có gói |
+| `tessdata-<mã>` | Dữ liệu ngôn ngữ Tesseract (`eng`, `vie`, `chi_sim`, `chi_tra`, `jpn`, `kor`, `fra`, `deu`, `spa`, `rus`, `ita`, `por`, `ara`, `hin`, `tha`, `ukr`) | Đi kèm `ocr-tesseract` | 0,4–2,5 MB mỗi ngôn ngữ (bản `tessdata_fast`) | Cùng lúc với `ocr-tesseract` (kèm `eng`), hoặc khi sách cần ngôn ngữ đó |
 
 (PDF renderer pdfium **gói sẵn** trong trình cài vì nhỏ ~5 MB, cần cho mọi sách scan.)
 
@@ -129,10 +130,25 @@ Windows OCR (WinRT) chỉ có trên Windows. Thứ tự engine mới:
 
 | Ưu tiên | Engine | Nền tảng | Ghi chú |
 |---|---|---|---|
-| 1 | Tesseract do người dùng cài | Mọi OS | Nếu phát hiện (giữ như cũ) |
+| 1 | **Tesseract tải trong app** (`ocr-tesseract` + `tessdata-<mã>`), rồi Tesseract người dùng tự cài | Windows, Linux x86_64 (tải được); mọi OS (nếu tự cài) | Thứ tự tìm: đường dẫn người dùng nhập (Nâng cao) → bản trong `components/ocr-tesseract/` → PATH/thư mục cài thông dụng. **Đã làm (S13)**, xem bên dưới |
 | 2 | **`ocrs`** (thuần Rust, mô hình tải qua thành phần `ocr-latin`) | Mọi OS | Chữ Latin; mặc định cho sách tiếng Anh. **Đã làm (S5)**. Khác thiết kế: ocrs hiện phát hành mô hình dạng **`.onnx`** (`https://ocrs-models.s3-accelerate.amazonaws.com/text-detection.onnx` ~2,5 MB và `text-recognition.onnx` ~9,7 MB; URL `.rten` cũ trả 403); core nhận cả `.rten` lẫn `.onnx`, đặt ở `<dữ liệu app>/components/ocr-latin/` (đổi được bằng `OcrSettings.ocrs_model_dir`). S7: thành phần `ocr-latin` tải hai file đó vào thư mục này; `ocr::status().needs_component == Some("ocr-latin")` là tín hiệu mời tải. URL do bên thứ ba duy trì → ghim sha256 trong manifest, cân nhắc tự lưu bản sao. |
 | 3 | OCR của hệ điều hành | Windows (Windows.Media.Ocr), macOS (Vision `VNRecognizeTextRequest`, qua crate `objc2-vision`) | Đa ngôn ngữ kể cả CJK, không cần tải. **Đã làm (S5)** cho cả hai (`macos.rs`; macOS chỉ được kiểm chứng bằng CI trên runner, chưa thử trên máy thật) |
 | 4 | `ocr-cjk`: PaddleOCR ONNX chạy bằng ONNX Runtime trong gói Python của VieNeu, hoặc crate `ort` | Mọi OS | Chỉ làm nếu cần CJK trên Linux; có thể để v1.1 |
+
+#### Đóng gói Tesseract chạy-ngay (S13)
+
+Người dùng không bao giờ gõ lệnh (`winget`, `brew`, `apt`): Tesseract và dữ liệu ngôn ngữ là thành phần tải bằng nút. Giấy phép: Tesseract và `tessdata_fast` đều Apache-2.0.
+
+| Nền tảng | Phương án đã chọn | Vì sao | Trạng thái |
+|---|---|---|---|
+| **Windows x64** | CI bung bộ cài NSIS của UB-Mannheim **v5.4.0.20240606** bằng 7-Zip (sha256 bộ cài ghim `c885fff6…60c9`), giữ `tesseract.exe` + toàn bộ `*.dll` + `tessdata/configs` (cấu hình `tsv`); bỏ công cụ huấn luyện. Gói `ocr-tesseract-windows-x86_64.tar.zst` ~42,5 MB (~110 MB khi bung). | Bản dựng UB-Mannheim là bản Windows được dùng rộng rãi nhất, có sẵn DLL MSYS2 đầy đủ; tự build bằng vcpkg tốn CI hàng giờ và phải tự lo DLL/ICU. Bộ cài NSIS bung được bằng 7-Zip, không cần quyền admin. | **Đã dựng và kiểm chứng thật** trên máy này: chạy được với `PATH` chỉ có `System32`, từ thư mục bất kỳ (`tess_smoke` trong `build_pack.py`), rồi nhập sách scan trong app. |
+| **Linux x64** | CI (Ubuntu 22.04): `apt install tesseract-ocr patchelf`, chép `tesseract` + mọi `.so` mà `ldd` liệt kê (trừ glibc), `patchelf --set-rpath '$ORIGIN/lib'` (và `$ORIGIN` cho từng `.so`). Gói `ocr-tesseract-linux-x86_64` (~21 MB). Cần glibc ≥ 2.35 (CI dùng 22.04 → Tesseract 4.1.1; bản 24.04 là 5.3.4, cùng định dạng TSV). | Không cần wrapper script, chạy được khi người dùng đặt thư mục dữ liệu ở bất kỳ đâu. Baseline 22.04 giống job dựng gói giọng đọc. | Script dựng được và `tesseract --version`/`--list-langs` chạy với `PATH=/usr/bin:/bin` — đã thử trên WSL Ubuntu 24.04 (Tesseract 5.3.4), chưa thử trên 22.04 và chưa chạy trong CI do GitHub Actions bị chặn billing; chưa thử OCR thật trên Linux. |
+| **macOS** | **Không đóng gói Tesseract.** Dùng Vision có sẵn (đa ngôn ngữ, kể cả Việt/Trung/Nhật/Hàn) và `ocrs` cho chữ Latin. Ai đã `brew install tesseract` thì vẫn được tìm thấy (`/opt/homebrew/bin`, `/usr/local/bin`). | Tesseract trên macOS phụ thuộc leptonica/libpng/… dạng dylib, phải sửa `install_name` + ký số (notarize) từng thư viện cho cả Intel và Apple Silicon; Vision đã đáp ứng và không tốn dung lượng. | UI hiện "Dùng Vision có sẵn", không có nút tải Tesseract. Vision chưa được kiểm chứng trên máy thật. |
+
+- **Một thư mục tessdata duy nhất.** Tesseract chỉ nhận một `--tessdata-dir`, còn mỗi ngôn ngữ là một thành phần riêng (`components/tessdata-<mã>/<mã>.traineddata`). `ocr::tessdata_view` gộp `configs/` của `ocr-tesseract` và mọi gói ngôn ngữ đã tải vào `components/.tessdata/` (hard link, sao chép nếu khác ổ đĩa), dọn file của gói đã gỡ; `ocr.rs` truyền `--tessdata-dir` và đặt `TESSDATA_PREFIX` theo thư mục đó. Tesseract người dùng tự cài giữ nguyên tessdata riêng của nó.
+- **Ghim phiên bản.** Bộ cài Windows: URL + sha256 trong `build_pack.py` (`TESS_WIN_*`). Dữ liệu ngôn ngữ: ghim theo **commit** `87416418657359cb625c412a48b6e1d6d41c29bd` của `tesseract-ocr/tessdata_fast` (2024-08-01) và sha256 từng file (`TESSDATA`); lệch hash thì build thất bại. Manifest cũng ghi sha256 của từng gói `tar.zst`; app kiểm lại khi tải.
+- **Giấy phép đi kèm.** Gói chứa `LICENSES/` (Apache-2.0 của Tesseract, ghi chú về các DLL/`.so` đi kèm: leptonica BSD-2, ICU, glib/cairo/pango LGPL… liên kết động nên thay được). Màn hình Giấy phép bên thứ ba của app liệt kê Tesseract và `tessdata_fast`.
+- **Tự chọn ngôn ngữ** (`ocr_lang.rs`): (1) đoán từ tên file — chữ Hán/Kana/Hangul/Cyrillic/Ả Rập/Thái/Devanagari, dấu tiếng Việt, hoặc từ khóa ("tiếng Trung", "chinese"…); (2) nếu có nhiều gói đã tải và không có gợi ý, OCR trang đầu với các gói đó rồi đoán lại từ chữ nhận được (chữ viết + từ phổ biến), khóa ngôn ngữ cho các trang sau. Gợi ý có nhưng thiếu gói → lỗi `need-ocr-pack:<mã>:<id,id>:<thông báo>` (chỉ khi thật sự cần OCR); UI hỏi "Tải / Bỏ qua", tải xong tự nhập lại ngay. Giới hạn: chưa tự phát hiện được sách CJK nếu tên file toàn chữ Latin và chưa có gói CJK (khi đó dùng ngôn ngữ đã có; người dùng chọn tay ở Cài đặt).
 
 ### 4.6 Render PDF đa nền tảng
 
@@ -187,7 +203,7 @@ Ma trận `windows-latest`, `macos-latest`, `ubuntu-22.04`: `cargo fmt --check`,
 
 ### 8.3 `voice-pack.yml` — thủ công hoặc khi đổi phiên bản `vieneu`
 
-Ma trận 4 nền tảng (`windows-x86_64`, `macos-aarch64`, `macos-x86_64`, `linux-x86_64`), dựng gói theo §4.4, upload asset, cập nhật và ký `components.json`.
+Ma trận 4 nền tảng (`windows-x86_64`, `macos-aarch64`, `macos-x86_64`, `linux-x86_64`), dựng gói theo §4.4, upload asset, cập nhật và ký `components.json`. Thêm (S13): job `tesseract` (Windows + Linux, `build_pack.py tesseract --platform …`) và job `tessdata` (16 gói ngôn ngữ, `build_pack.py tessdata`); `make_manifest.py` tự đưa `ocr-tesseract` và mọi `tessdata-*.json` trong `dist/` vào manifest.
 
 ### 8.4 Phiên bản
 

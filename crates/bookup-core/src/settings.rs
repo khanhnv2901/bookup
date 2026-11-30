@@ -70,7 +70,7 @@ pub struct OcrSettings {
     pub engine: String,
     /// Đường dẫn tesseract.exe; để trống = tự tìm.
     pub tesseract_path: String,
-    /// Mã ngôn ngữ Tesseract, vd "eng", "eng+fra", "chi_sim", "jpn".
+    /// "auto" (tự chọn theo tên sách / trang đầu, trong các gói đã tải) hoặc mã Tesseract, vd "eng", "eng+fra", "chi_sim".
     pub tesseract_langs: String,
     /// Thẻ ngôn ngữ Windows OCR, vd "en-US"; trống = theo ngôn ngữ hệ thống.
     pub windows_lang: String,
@@ -78,6 +78,12 @@ pub struct OcrSettings {
     pub ocrs_model_dir: String,
     /// Trang PDF có ít hơn số ký tự này sẽ được coi là trang scan và OCR.
     pub min_chars_per_page: usize,
+    /// Mã ngôn ngữ đoán từ tên sách; app đặt lúc nhập, không lưu vào file cài đặt.
+    #[serde(skip)]
+    pub lang_hint: Option<String>,
+    /// Người dùng đã chọn "Bỏ qua" gợi ý tải gói ngôn ngữ cho lần nhập này.
+    #[serde(skip)]
+    pub skip_pack_prompt: bool,
 }
 
 impl Default for OcrSettings {
@@ -85,10 +91,12 @@ impl Default for OcrSettings {
         Self {
             engine: "auto".into(),
             tesseract_path: String::new(),
-            tesseract_langs: "eng".into(),
+            tesseract_langs: "auto".into(),
             windows_lang: String::new(),
             ocrs_model_dir: String::new(),
             min_chars_per_page: 30,
+            lang_hint: None,
+            skip_pack_prompt: false,
         }
     }
 }

@@ -6,6 +6,7 @@ Ghi chú của mục khớp với phiên bản được dùng làm nội dung Re
 ## [Chưa phát hành]
 
 ### Mới
+- **Tesseract tải bằng nút** (Windows, Linux) cùng 16 gói ngôn ngữ nhỏ (Việt, Trung, Nhật, Hàn, Nga…): không còn phải tự cài hay gõ lệnh `winget`. Chế độ "Tự chọn" đoán ngôn ngữ sách từ tên file/trang đầu và hỏi "Tải / Bỏ qua" khi thiếu gói; mục OCR trong Cài đặt làm lại (engine, ô tích ngôn ngữ, Nâng cao). macOS dùng Vision có sẵn.
 - Dịch bằng **Gemini** (khóa miễn phí từ Google AI Studio), chọn model trong Cài đặt › Dịch.
 - Dịch qua **Claude CLI / Antigravity CLI (agy) / Gemini CLI** đã cài sẵn trên máy (mặc định tắt, phải bật cho phép; chạy trong thư mục tạm rỗng, tắt công cụ, prompt qua stdin).
 - Khóa API lưu trong **kho mật khẩu của hệ điều hành**, không còn nằm trong `settings.json`; settings cũ tự di trú. Ô khóa chỉ hiện "Đã lưu ••••1234" + Thay/Xóa; CLI có `bookup key status|set|clear` và đọc biến môi trường `BOOKUP_*_API_KEY`.

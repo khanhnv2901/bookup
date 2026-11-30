@@ -78,8 +78,9 @@ Dự phòng: **giọng hệ thống** (chọn "Giọng hệ thống" ở Cài đ
 
 ## OCR
 
-- Mặc định `auto`: dùng **Tesseract** nếu tìm thấy, nếu không thì dùng **Windows OCR** có sẵn (cần gói ngôn ngữ OCR tương ứng, ví dụ `en-US`).
-- Cài Tesseract (tùy chọn, chính xác hơn và hỗ trợ nhiều ngôn ngữ): cài bản Windows từ <https://github.com/UB-Mannheim/tesseract/wiki>, chọn thêm gói ngôn ngữ cần dùng. App tự tìm `tesseract.exe` trong PATH và `C:\Program Files\Tesseract-OCR`; nếu để chỗ khác, nhập đường dẫn ở **Cài đặt → OCR**. Mã ngôn ngữ ở ô "Tesseract langs", ví dụ `eng`, `eng+fra`, `vie`.
+- Mặc định `auto`: thử **Tesseract** (bản tải trong app hoặc bản bạn tự cài) → nhận diện chữ cơ bản `ocrs` → OCR có sẵn của hệ điều hành (Windows OCR / macOS Vision).
+- **Không cần gõ lệnh.** Vào **Cài đặt → Nhận diện chữ (OCR)**, bấm *Tải Tesseract + tiếng Anh* (Windows ~44 MB, Linux tương tự; macOS dùng Vision có sẵn) rồi bấm *Tải* ở từng ngôn ngữ cần đọc (Việt, Trung, Nhật, Hàn, Nga… mỗi gói 0,4–2,5 MB). Ở chế độ *Tự chọn*, BookUp đoán ngôn ngữ từ tên file và trang đầu; nếu sách cần gói chưa có, nó hỏi bạn có muốn tải không rồi nhập tiếp.
+- Đã có Tesseract ở nơi khác? Nhập đường dẫn ở mục **Nâng cao** (thu gọn) của cùng màn hình.
 
 ## Giới hạn hiện tại
 

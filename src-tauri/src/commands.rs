@@ -9,6 +9,7 @@ use bookup_core::{
     library::{self, Library},
     model::resolve_content,
     ocr::{self, OcrStatus},
+    ocr_lang,
     secrets::{self, KeyId},
     translate::{self, Translator},
     tts::{self, SystemVoice, VieneuStatus, VoiceInfo},
@@ -24,6 +25,9 @@ type Res<T> = Result<T, String>;
 
 fn aerr(e: anyhow::Error) -> String {
     // Thiếu thành phần cần tải (vd giọng Kokoro): UI nhận diện tiền tố để gợi ý tải đúng lúc.
+    if let Some(n) = e.downcast_ref::<ocr::NeedsOcrPack>() {
+        return n.to_string(); // need-ocr-pack:<mã>:<id,id>:<thông báo>
+    }
     match e.downcast_ref::<tts::NeedsComponent>() {
         Some(n) => format!("need-component:{}:{}", n.id, n.message),
         None => format!("{e:#}"),
@@ -248,7 +252,26 @@ pub async fn third_party_licenses(state: State<'_, AppState>) -> Res<Licenses> {
                 }
             }
         }
-        Licenses { installed: pack.exists(), sections }
+        // Tesseract (Apache-2.0) và dữ liệu ngôn ngữ tessdata_fast: file trong `ocr-tesseract/LICENSES/`.
+        let tess = root.join("components").join(ocr::TESSERACT_COMPONENT_ID);
+        if let Ok(d) = std::fs::read_dir(tess.join("LICENSES")) {
+            let mut v: Vec<_> = d.flatten().map(|e| e.path()).collect();
+            v.sort();
+            for p in v {
+                if let Some(t) = read(&p) {
+                    add(
+                        format!("Tesseract ({})", p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
+                        t,
+                    );
+                }
+            }
+        }
+        for lang in ocr::installed_tessdata(&root.join("components")) {
+            if let Some(t) = read(&root.join("components").join(ocr::tessdata_component_id(&lang)).join("README.txt")) {
+                add(format!("Dữ liệu ngôn ngữ Tesseract ({lang})"), t);
+            }
+        }
+        Licenses { installed: pack.exists() || tess.exists(), sections }
     })
     .await
     .map_err(join_err)
@@ -608,8 +631,17 @@ pub async fn pick_folder(app: AppHandle) -> Res<Option<String>> {
 }
 
 #[tauri::command]
-pub async fn import_book(app: AppHandle, state: State<'_, AppState>, path: String) -> Res<BookMeta> {
-    let ocr_settings = state.settings().ocr;
+pub async fn import_book(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    path: String,
+    skip_pack_prompt: Option<bool>,
+) -> Res<BookMeta> {
+    let mut ocr_settings = state.settings().ocr;
+    // Đoán ngôn ngữ từ tên file để chọn gói OCR; thiếu gói thì báo `need-ocr-pack:` để UI gợi ý tải.
+    ocr_settings.lang_hint =
+        PathBuf::from(&path).file_name().and_then(|n| n.to_str()).and_then(ocr_lang::guess_from_name).map(str::to_string);
+    ocr_settings.skip_pack_prompt = skip_pack_prompt.unwrap_or(false);
     let handle = app.clone();
     let book = tokio::task::spawn_blocking(move || {
         import::import_file(&PathBuf::from(path), &ocr_settings, &|p| {

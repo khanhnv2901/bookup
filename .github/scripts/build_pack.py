@@ -38,6 +38,32 @@ PLATFORM_PINS = {"macos-x86_64": ["numba==0.62.1", "llvmlite==0.45.1"]}
 OCR_BASE = "https://ocrs-models.s3-accelerate.amazonaws.com/"
 OCR_MODELS = ["text-detection", "text-recognition"]
 
+# Tesseract chạy-ngay (docs/DISTRIBUTION.md §4.5). Windows: bung bộ cài UB-Mannheim (NSIS) bằng 7-Zip; Linux: apt + patchelf.
+TESS_WIN_VERSION = "5.4.0.20240606"
+TESS_WIN_URL = f"https://github.com/UB-Mannheim/tesseract/releases/download/v{TESS_WIN_VERSION}/tesseract-ocr-w64-setup-{TESS_WIN_VERSION}.exe"
+TESS_WIN_SHA256 = "c885fff6998e0608ba4bb8ab51436e1c6775c2bafc2559a19b423e18678b60c9"
+# tessdata_fast ghim theo commit (kiểm 2026-11-30), mỗi file một sha256.
+TESSDATA_COMMIT = "87416418657359cb625c412a48b6e1d6d41c29bd"
+TESSDATA_BASE = f"https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/{TESSDATA_COMMIT}/"
+TESSDATA = {
+    "eng": "7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2",
+    "vie": "79df64caf7bcfb2a27df5042ecb6121e196eada34da774956995747636d5bfa1",
+    "chi_sim": "a5fcb6f0db1e1d6d8522f39db4e848f05984669172e584e8d76b6b3141e1f730",
+    "chi_tra": "529c5b5797d64b126065cd55f2bb4c7fd7b15790798091b1ff259941a829330b",
+    "jpn": "1f5de9236d2e85f5fdf4b3c500f2d4926f8d9449f28f5394472d9e8d83b91b4d",
+    "kor": "6b85e11d9bbf07863b97b3523b1b112844c43e713df8b66418a081fd1060b3b2",
+    "fra": "ced037562e8c80c13122dece28dd477d399af80911a28791a66a63ac1e3445ca",
+    "deu": "19d219bbb6672c869d20a9636c6816a81eb9a71796cb93ebe0cb1530e2cdb22d",
+    "spa": "6f2e04d02774a18f01bed44b1111f2cd7f3ba7ac9dc4373cd3f898a40ea6b464",
+    "rus": "e16e5e036cce1d9ec2b00063cf8b54472625b9e14d893a169e2b0dedeb4df225",
+    "ita": "b8f89e1e785118dac4d51ae042c029a64edb5c3ee42ef73027a6d412748d8827",
+    "por": "c4932b937207a9514b7514d518b931a99938c02a28a5a5a553f8599ed58b7deb",
+    "ara": "e3206d3dc87fd50c24a0fb9f01838615911d25168f4e64415244b67d2bb3e729",
+    "hin": "4c73ffc59d497c186b19d1e90f5d721d678ea6b2e277b719bee4e2af12271825",
+    "tha": "294227cc2d1292b0acb28d61d4115c88252b96d466ca90b417cf4cf0c67bf07c",
+    "ukr": "d59e53e2bded32f4445f124b4b00240fcac7e8044c003ab822ccb94f0b3db59b",
+}
+
 
 def http(url, dest=None, token=None):
     req = urllib.request.Request(url, headers={"User-Agent": "bookup-ci"})
@@ -293,6 +319,119 @@ def build_ocr(a):
     shutil.rmtree(work, ignore_errors=True)
 
 
+def find_7z():
+    for c in ("7z", "7zz", "7za", r"C:\Program Files\7-Zip\7z.exe"):
+        p = shutil.which(c) or (c if os.path.isfile(c) else None)
+        if p:
+            return p
+    sys.exit("Không thấy 7-Zip (7z)")
+
+
+def tess_smoke(root, tessdata_dir):
+    """Chạy tesseract --version và --list-langs với PATH sạch, từ thư mục khác (kiểm tra gói chạy-ngay thật)."""
+    exe = os.path.join(root, "tesseract.exe" if os.name == "nt" else "tesseract")
+    env = {k: v for k, v in os.environ.items() if k not in ("TESSDATA_PREFIX", "LD_LIBRARY_PATH")}
+    env["PATH"] = os.environ.get("SystemRoot", "") + r"\System32" if os.name == "nt" else "/usr/bin:/bin"
+    out = subprocess.run([exe, "--version"], env=env, capture_output=True, text=True, cwd=os.path.dirname(root), check=True)
+    print("  smoke:", (out.stdout or out.stderr).splitlines()[0])
+    out = subprocess.run([exe, "--tessdata-dir", tessdata_dir, "--list-langs"], env=env, capture_output=True, text=True, check=True)
+    print("  langs:", (out.stdout + out.stderr).split())
+
+
+def build_tesseract(a):
+    work = os.path.abspath(os.path.join(a.out, f"_work-tess-{a.platform}"))
+    shutil.rmtree(work, ignore_errors=True)
+    os.makedirs(work)
+    lic = os.path.join(work, "LICENSES")
+    os.makedirs(lic)
+    if a.platform == "windows-x86_64":
+        setup = os.path.join(a.out, "_tess-setup.exe")
+        os.makedirs(a.out, exist_ok=True)
+        http(TESS_WIN_URL, setup)
+        got = sha256_file(setup)
+        if got != TESS_WIN_SHA256:
+            sys.exit(f"bộ cài Tesseract: sha256 {got} khác bản ghim {TESS_WIN_SHA256}")
+        ext = os.path.join(a.out, "_tess-ext")
+        shutil.rmtree(ext, ignore_errors=True)
+        run([find_7z(), "x", f"-o{ext}", setup, "-y", "-bso0", "-bsp0"])
+        for n in os.listdir(ext):
+            if n.lower().endswith(".dll") or n.lower() == "tesseract.exe":
+                shutil.copy(os.path.join(ext, n), os.path.join(work, n))
+        # tessdata/configs chứa cấu hình `tsv` mà app dùng; dữ liệu ngôn ngữ ở gói tessdata-<mã>.
+        shutil.copytree(os.path.join(ext, "tessdata", "configs"), os.path.join(work, "tessdata", "configs"))
+        for n in ("LICENSE", "AUTHORS", "README.md"):
+            shutil.copy(os.path.join(ext, "doc", n), os.path.join(lic, "tesseract-" + n))
+        os.remove(setup)
+        shutil.rmtree(ext)
+        with open(os.path.join(lic, "README.txt"), "w", encoding="utf-8") as f:
+            f.write(f"Tesseract {TESS_WIN_VERSION} (bản dựng Windows của UB-Mannheim, https://github.com/UB-Mannheim/tesseract). "
+                    "Tesseract: Apache-2.0. Các file .dll đi kèm (leptonica, glib, cairo, pango, harfbuzz, ICU, libarchive...) là thư viện dùng chung "
+                    "của MSYS2 với giấy phép riêng từng thư viện (BSD/MIT/LGPL/MPL...), liên kết động nên có thể thay thế; "
+                    "mã nguồn và giấy phép: https://www.msys2.org/ và trang dự án của từng thư viện.\n")
+    elif a.platform == "linux-x86_64":
+        sudo = [] if os.geteuid() == 0 else ["sudo"]
+        run(sudo + ["apt-get", "update"])
+        run(sudo + ["apt-get", "install", "-y", "tesseract-ocr", "patchelf"])
+        exe = shutil.which("tesseract")
+        shutil.copy(exe, os.path.join(work, "tesseract"))
+        libdir = os.path.join(work, "lib")
+        os.makedirs(libdir)
+        skip = ("libc.so", "libm.so", "libdl.so", "libpthread.so", "librt.so", "ld-linux", "libresolv.so", "linux-vdso", "libutil.so")
+        out = subprocess.run(["ldd", exe], capture_output=True, text=True, check=True).stdout
+        for line in out.splitlines():
+            if "=>" not in line:
+                continue
+            name, _, rest = line.strip().partition("=>")
+            path = rest.split()[0] if rest.split() else ""
+            if not path.startswith("/") or any(name.strip().startswith(s) for s in skip):
+                continue
+            dest = os.path.join(libdir, name.strip())
+            shutil.copy(os.path.realpath(path), dest)
+            run(["patchelf", "--set-rpath", "$ORIGIN", dest])
+        run(["patchelf", "--set-rpath", "$ORIGIN/lib", os.path.join(work, "tesseract")])
+        os.makedirs(os.path.join(work, "tessdata"))
+        import glob
+        cfg = sorted(glob.glob("/usr/share/tesseract-ocr/*/tessdata/configs"))
+        if not cfg:
+            sys.exit("Không thấy tessdata/configs của gói tesseract-ocr")
+        shutil.copytree(cfg[-1], os.path.join(work, "tessdata", "configs"))
+        if os.path.exists("/usr/share/doc/tesseract-ocr/copyright"):
+            shutil.copy("/usr/share/doc/tesseract-ocr/copyright", os.path.join(lic, "tesseract-copyright.txt"))
+        with open(os.path.join(lic, "README.txt"), "w", encoding="utf-8") as f:
+            f.write("Tesseract từ Ubuntu 22.04 (apt, Apache-2.0) cùng các thư viện .so (leptonica...) kèm trong lib/, "
+                    "giấy phép riêng từng thư viện (xem /usr/share/doc/<gói>/copyright của Ubuntu 22.04). Cần glibc >= 2.35.\n")
+    else:
+        sys.exit(f"Chưa đóng gói Tesseract cho {a.platform} (macOS dùng Vision có sẵn)")
+    # Thử chạy với PATH sạch + một gói ngôn ngữ thật.
+    td = os.path.join(a.out, "_smoke_tessdata")
+    shutil.rmtree(td, ignore_errors=True)
+    shutil.copytree(os.path.join(work, "tessdata"), td)
+    http(TESSDATA_BASE + "eng.traineddata", os.path.join(td, "eng.traineddata"))
+    tess_smoke(work, td)
+    shutil.rmtree(td, ignore_errors=True)
+    write_tar_zst(work, os.path.join(a.out, f"ocr-tesseract-{a.platform}"))
+    shutil.rmtree(work, ignore_errors=True)
+
+
+def build_tessdata(a):
+    """Mỗi ngôn ngữ một gói nhỏ `tessdata-<mã>` (bản fast, Apache-2.0), kiểm sha256 ghim sẵn."""
+    langs = a.langs.split(",") if a.langs else sorted(TESSDATA)
+    os.makedirs(a.out, exist_ok=True)
+    for lang in langs:
+        work = os.path.abspath(os.path.join(a.out, f"_work-tessdata-{lang}"))
+        shutil.rmtree(work, ignore_errors=True)
+        os.makedirs(work)
+        dest = os.path.join(work, f"{lang}.traineddata")
+        http(f"{TESSDATA_BASE}{lang}.traineddata", dest)
+        got = sha256_file(dest)
+        if got != TESSDATA[lang]:
+            sys.exit(f"{lang}.traineddata: sha256 {got} khác bản ghim {TESSDATA[lang]} — nguồn đã đổi")
+        with open(os.path.join(work, "README.txt"), "w", encoding="utf-8") as f:
+            f.write(f"Dữ liệu ngôn ngữ Tesseract (bản fast) từ https://github.com/tesseract-ocr/tessdata_fast, commit {TESSDATA_COMMIT}. Giấy phép: Apache-2.0.\n")
+        write_tar_zst(work, os.path.join(a.out, f"tessdata-{lang}"))
+        shutil.rmtree(work, ignore_errors=True)
+
+
 def main():
     for s in (sys.stdout, sys.stderr):
         s.reconfigure(encoding="utf-8", errors="replace")
@@ -307,8 +446,14 @@ def main():
     k.add_argument("--out", required=True)
     o = sub.add_parser("ocr")
     o.add_argument("--out", required=True)
+    t = sub.add_parser("tesseract")
+    t.add_argument("--platform", required=True, choices=["windows-x86_64", "linux-x86_64"])
+    t.add_argument("--out", required=True)
+    d = sub.add_parser("tessdata")
+    d.add_argument("--out", required=True)
+    d.add_argument("--langs", default="", help="mã cách nhau bằng dấu phẩy; trống = tất cả")
     a = ap.parse_args()
-    {"voice": build_voice, "ocr": build_ocr, "kokoro": build_kokoro}[a.cmd](a)
+    {"voice": build_voice, "ocr": build_ocr, "kokoro": build_kokoro, "tesseract": build_tesseract, "tessdata": build_tessdata}[a.cmd](a)
 
 
 if __name__ == "__main__":
