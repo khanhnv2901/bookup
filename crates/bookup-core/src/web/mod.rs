@@ -274,7 +274,7 @@ pub async fn import(f: &Fetcher, url: &str, mode: Mode, progress: ProgressFn<'_>
     }
 
     let is_toc = is_toc_page(&page);
-    if !is_toc && page.paragraphs.is_empty() {
+    if !is_toc && (page.paragraphs.is_empty() || clean::looks_like_ui_text(&page.paragraphs)) {
         return Err(WebError::NoContent);
     }
     if !is_toc && !page.is_sufficient() && matches!(mode, Mode::Single) && page.next_url.is_none() {
@@ -432,7 +432,7 @@ pub fn import_html(url: &str, html: &str) -> Result<Outcome, WebError> {
         return Err(WebError::TooLarge);
     }
     let page = parse_page(html, &url);
-    if page.char_count() < 120 {
+    if page.char_count() < 120 || clean::looks_like_ui_text(&page.paragraphs) {
         return Err(WebError::NoContent);
     }
     let kind = if page.next_url.is_some() || page.site_kind.as_deref() == Some("serial") { "serial" } else { "article" };
