@@ -26,6 +26,7 @@ pub mod settings;
 pub mod text;
 pub mod translate;
 pub mod tts;
+pub mod vocab;
 pub mod web;
 #[cfg(windows)]
 pub(crate) mod winrt;

@@ -5,6 +5,15 @@ Ghi chú của mục khớp với phiên bản được dùng làm nội dung Re
 
 ## [Chưa phát hành]
 
+### Mới
+- **Sổ từ vựng và ôn tập** (chung cho cả thư viện, lưu ở `vocab.json` cạnh sách nên đổi chỗ thư viện là mang theo):
+  - Bôi đen một từ hoặc cụm ≤ 6 từ ở văn bản gốc, bấm **Lưu từ** (hoặc phím V). Sổ lưu từ kèm câu ví dụ, bản dịch đoạn nếu đã có và tên sách; lưu lại cùng từ ở sách khác thì gộp thêm ví dụ (tối đa 5), không tạo bản thứ hai. Không có mạng vẫn lưu được, nghĩa để trống và gõ tay.
+  - Nghĩa được tra **chỉ sau khi bấm Lưu từ**: Google chỉ dịch từ, còn Claude/Gemini/OpenAI/AI cài trên máy trả nghĩa theo ngữ cảnh câu cùng từ loại, phiên âm và một dòng giải thích. Bôi đen thôi vẫn không gửi gì đi.
+  - **Gạch chấm các từ trong sổ** khi đọc (bật/tắt ở Aa ▾), rê chuột để xem nghĩa.
+  - Màn **Từ vựng**: Ôn tập thẻ lật (Space lật, phím 1–4 chấm Quên/Khó/Nhớ/Dễ, mỗi nút ghi khoảng thời gian tới lần ôn sau, "Mở trong sách" nhảy tới đúng đoạn) và Danh sách (tìm không dấu, lọc, sửa nghĩa tại chỗ, "Đã thuộc", xóa). Nút "Từ vựng · N" ở thanh trên và thẻ "N từ cần ôn hôm nay" ở Thư viện.
+  - Xuất **CSV** (mở bằng Excel) hoặc **Anki** (.txt: Anki → File → Import).
+  - CLI: `bookup vocab list | due | add | export --format csv|anki`.
+
 ## [0.1.2]
 
 ### Mới

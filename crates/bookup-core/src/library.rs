@@ -2,6 +2,7 @@
 //!
 //! ```text
 //! <root>/settings.json
+//! <root>/vocab.json            (sổ từ vựng chung cho cả thư viện, xem vocab.rs)
 //! <root>/books/<id>/book.json
 //! <root>/books/<id>/translation.<lang>.json
 //! <root>/books/<id>/progress.json
@@ -354,13 +355,13 @@ fn validate_id(id: &str) -> Result<()> {
     Ok(())
 }
 
-fn read_json<T: DeserializeOwned>(path: &Path) -> Result<T> {
+pub(crate) fn read_json<T: DeserializeOwned>(path: &Path) -> Result<T> {
     let data = std::fs::read(path)?;
     Ok(serde_json::from_slice(&data)?)
 }
 
 /// Ghi qua file tạm rồi đổi tên để không bao giờ để lại JSON hỏng.
-fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<()> {
+pub(crate) fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<()> {
     let tmp = path.with_extension("json.tmp");
     std::fs::write(&tmp, serde_json::to_vec(value)?)?;
     std::fs::rename(&tmp, path)?;

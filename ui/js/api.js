@@ -62,6 +62,24 @@ export const api = {
   /** Bật/tắt đánh dấu ở đoạn; trả danh sách mới [{ chapter, paragraph, snippet, created_at }]. */
   toggleBookmark: (id, chapter, paragraph, snippet) => call('toggle_bookmark', { id, chapter, paragraph, snippet }),
   exportBookmarks: (id) => call('export_bookmarks', { id }),
+  // ---- sổ từ vựng (lưu chung cả thư viện: vocab.json; docs/NOTES-VOCAB.md Phần B) ----
+  vocabList: () => call('vocab_list'),
+  /** Lưu từ; trùng (cùng ngôn ngữ, không phân biệt hoa thường) thì gộp ví dụ. Chỉ cần { term, lang, examples? }. Trả bản ghi đã lưu. */
+  vocabAdd: (entry) => call('vocab_add', { entry }),
+  vocabUpdate: (entry) => call('vocab_update', { entry }),
+  vocabDelete: (id) => call('vocab_delete', { id }),
+  /** Từ đến hạn ôn (không gồm từ đã thuộc). */
+  vocabDue: () => call('vocab_due'),
+  /** grade: 1 Quên, 2 Khó, 3 Nhớ, 4 Dễ. Trả bản ghi mới. */
+  vocabReview: (id, grade) => call('vocab_review', { id, grade }),
+  /** Số ngày tới lần ôn sau cho 4 mức [Quên, Khó, Nhớ, Dễ]. */
+  vocabPreview: (id) => call('vocab_preview', { id }),
+  /** { total, due, learned, suspended } */
+  vocabStats: () => call('vocab_stats'),
+  /** Tra nghĩa theo ngữ cảnh: { meaning, detail }. CÓ gọi mạng nếu dịch vụ là online: chỉ gọi sau khi người dùng bấm "Lưu từ". */
+  vocabLookup: (term, sentence, from, to) => call('vocab_lookup', { term, sentence: sentence || '', from, to }),
+  /** format: 'csv' | 'anki'. Trả đường dẫn file, hoặc null nếu người dùng bỏ qua hộp thoại lưu. */
+  vocabExport: (format) => call('vocab_export', { format }),
   // ---- đọc từ link (docs/WEB-IMPORT.md §5) ----
   /** Xem trước một link: { kind, title, site, author, first_chapter_title, paragraphs_preview, has_next, toc_count, toc_more, is_toc, epub, blocked, can_open_in_app, existing_id, url }. */
   webPreview: (url) => call('web_preview', { url }),

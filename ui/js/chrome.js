@@ -1,6 +1,7 @@
 // Thanh trên cùng dùng chung (thư viện/cài đặt) + menu Ngụy trang + đổi theme.
 import { state, emit } from './state.js';
 import { h, icon, store } from './util.js';
+import { vocabNavButton } from './vocab-store.js';
 
 export const THEMES = [['light', 'Sáng'], ['sepia', 'Sepia'], ['dark', 'Tối']];
 
@@ -113,7 +114,8 @@ export async function skinList() {
 export function topbar({ view }) {
   const bar = h('header', { class: 'topbar' },
     h('div', { class: 'brand' }, h('span', { class: 'brand-mark' }, icon('book', 17)), 'BookUp'),
-    view === 'settings' ? h('button', { class: 'btn', onclick: () => emit('goto', { view: state.prevView === 'settings' ? 'library' : state.prevView }) }, icon('back'), 'Quay lại') : null);
+    view === 'settings' ? h('button', { class: 'btn', onclick: () => emit('goto', { view: state.prevView === 'settings' ? 'library' : state.prevView }) }, icon('back'), 'Quay lại') : null,
+    view === 'vocab' ? h('button', { class: 'btn', onclick: () => emit('goto', { view: state.vocabFrom === 'vocab' ? 'library' : state.vocabFrom }) }, icon('back'), 'Quay lại') : null);
   bar.append(h('div', { class: 'spacer' }));
   if (view === 'library') {
     import('./library.js').then(({ addFile, addFolder }) => {
@@ -127,6 +129,7 @@ export function topbar({ view }) {
   const dm = h('span');
   skinList().then((l) => dm.replaceWith(disguiseMenu(l)));
   bar.append(dm, themeButton());
+  if (view === 'library') bar.append(vocabNavButton());
   if (view !== 'settings') bar.append(h('button', { class: 'btn', onclick: () => emit('goto', { view: 'settings' }) }, icon('gear'), 'Cài đặt'));
   return bar;
 }

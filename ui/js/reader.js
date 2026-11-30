@@ -9,6 +9,7 @@ import { THEMES, applyTheme, dropdown, skinList } from './chrome.js';
 import { openExportDialog } from './exportdlg.js';
 import { togglePlayer, isPlayerOpen, closePlayer, listenParagraph, listenState } from './player.js';
 import { setupSelection, hideBubble } from './reader-select.js';
+import { setVocabUnderline } from './vocab-store.js';
 import { openSearch, closeSearch, isSearchOpen, resetSearch, searchStep, clearSearchMarks } from './reader-search.js';
 
 let host = null;
@@ -187,6 +188,7 @@ function buildTools() {
   T.moreMenu.append(
     item('search', 'Tìm trong sách', openSearch, 'Ctrl+F'),
     item('eye', 'Chế độ tập trung', () => toggleZen(true), 'Z'),
+    item('book', 'Từ vựng', () => emit('goto', { view: 'vocab' })),
     item('download', 'Xuất…', () => openExportDialog(b.id, b.title)),
     T.skinBtn, T.skinSub,
     h('hr'),
@@ -210,12 +212,13 @@ function buildAaPop() {
   T.lhSeg = h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Giãn dòng' });
   T.wSeg = h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Độ rộng cột' });
   T.biSeg = h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Song ngữ' });
+  T.vocSeg = h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Gạch chân từ trong sổ' });
   T.aaPop.append(
     row('Cỡ chữ', h('div', { class: 'stepper' },
       h('button', { class: 'btn btn-icon', type: 'button', title: 'Giảm cỡ chữ', 'aria-label': 'Giảm cỡ chữ', onclick: () => fontStep(-1) }, h('b', { style: { fontSize: '13px' } }, 'A−')),
       T.fontVal,
       h('button', { class: 'btn btn-icon', type: 'button', title: 'Tăng cỡ chữ', 'aria-label': 'Tăng cỡ chữ', onclick: () => fontStep(1) }, h('b', { style: { fontSize: '17px' } }, 'A+')))),
-    row('Màu nền', T.themeSeg), row('Giãn dòng', T.lhSeg), row('Độ rộng cột', T.wSeg), row('Song ngữ', T.biSeg));
+    row('Màu nền', T.themeSeg), row('Giãn dòng', T.lhSeg), row('Độ rộng cột', T.wSeg), row('Song ngữ', T.biSeg), row('Gạch chân từ trong sổ', T.vocSeg));
   syncAa();
 }
 
@@ -228,6 +231,8 @@ function syncAa() {
   T.wSeg.replaceChildren(...Object.entries(COL_WIDTHS).map(([k, [l]]) => segBtn(l, state.colWidth === k, () => setColWidth(k))));
   T.biSeg.replaceChildren(segBtn('Chồng', state.biLayout === 'stack', () => setBiLayout('stack'), { title: 'Gốc ở trên, bản dịch ngay bên dưới' }),
     segBtn('Hai cột', state.biLayout === 'cols', () => setBiLayout('cols'), { title: 'Gốc bên trái, bản dịch bên phải (cửa sổ từ 1150px)' }));
+  T.vocSeg.replaceChildren(segBtn('Bật', state.vocabUnderline, () => { setVocabUnderline(true); syncAa(); }, { title: 'Gạch chấm các từ đã lưu trong sổ từ vựng; rê chuột để xem nghĩa' }),
+    segBtn('Tắt', !state.vocabUnderline, () => { setVocabUnderline(false); syncAa(); }));
 }
 
 function applyReadPrefs() {

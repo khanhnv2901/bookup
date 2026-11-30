@@ -4,6 +4,7 @@ mod commands;
 mod open_files;
 mod state;
 mod updater;
+mod vocab_cmds;
 mod web_cmds;
 mod web_window;
 
@@ -101,6 +102,16 @@ pub fn run() {
             commands::set_window_title,
             commands::set_window_fullscreen,
             commands::set_window_disguise_icon,
+            vocab_cmds::vocab_list,
+            vocab_cmds::vocab_add,
+            vocab_cmds::vocab_update,
+            vocab_cmds::vocab_delete,
+            vocab_cmds::vocab_due,
+            vocab_cmds::vocab_review,
+            vocab_cmds::vocab_preview,
+            vocab_cmds::vocab_stats,
+            vocab_cmds::vocab_lookup,
+            vocab_cmds::vocab_export,
             web_cmds::web_preview,
             web_cmds::web_import,
             web_cmds::web_update,
