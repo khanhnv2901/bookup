@@ -348,7 +348,7 @@ fn bookmarks_toggle_persist_export_and_delete() {
     // Mở lại từ đĩa vẫn còn.
     let lib2 = Library::open(dir.path()).unwrap();
     assert_eq!(lib2.load_bookmarks(&book.id).len(), 2);
-    let md = lib2.bookmarks_markdown(&book);
+    let md = lib2.notes_markdown(&book);
     assert!(md.contains("Chương 3") && md.contains("đoạn sau"), "{md}");
     // Bấm lần nữa thì bỏ; hết thì xóa file.
     lib.toggle_bookmark(&book.id, 2, 1, "").unwrap();
@@ -408,4 +408,77 @@ fn import_cancel_bails_without_side_effects() {
     // lỗi thường không bị nhầm là hủy
     let e = import_file_cancellable(&dir.path().join("khong-co.txt"), &OcrSettings::default(), NOOP, &AtomicBool::new(false)).unwrap_err();
     assert!(!is_cancelled(&e));
+}
+
+#[test]
+fn annotations_upsert_edit_delete_and_markdown() {
+    use bookup_core::model::Annotation;
+    let dir = tempfile::tempdir().unwrap();
+    let lib = Library::open(dir.path()).unwrap();
+    let book = sample_book();
+    lib.save_book(&book).unwrap();
+    let file = dir.path().join("books").join(&book.id).join("annotations.json");
+    assert!(lib.load_annotations(&book.id).is_empty());
+    let mk = |ch, p, s, e, q: &str, note: &str| Annotation {
+        chapter: ch,
+        paragraph: p,
+        start: s,
+        end: e,
+        quote: q.into(),
+        color: "yellow".into(),
+        note: note.into(),
+        ..Default::default()
+    };
+    let a2 = lib.upsert_annotation(&book.id, mk(2, 1, 0, 3, "abc", "")).unwrap();
+    let a1 = lib.upsert_annotation(&book.id, mk(0, 0, 5, 9, "xin chào", "ghi chú một")).unwrap();
+    let a0 = lib.upsert_annotation(&book.id, mk(0, 0, 0, 2, "ab", "")).unwrap();
+    assert_eq!(a1.id.len(), 12);
+    assert!(!a1.created_at.is_empty() && a1.layer == "orig");
+    let v = lib.load_annotations(&book.id);
+    assert_eq!(v.iter().map(|a| a.id.clone()).collect::<Vec<_>>(), vec![a0.id.clone(), a1.id.clone(), a2.id.clone()], "sắp theo chương, đoạn, vị trí");
+    // Sửa giữ created_at.
+    let mut edit = a1.clone();
+    edit.color = "pink".into();
+    edit.note = "đã sửa".into();
+    let saved = lib.upsert_annotation(&book.id, edit).unwrap();
+    assert_eq!(saved.created_at, a1.created_at);
+    assert_eq!(lib.load_annotations(&book.id).len(), 3);
+    assert_eq!(Library::open(dir.path()).unwrap().load_annotations(&book.id)[1].color, "pink");
+    // Kiểm tra đầu vào.
+    assert!(lib.upsert_annotation(&book.id, mk(0, 0, 5, 2, "x", "")).is_err());
+    let mut bad = mk(0, 0, 0, 1, "x", "");
+    bad.color = "red".into();
+    assert!(lib.upsert_annotation(&book.id, bad).is_err());
+    assert!(lib.upsert_annotation(&book.id, mk(0, 0, 0, 1, "x", &"n".repeat(10_001))).is_err());
+    assert!(lib.upsert_annotation("khong-co", mk(0, 0, 0, 1, "x", "")).is_err());
+    let mut ghost = mk(0, 0, 0, 1, "x", "");
+    ghost.id = "khongco".into();
+    assert!(lib.upsert_annotation(&book.id, ghost).is_err());
+    // Markdown: theo chương; đánh dấu trang trước, tô sáng sau.
+    lib.toggle_bookmark(&book.id, 0, 3, "đoạn đánh dấu").unwrap();
+    let md = lib.notes_markdown(&book);
+    let (c1, c3) = (md.find("## Chương 1").unwrap(), md.find("## Chương 3").unwrap());
+    let (bm, q) = (md.find("- 🔖 Đoạn 4: đoạn đánh dấu").unwrap(), md.find("> xin chào").unwrap());
+    assert!(c1 < bm && bm < q && q < c3, "{md}");
+    assert!(md.contains("> xin chào\n\nđã sửa"), "{md}");
+    // Xóa; hết thì xóa file.
+    lib.delete_annotation(&book.id, &a0.id).unwrap();
+    lib.delete_annotation(&book.id, &a2.id).unwrap();
+    assert!(file.exists());
+    assert!(lib.delete_annotation(&book.id, &a1.id).unwrap().is_empty());
+    assert!(!file.exists());
+    // Xóa sách kéo theo file.
+    lib.upsert_annotation(&book.id, mk(0, 0, 0, 1, "x", "")).unwrap();
+    lib.delete_book(&book.id).unwrap();
+    assert!(lib.load_annotations(&book.id).is_empty());
+}
+
+#[test]
+fn old_bookmarks_still_export_without_annotations() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = Library::open(dir.path()).unwrap();
+    let book = sample_book();
+    lib.save_book(&book).unwrap();
+    lib.toggle_bookmark(&book.id, 1, 0, "cũ").unwrap();
+    assert!(lib.notes_markdown(&book).contains("- 🔖 Đoạn 1: cũ"));
 }

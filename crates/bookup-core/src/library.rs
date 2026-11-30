@@ -7,9 +7,10 @@
 //! <root>/books/<id>/translation.<lang>.json
 //! <root>/books/<id>/progress.json
 //! <root>/books/<id>/bookmarks.json
+//! <root>/books/<id>/annotations.json
 //! ```
 
-use crate::model::{Book, BookMeta, BookPrefs, Bookmark, Progress, Translation};
+use crate::model::{Annotation, Book, BookMeta, BookPrefs, Bookmark, Progress, Translation};
 use crate::settings::Settings;
 use anyhow::{Context, Result};
 use serde::{de::DeserializeOwned, Serialize};
@@ -271,12 +272,91 @@ impl Library {
         Ok(v)
     }
 
-    /// Danh sách đánh dấu dạng Markdown (để xuất kèm sách).
-    pub fn bookmarks_markdown(&self, book: &Book) -> String {
-        let mut out = format!("# Đánh dấu — {}\n\n", book.title);
-        for b in self.load_bookmarks(&book.id) {
-            let ch = book.chapters.get(b.chapter).map(|c| c.title.as_str()).unwrap_or("");
-            out.push_str(&format!("- Chương {} ({}), đoạn {}: {}\n", b.chapter + 1, ch, b.paragraph + 1, b.snippet));
+    /// Tô sáng và ghi chú của sách, sắp theo (chương, đoạn, vị trí). Chưa có file hoặc file hỏng → rỗng.
+    pub fn load_annotations(&self, id: &str) -> Vec<Annotation> {
+        if validate_id(id).is_err() {
+            return Vec::new();
+        }
+        let mut v: Vec<Annotation> = read_json(&self.book_dir(id).join("annotations.json")).unwrap_or_default();
+        v.sort_by(|a, b| (a.chapter, a.paragraph, a.start, &a.created_at).cmp(&(b.chapter, b.paragraph, b.start, &b.created_at)));
+        v
+    }
+
+    /// Thêm (`ann.id` rỗng) hoặc sửa (có `id`) một tô sáng / ghi chú. Trả bản đã lưu.
+    pub fn upsert_annotation(&self, id: &str, mut ann: Annotation) -> Result<Annotation> {
+        validate_id(id)?;
+        if !self.book_dir(id).join("book.json").exists() {
+            anyhow::bail!("không tìm thấy sách {id}");
+        }
+        if ann.start > ann.end {
+            anyhow::bail!("vùng tô không hợp lệ (start > end)");
+        }
+        if !["yellow", "green", "blue", "pink"].contains(&ann.color.as_str()) {
+            anyhow::bail!("màu tô không hợp lệ: {}", ann.color);
+        }
+        if ann.note.chars().count() > 10_000 {
+            anyhow::bail!("ghi chú quá dài (tối đa 10 000 ký tự)");
+        }
+        if ann.layer.is_empty() {
+            ann.layer = "orig".into();
+        }
+        let now = chrono::Local::now().to_rfc3339();
+        let mut v = self.load_annotations(id);
+        if ann.id.is_empty() {
+            ann.id = uuid::Uuid::new_v4().simple().to_string()[..12].to_string();
+            ann.created_at = now.clone();
+            ann.updated_at = now;
+            v.push(ann.clone());
+        } else if let Some(old) = v.iter_mut().find(|a| a.id == ann.id) {
+            ann.created_at = old.created_at.clone();
+            ann.updated_at = now;
+            *old = ann.clone();
+        } else {
+            anyhow::bail!("không tìm thấy ghi chú {}", ann.id);
+        }
+        write_json(&self.book_dir(id).join("annotations.json"), &v)?;
+        Ok(ann)
+    }
+
+    /// Xóa một tô sáng / ghi chú; hết thì xóa file. Trả danh sách còn lại.
+    pub fn delete_annotation(&self, id: &str, ann_id: &str) -> Result<Vec<Annotation>> {
+        validate_id(id)?;
+        let mut v = self.load_annotations(id);
+        v.retain(|a| a.id != ann_id);
+        let path = self.book_dir(id).join("annotations.json");
+        if v.is_empty() {
+            let _ = std::fs::remove_file(&path);
+        } else {
+            write_json(&path, &v)?;
+        }
+        Ok(v)
+    }
+
+    /// Đánh dấu trang + tô sáng + ghi chú dạng Markdown, gộp theo chương (để xuất).
+    pub fn notes_markdown(&self, book: &Book) -> String {
+        let marks = self.load_bookmarks(&book.id);
+        let anns = self.load_annotations(&book.id);
+        let mut out = format!("# Ghi chú — {}\n", book.title);
+        let mut chapters: Vec<usize> = marks.iter().map(|b| b.chapter).chain(anns.iter().map(|a| a.chapter)).collect();
+        chapters.sort_unstable();
+        chapters.dedup();
+        for ci in chapters {
+            let ch = book.chapters.get(ci).map(|c| c.title.trim()).unwrap_or("");
+            out.push_str(&format!("\n## Chương {}{}\n\n", ci + 1, if ch.is_empty() { String::new() } else { format!(": {ch}") }));
+            for b in marks.iter().filter(|b| b.chapter == ci) {
+                out.push_str(&format!("- 🔖 Đoạn {}: {}\n", b.paragraph + 1, b.snippet));
+            }
+            for a in anns.iter().filter(|a| a.chapter == ci) {
+                let quote = a.quote.split_whitespace().collect::<Vec<_>>().join(" ");
+                if quote.is_empty() {
+                    out.push_str(&format!("\n> (cả đoạn {})\n", a.paragraph + 1));
+                } else {
+                    out.push_str(&format!("\n> {quote}\n"));
+                }
+                if !a.note.trim().is_empty() {
+                    out.push_str(&format!("\n{}\n", a.note.trim()));
+                }
+            }
         }
         out
     }
@@ -687,11 +767,14 @@ mod library_ux_tests {
         lib.save_book(&book("a", "txt", "")).unwrap();
         lib.save_cover("a", &[0xFF, 0xD8, 1, 2]).unwrap();
         lib.toggle_bookmark("a", 0, 1, "đoạn").unwrap();
+        lib.upsert_annotation("a", Annotation { color: "green".into(), quote: "x".into(), end: 1, ..Default::default() }).unwrap();
         let (to, def) = (d.path().join("moved"), d.path().join("default"));
         move_library(&d.path().join("lib"), &to, &def, &|_| {}, &std::sync::atomic::AtomicBool::new(false)).unwrap();
         assert!(to.join("books/a/cover.jpg").is_file() && to.join("books/a/bookmarks.json").is_file());
+        assert!(to.join("books/a/annotations.json").is_file());
         let moved = Library::open(&to).unwrap();
         assert_eq!(moved.load_bookmarks("a").len(), 1);
+        assert_eq!(moved.load_annotations("a").len(), 1);
         assert!(moved.load_cover("a").is_some());
         moved.delete_book("a").unwrap();
         assert!(!to.join("books/a").exists());

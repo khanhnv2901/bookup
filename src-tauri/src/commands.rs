@@ -733,15 +733,32 @@ pub fn toggle_bookmark(
     state.library.toggle_bookmark(&id, chapter, paragraph, &snippet).map_err(aerr)
 }
 
-/// Xuất danh sách đánh dấu ra file Markdown (hộp thoại lưu). Trả đường dẫn, hoặc None nếu người dùng bỏ qua.
 #[tauri::command]
-pub async fn export_bookmarks(app: AppHandle, state: State<'_, AppState>, id: String) -> Res<Option<String>> {
+pub fn list_annotations(state: State<'_, AppState>, id: String) -> Vec<bookup_core::model::Annotation> {
+    state.library.load_annotations(&id)
+}
+
+/// Thêm (id rỗng) hoặc sửa một tô sáng / ghi chú; trả bản đã lưu.
+#[tauri::command]
+pub fn save_annotation(state: State<'_, AppState>, id: String, annotation: bookup_core::model::Annotation) -> Res<bookup_core::model::Annotation> {
+    state.library.upsert_annotation(&id, annotation).map_err(aerr)
+}
+
+/// Xóa một tô sáng / ghi chú; trả danh sách còn lại.
+#[tauri::command]
+pub fn delete_annotation(state: State<'_, AppState>, id: String, ann_id: String) -> Res<Vec<bookup_core::model::Annotation>> {
+    state.library.delete_annotation(&id, &ann_id).map_err(aerr)
+}
+
+/// Xuất đánh dấu trang + tô sáng + ghi chú ra file Markdown (hộp thoại lưu). Trả đường dẫn, hoặc None nếu người dùng bỏ qua.
+#[tauri::command]
+pub async fn export_notes(app: AppHandle, state: State<'_, AppState>, id: String) -> Res<Option<String>> {
     let book = state.library.load_book(&id).map_err(aerr)?;
-    if state.library.load_bookmarks(&id).is_empty() {
-        return Err("Sách này chưa có đánh dấu nào.".into());
+    if state.library.load_bookmarks(&id).is_empty() && state.library.load_annotations(&id).is_empty() {
+        return Err("Sách này chưa có đánh dấu hay ghi chú nào.".into());
     }
-    let md = state.library.bookmarks_markdown(&book);
-    let name = format!("{} - danh dau.md", safe_name(&book.title));
+    let md = state.library.notes_markdown(&book);
+    let name = format!("{} - ghi chu.md", safe_name(&book.title));
     let picked = tokio::task::spawn_blocking(move || {
         app.dialog()
             .file()

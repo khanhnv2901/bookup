@@ -80,6 +80,14 @@ export const api = {
   vocabLookup: (term, sentence, from, to) => call('vocab_lookup', { term, sentence: sentence || '', from, to }),
   /** format: 'csv' | 'anki'. Trả đường dẫn file, hoặc null nếu người dùng bỏ qua hộp thoại lưu. */
   vocabExport: (format) => call('vocab_export', { format }),
+  // ---- tô sáng và ghi chú (annotations.json) ----
+  listAnnotations: (id) => call('list_annotations', { id }),
+  /** annotation.id rỗng = thêm mới; có id = sửa. Trả bản đã lưu. */
+  saveAnnotation: (id, annotation) => call('save_annotation', { id, annotation }),
+  /** Trả danh sách còn lại. */
+  deleteAnnotation: (id, annId) => call('delete_annotation', { id, annId }),
+  /** Xuất đánh dấu + tô sáng + ghi chú ra .md; trả đường dẫn hoặc null nếu bỏ qua. */
+  exportNotes: (id) => call('export_notes', { id }),
   // ---- đọc từ link (docs/WEB-IMPORT.md §5) ----
   /** Xem trước một link: { kind, title, site, author, first_chapter_title, paragraphs_preview, has_next, toc_count, toc_more, is_toc, epub, blocked, can_open_in_app, existing_id, url }. */
   webPreview: (url) => call('web_preview', { url }),

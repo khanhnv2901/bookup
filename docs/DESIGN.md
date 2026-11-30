@@ -214,6 +214,7 @@ Quy tắc:
    ├─ cover.jpg | cover.none      (ảnh bìa ≤360×540; cover.none = đã thử, không có bìa)
    └─ bookmarks.json              (đánh dấu trang: [{chapter, paragraph, snippet, created_at}]; hết đánh dấu thì xóa file)
 %APPDATA%\BookUp\vocab.json            (sổ từ vựng chung cả thư viện, xem §5.2)
+   └─ annotations.json            (tô sáng + ghi chú: [Annotation]; hết thì xóa file; xem §5.x bên dưới)
 ```
 
 - Ghi file theo kiểu atomic: ghi `*.json.tmp` rồi `rename`.
@@ -480,6 +481,10 @@ Tất cả trả `Result<T, String>` (thông điệp lỗi tiếng Việt, đọ
 | `vocab_stats` | – | `{ total, due, learned, suspended }` | |
 | `vocab_lookup` | `term`, `sentence?`, `from`, `to` | `{ meaning, detail }` | **Gọi mạng nếu dịch vụ là online**; UI chỉ gọi sau khi người dùng bấm "Lưu từ" |
 | `vocab_export` | `format` (`csv`\|`anki`) | `string \| null` | Hộp thoại lưu; `null` nếu hủy; lỗi nếu sổ trống |
+| `list_annotations` | `id` | `Annotation[]` | Sắp theo (chương, đoạn, vị trí). Chưa có/hỏng file → mảng rỗng |
+| `save_annotation` | `id`, `annotation` | `Annotation` (đã lưu) | `annotation.id` rỗng → thêm (lõi tạo id `[a-z0-9]{12}` và `created_at`), có id → sửa (giữ `created_at`). Kiểm tra `start <= end`, `color` ∈ yellow/green/blue/pink, `note` ≤ 10 000 ký tự |
+| `delete_annotation` | `id`, `annId` | `Annotation[]` (còn lại) | Hết thì xóa file |
+| `export_notes` | `id` | `string \| null` | Hộp thoại lưu `.md`: gộp theo chương, `- 🔖 Đoạn m: …` (đánh dấu trang) rồi `> trích dẫn` kèm ghi chú (tô sáng); `null` nếu hủy; lỗi nếu chưa có gì. Thay `export_bookmarks` |
 | `export_formats` | – | `FormatInfo[]` | |
 | `export_book` | `id`, `format`, `mode`, `lang?` | `string \| null` (đường dẫn đã lưu) | Hộp thoại lưu với `suggested_file_name`; null nếu hủy |
 | `export_audiobook` | `id`, `mode` (`original`/`translated`/`bilingual`), `voice?`, `lang?` | `string \| null` (thư mục) | Chạy nền; mỗi chương một file `NN - <tên>.mp3` (`.wav` với giọng Windows); emit `audiobook-progress` (theo từng đoạn); hủy bằng `cancel_audiobook` |
@@ -585,7 +590,7 @@ Nguyên tắc chung:
      - **Aa ▾** (popover): cỡ chữ (A− / `19 px` / A+), màu nền Sáng/Sepia/Tối (mục đang chọn có nền nhấn và dấu ✓, `aria-checked`), giãn dòng (Gọn 1.6 / Vừa 1.8 / Thoáng 2.1), độ rộng cột (Hẹp 620 / Vừa 740 / Rộng 920 px), "Song ngữ: Chồng / Hai cột". Mọi lựa chọn lưu `localStorage` (`fontSize`, `theme`, `lineHeight`, `colWidth`, `biLayout`) và áp bằng biến CSS `--rd-lh`, `--rd-w` trên `#rd-col`.
      - **⋮** (menu): Tìm trong sách (Ctrl+F) · Chế độ tập trung (Z) · Xuất… · Ngụy trang ▸ (danh sách skin + nhắc phím sếp) · Cài đặt. ↑/↓ chọn mục.
      - Popover/menu dùng chung `dropdown()` ở `chrome.js`: `aria-haspopup` (`menu` hoặc `dialog`), `aria-expanded`, đóng bằng Esc (trả focus về nút) hoặc bấm ra ngoài; chỉ **một** cặp listener `document` cho toàn app, không gắn thêm mỗi lần vẽ lại.
-   - **Mục lục / Đánh dấu** (thanh trái, thu gọn được bằng ☰): hai tab `Mục lục` (chương đã dịch có ✓) và `Đánh dấu (n)` (←/→ đổi tab). Danh sách đánh dấu: "Chương n · đoạn m" + trích đoạn, bấm để nhảy tới đoạn (đổi chương nếu cần, nháy nhẹ), nút × xóa, nút "Xuất danh sách (.md)".
+   - **Mục lục / Đánh dấu** (thanh trái, thu gọn được bằng ☰): hai tab `Mục lục` (chương đã dịch có ✓) và `Ghi chú (n)` (←/→ đổi tab). Tab Ghi chú gộp đánh dấu trang, tô sáng và ghi chú theo chương, có bộ lọc Tất cả / Có ghi chú / 4 màu; bấm một mục để nhảy tới đoạn (đổi chương nếu cần, nháy nhẹ), ✎ sửa ghi chú tại chỗ, × xóa; mục tô sáng không còn khớp chữ (bản dịch đã làm lại) ghi "không còn khớp"; nút "Xuất ghi chú (.md)" (cũng có ở menu ⋮).
    - **Vùng đọc:** tiêu đề chương, các đoạn; đoạn đang được đọc to được tô sáng và tự cuộn tới. Lề rộng 48px hai bên chứa nút 🔖 (trái) và 🎧 (phải) của từng đoạn — rê chuột/Tab/focus thì hiện; đoạn đã đánh dấu thì 🔖 luôn hiện.
    - **Song ngữ:** cửa sổ ≥ 1150px và chọn "Hai cột" → gốc bên trái, dịch bên phải, mỗi cặp đoạn là một hàng lưới (`.bi` = CSS grid 2 cột) nên luôn thẳng hàng; hẹp hơn hoặc chọn "Chồng" thì xếp chồng như cũ. Mỗi khối có nút 🎧 riêng; 🔖 gắn ở khối gốc.
    - **Tìm trong sách (Ctrl+F / F3):** ô tìm nổi góc trên phải vùng đọc, tìm **cả sách** trong bản đang hiển thị (Gốc → gốc; dịch → bản dịch, đoạn chưa dịch thì bản gốc; song ngữ → cả hai). So khớp **bỏ dấu và hoa/thường** ("tieng" ra "Tiếng", đ=d). Hiện "x/y kết quả" (`aria-live`), Enter / Shift+Enter tới/lùi (vòng tròn, tự đổi chương), mọi chữ khớp trong chương được tô (`mark.hit`, kết quả đang chọn đậm hơn); Esc đóng. Sách lớn: lập chỉ mục khi mở ô tìm — chữ đã "gấp" dấu của từng đoạn — và cả bước lập chỉ mục lẫn bước tìm chạy theo **lát ~12ms rồi nhường luồng** (`setTimeout 0`), lượt tìm cũ bị bỏ khi gõ tiếp; dừng đếm ở 5000 kết quả ("5000+"). Đo thử trên sách giả 24.000 đoạn: ra kết quả đầu < 1,5 giây, UI không treo. Chỉ mục dựng lại khi đổi chế độ xem hoặc bản dịch thay đổi (kết quả giữ vị trí, không tự cuộn).
@@ -596,7 +601,10 @@ Nguyên tắc chung:
    - **Lưu từ vào sổ từ vựng** (`vocabButton(info)` trong `reader-select.js`, logic dùng chung ở `vocab-store.js`): vùng chọn ≤ 6 từ nằm trọn trong **một đoạn gốc** (không phải bản dịch) thì bong bóng có thêm "Lưu từ" (phím `V`). Bấm: (1) lưu ngay với nghĩa trống (ví dụ = câu chứa vùng chọn cắt theo dấu câu, kèm bản dịch cả đoạn nếu đã có); (2) rồi mới gọi `vocab_lookup` và điền nghĩa vào ô nghĩa của bong bóng, nhưng không đè nếu người dùng đã gõ; lỗi mạng chỉ báo nhẹ "Bạn có thể tự gõ nghĩa" + Thử lại. Bong bóng hiện từ, nghĩa (sửa tại chỗ, Enter lưu), detail, Nghe, Xong. Từ đã có trong sổ thì nút thành "Trong sổ ✓": chỉ xem, không gọi mạng, kèm "Thêm câu này" nếu câu hiện tại chưa là ví dụ.
    - **Gạch chân từ trong sổ** (Aa ▾ › "Gạch chân từ trong sổ", mặc định Bật): gạch chấm (`span.vw`, màu `--accent`) các từ trong sổ ở văn bản gốc, cùng ngôn ngữ, khớp nguyên từ không phân biệt hoa thường; cụm nhiều từ khớp trọn cụm; `title` là nghĩa. Bộ khớp dựng một lần mỗi khi sổ đổi (Set cho từ đơn, một regex chỉ cho các cụm); chỉ chạy trên đoạn đang vẽ, sau `chapter-painted`, không chạy lúc cuộn; hoãn tới khi bong bóng đóng để không phá vùng chọn. Không áp ở chế độ "Dịch" (đoạn đang hiện bản dịch). Đo trên mock (`?vocab=2000`, 2 001 từ): ≈ 1 ms cho chương 3 đoạn, ≈ 50 ms cho chương giả 303 đoạn / 7 777 chỗ khớp, một lần mỗi lần vẽ.
    - **Màn Từ vựng** (view `vocab`, `js/vocab.js`; vào từ nút "Từ vựng · N" ở thanh trên Thư viện — N là số từ đến hạn — từ thẻ "N từ cần ôn hôm nay · Ôn ngay" ở Thư viện, hoặc menu ⋮ của màn Đọc; thoát bằng Esc / ← / "Quay lại" về màn trước). **Ôn tập**: thẻ lật; mặt trước từ to, nghe, câu ví dụ có từ được tô; Space/Enter/bấm để lật; mặt sau nghĩa (ô nhập nếu còn trống), detail, bản dịch câu, tên sách + "Mở trong sách" (nhảy tới đoạn); bốn nút Quên/Khó/Nhớ/Dễ (phím 1–4) ghi khoảng ôn kế tiếp ("10 phút", "1 ngày"…); Quên thì thẻ quay lại cuối hàng đợi trong phiên; hết thẻ hiện "Xong hôm nay". **Danh sách**: tìm bỏ dấu, lọc tất cả/đến hạn/đã thuộc/theo sách, sắp mới nhất hoặc A–Z, sửa nghĩa tại chỗ, Đã thuộc/Ôn lại, xóa (có xác nhận), Xuất ▾ CSV/Anki (ghi chú "Anki → File → Import"). Danh sách hiện 200 dòng một lần ("Hiện thêm").
-   - **Đánh dấu trang:** 🔖 ở lề trái của đoạn (bật/tắt, `aria-pressed`); lưu theo sách ở `bookmarks.json` (§5, lệnh `list_bookmarks`/`toggle_bookmark`/`export_bookmarks` ở §7.3). Xóa sách xóa luôn file; "Xuất danh sách (.md)" xuất riêng danh sách đánh dấu (các định dạng sách không có chỗ chứa chúng).
+   - **Đánh dấu trang:** 🔖 ở lề trái của đoạn (bật/tắt, `aria-pressed`); lưu theo sách ở `bookmarks.json` (§5, lệnh `list_bookmarks`/`toggle_bookmark`/`export_bookmarks` ở §7.3). Xóa sách xóa luôn file. Các định dạng sách không có chỗ chứa đánh dấu/ghi chú: dùng "Xuất ghi chú (.md)".
+   - **Tô sáng và ghi chú** (`ui/js/reader-notes.js`, lưu ở `annotations.json`): bôi đen → bong bóng `Dịch · Nghe · Tô sáng ▾ · Ghi chú` (hàng nút Tô sáng/Ghi chú do `annotateButtons(info)` ở `reader-select.js` dựng). Tô sáng: bấm = màu dùng gần nhất, ▾ mở 4 chấm màu (vàng/xanh lá/xanh dương/hồng). Ghi chú: ô nhập trong bong bóng, Ctrl+Enter lưu, Esc hủy, lưu thì đồng thời tô sáng. Dịch/Nghe vẫn chỉ cho vùng chọn ≤ 300 ký tự nằm trong một đoạn; Tô sáng/Ghi chú không giới hạn độ dài, vùng chọn vắt nhiều đoạn thì cắt thành một tô sáng mỗi đoạn (chỉ có Tô sáng, không có Ghi chú). Bàn phím: chọn chữ bằng Shift+mũi tên, Tab vào bong bóng (xoay vòng), Esc đóng.
+   - **Vị trí:** `start`/`end` là UTF-16 code unit trên chữ của `.para` (bỏ chữ trong các nút), `layer` là `orig` hoặc `trans:<lang>` nên tô bản gốc chỉ hiện ở bản gốc. Khi vẽ, nếu `text.slice(start, end) !== quote` (bản dịch làm lại) thì tìm `quote` trong đoạn: đúng một chỗ → dùng, không thì không tô trong văn bản và danh sách ghi "không còn khớp" (không xóa dữ liệu). Tô sáng chồng nhau: cái tạo sau nằm trong cùng và thắng. Ghi chú cho cả đoạn (`start = end = 0`, `quote` rỗng) dùng nút 💬 ở lề trái dưới 🔖.
+   - **Vẽ:** `<mark class="hl hl-<màu>" data-ann="id">` (có `has-note` + `title` = nội dung ghi chú, tooltip khi rê); bấm vào mark mở bong bóng nhỏ: đổi màu · sửa/thêm ghi chú · sao chép trích dẫn · xóa. Đoạn không đổi chữ/tô sáng thì không bị vẽ lại (giữ vùng bôi đen). Tìm trong sách (Ctrl+F) bọc kết quả bằng `wrapRange` nên chạy xuyên qua mark tô sáng mà không phá chúng. Trong skin ngụy trang: không hiện tô sáng/💬/bong bóng.
    - Chuyển chương: nút trước/sau cuối trang, phím ←/→.
    - Lưu vị trí: đoạn đầu tiên đang nhìn thấy (IntersectionObserver), debounce 1s.
    - Chế độ bản dịch khi chương chưa dịch: hiện bản gốc kèm banner "Chương này chưa dịch sang tiếng Anh — [Dịch sang tiếng Anh]" (nhãn theo ngôn ngữ đích). Skin ngụy trang hiển thị đúng bản đang xem (bản dịch đích khi ở chế độ dịch/song ngữ).
@@ -659,10 +667,15 @@ Hành vi chung:
 
 ### 9.4 Chất lượng giao diện
 
-- **Tương phản màn Đọc v2** (WCAG AA ≥ 4,5:1, đo bằng `node scripts/contrast.mjs --md`; script đọc token ở cả `ui/css/app.css` lẫn `ui/css/reader.css`, `--fail` thoát mã 1 nếu còn cặp thấp hơn). Token mới: `--hit` (chữ khớp khi tìm) và `--hit-cur` (kết quả đang chọn), định nghĩa ở cuối `reader.css`. Các cặp còn lại là màu cũ dùng ở chỗ mới (nhãn chương, chữ bản dịch/🔖 trên nền đọc, chữ trên ô tìm và thanh tiến độ):
+- **Tương phản màn Đọc v2** (WCAG AA ≥ 4,5:1, đo bằng `node scripts/contrast.mjs --md`; script đọc token ở cả `ui/css/app.css` lẫn `ui/css/reader.css`, `--fail` thoát mã 1 nếu còn cặp thấp hơn). Token mới: `--hl-yellow/green/blue/pink` (nền tô sáng), `--hit` (chữ khớp khi tìm) và `--hit-cur` (kết quả đang chọn), định nghĩa ở cuối `reader.css`. Các cặp còn lại là màu cũ dùng ở chỗ mới (nhãn chương, chữ bản dịch/🔖 trên nền đọc, chữ trên ô tìm và thanh tiến độ):
 
 | Cặp (chữ / nền) | Dùng ở | Sáng | Sepia | Tối |
 |---|---|---|---|---|
+| `read-ink / hl-yellow` | chữ / tô sáng vàng | 12.00 | 7.66 | 5.67 |
+| `read-ink / hl-green` | chữ / tô sáng xanh lá | 10.97 | 7.03 | 6.55 |
+| `read-ink / hl-blue` | chữ / tô sáng xanh dương | 10.39 | 6.71 | 6.92 |
+| `read-ink / hl-pink` | chữ / tô sáng hồng | 9.87 | 6.46 | 7.53 |
+| `ink / hl-*` | chữ trong danh sách ghi chú (bốn màu) | ≥ 9.87 | ≥ 6.46 | ≥ 6.01 |
 | `read-ink / hit` | chữ khớp khi tìm (mark.hit) | 11.58 | 7.19 | 5.75 |
 | `read-ink / hit-cur` | chữ khớp đang chọn (mark.hit.cur) | 8.62 | 5.03 | 5.33 |
 | `ink2 / read-bg` | nhãn chương / nền đọc | 6.16 | 5.95 | 6.53 |
