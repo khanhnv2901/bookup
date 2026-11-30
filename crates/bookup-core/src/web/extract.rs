@@ -44,7 +44,7 @@ impl Page {
 
     /// Đủ dài để coi là một bài (§3.1).
     pub fn is_sufficient(&self) -> bool {
-        self.paragraphs.len() >= MIN_PARAGRAPHS && self.char_count() >= MIN_CHARS
+        self.paragraphs.len() >= MIN_PARAGRAPHS && self.char_count() >= MIN_CHARS && !clean::looks_like_ui_text(&self.paragraphs)
     }
 
     /// Tên hiển thị của chương/bài.
@@ -235,9 +235,10 @@ pub fn parse_page(html: &str, url: &Url) -> Page {
     if let Some(site) = site {
         paragraphs = site_paragraphs(&doc, site);
     }
-    if paragraphs.len() < MIN_PARAGRAPHS {
+    if paragraphs.len() < MIN_PARAGRAPHS || clean::looks_like_ui_text(&paragraphs) {
         let generic = readability_paragraphs(html, url, &mut page);
-        if generic.len() > paragraphs.len() {
+        let generic_ok = !clean::looks_like_ui_text(&generic);
+        if generic.len() > paragraphs.len() || (generic_ok && clean::looks_like_ui_text(&paragraphs)) {
             paragraphs = generic;
         }
     }
@@ -252,6 +253,32 @@ pub fn parse_page(html: &str, url: &Url) -> Page {
     page
 }
 
+/// Bỏ các khối giao diện (form, nút, hộp thoại, trình phát, khảo sát…) trước khi trích.
+const PRUNE_TAGS: &str = "form, label, button, select, dialog, [role=dialog], [aria-hidden=true]";
+const PRUNE_WORDS: &[&str] = &["modal", "popup", "survey", "player", "video-control"];
+
+fn prune_ui(doc: &Document) {
+    if let Some(m) = matcher(PRUNE_TAGS) {
+        doc.select_matcher(&m).remove();
+    }
+    let body_len = doc.select("body").text().len().max(1);
+    let mut sel = String::new();
+    for w in PRUNE_WORDS {
+        sel.push_str(&format!("[class*='{w}'], [id*='{w}'], "));
+    }
+    let sel = sel.trim_end_matches(", ");
+    if let Some(m) = matcher(sel) {
+        for n in doc.select_matcher(&m).nodes() {
+            let name = n.node_name().map(|x| x.to_string()).unwrap_or_default();
+            // Không xoá cả thân trang vì một lớp CSS đặt tên "popup-open"…
+            if matches!(name.as_str(), "html" | "body") || n.text().len() * 2 > body_len {
+                continue;
+            }
+            n.remove_from_parent();
+        }
+    }
+}
+
 fn site_paragraphs(doc: &Document, site: &Site) -> Vec<String> {
     for sel in &site.remove {
         if let Some(m) = matcher(sel) {
@@ -264,6 +291,7 @@ fn site_paragraphs(doc: &Document, site: &Site) -> Vec<String> {
             out.push(t);
         }
     }
+    prune_ui(doc);
     let Some(sel) = site.content.as_deref().and_then(|s| select_in(doc, s)) else {
         return Vec::new();
     };
@@ -276,7 +304,10 @@ fn site_paragraphs(doc: &Document, site: &Site) -> Vec<String> {
 }
 
 fn readability_paragraphs(html: &str, url: &Url, page: &mut Page) -> Vec<String> {
-    let Ok(mut r) = Readability::new(html, Some(url.as_str()), None) else { return Vec::new() };
+    let pruned = Document::from(html);
+    prune_ui(&pruned);
+    let pruned_html = pruned.html().to_string();
+    let Ok(mut r) = Readability::new(pruned_html, Some(url.as_str()), None) else { return Vec::new() };
     let Ok(article) = r.parse() else { return Vec::new() };
     if page.author.is_none() {
         page.author = article.byline.map(|b| crate::text::clean(&b)).filter(|b| !b.is_empty() && b.chars().count() < 80);

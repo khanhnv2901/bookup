@@ -34,6 +34,15 @@ static JUNK: LazyLock<Vec<Regex>> = LazyLock::new(|| {
     .collect()
 });
 
+static EDGE_JUNK: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)^\W*(đọc tiếp|về trang|xem thêm|tin liên quan|bài liên quan|bình luận|chia sẻ|đọc thêm|read more|share|comments?|related)\b.{0,60}$").expect("regex")
+});
+
+/// Dòng rác kiểu "Đọc tiếp Về trang Chủ đề": chỉ bỏ ở đầu/cuối bài (không xoá nhầm giữa bài).
+fn is_edge_junk(p: &str) -> bool {
+    p.chars().count() <= 80 && EDGE_JUNK.is_match(p)
+}
+
 /// True nếu đoạn là dòng rác (quảng cáo, điều hướng…). Chỉ xét đoạn ngắn: đoạn văn dài thật không bị loại.
 pub fn is_junk(p: &str) -> bool {
     if p.chars().count() > 160 {
@@ -80,7 +89,22 @@ pub fn clean_paragraphs(paras: Vec<String>, skip_titles: &[&str], author: Option
         }
         out.push(p);
     }
+    while out.last().is_some_and(|l| is_edge_junk(l)) {
+        out.pop();
+    }
+    while out.first().is_some_and(|f| is_edge_junk(f)) {
+        out.remove(0);
+    }
     out
+}
+
+/// Phần lớn "đoạn" rất ngắn (dưới 5 từ) hoặc chỉ là số → đó là chữ giao diện (nút, nhãn, đếm số), không phải bài.
+pub fn looks_like_ui_text(paras: &[String]) -> bool {
+    if paras.is_empty() {
+        return false;
+    }
+    let tiny = paras.iter().filter(|p| crate::text::word_count(p) < 5 || p.chars().all(|c| !c.is_alphabetic())).count();
+    tiny * 10 >= paras.len() * 6
 }
 
 #[cfg(test)]
@@ -123,6 +147,33 @@ mod tests {
         assert!(is_junk("Quảng cáo: mua ngay để được giảm giá"));
         assert!(is_junk("Advertisement"));
         assert!(!is_junk("Quảng cáo là một ngành mà người ta nói nhiều nhưng ít người hiểu rõ, và câu chuyện này kể về nó trong suốt nhiều năm trời dài dằng dặc."));
+    }
+
+    #[test]
+    fn edge_junk_only_at_edges() {
+        let body = "Đây là một đoạn văn dài đủ để không bị coi là rác khi đứng giữa bài báo.".to_string();
+        let out = clean_paragraphs(
+            vec![body.clone(), "Xem thêm: chuyện khác".into(), body.clone() + " Hai.", "Đọc tiếp Về trang Chủ đề".into()],
+            &[],
+            None,
+        );
+        assert_eq!(out.len(), 3, "{out:?}");
+        assert!(out[1].starts_with("Xem thêm"));
+    }
+
+    #[test]
+    fn ui_text_detection() {
+        let ui: Vec<String> = ["Phím tắt điều khiển", "Tua video đi 3 giây", "1", "2", "Thích video", "Gửi"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        assert!(looks_like_ui_text(&ui));
+        let ok: Vec<String> = vec![
+            "Một đoạn tin dài có nhiều hơn năm từ trong đó.".into(),
+            "Một đoạn khác cũng dài hơn năm từ như vậy đấy.".into(),
+            "Ngắn.".into(),
+        ];
+        assert!(!looks_like_ui_text(&ok));
     }
 
     #[test]

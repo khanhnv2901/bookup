@@ -148,6 +148,30 @@ fn news_adapters() {
 }
 
 #[test]
+fn vnexpress_video_page_is_not_a_book() {
+    // Trang video: bộ chuyển không khớp, bộ chung chỉ thấy chữ giao diện → phải coi là trích thất bại.
+    let p = parse_page(include_str!("fixtures/vnexpress_video.html"), &u("https://vnexpress.net/tong-bi-thu-5150528.html"));
+    assert!(!p.is_sufficient(), "{:?}", p.paragraphs);
+    assert!(import_html("https://vnexpress.net/x.html", include_str!("fixtures/vnexpress_video.html")).is_err());
+}
+
+#[test]
+fn tuoitre_trailing_junk_removed() {
+    let p = parse_page(include_str!("fixtures/tuoitre_tail.html"), &u("https://tuoitre.vn/cau-moi-2026.htm"));
+    assert_eq!(p.paragraphs.len(), 3, "{:?}", p.paragraphs);
+    assert!(!p.paragraphs.last().unwrap().contains("Đọc tiếp"));
+}
+
+#[tokio::test]
+async fn ui_only_page_preview_offers_open_in_app() {
+    let srv = serve(|_, _| ok(include_str!("fixtures/vnexpress_video.html")));
+    let (f, _) = fast_fetcher();
+    let p = preview(&f, &srv.url("/v")).await.unwrap();
+    assert!(p.blocked.is_some() && p.can_open_in_app);
+    assert!(import(&f, &srv.url("/v"), Mode::Single, NOP).await.is_err());
+}
+
+#[test]
 fn baomoi_follows_origin() {
     let p = parse_page(include_str!("fixtures/baomoi.html"), &u("https://baomoi.com/tin-tong-hop-c1.epi"));
     assert_eq!(p.origin_url.as_ref().map(|x| x.as_str()), Some("https://baogoc.example.vn/bai-1"));
