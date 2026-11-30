@@ -21,15 +21,54 @@ export function themeButton() {
   return btn;
 }
 
+// Một listener dùng chung để đóng mọi menu thả xuống khi bấm ra ngoài / bấm Esc (gắn một lần, không tăng theo số lần vẽ lại).
+const openMenus = new Set();
+let menuWired = false;
+function wireMenus() {
+  if (menuWired) return;
+  menuWired = true;
+  document.addEventListener('click', (e) => {
+    for (const m of openMenus) { if (!m.menu.isConnected) openMenus.delete(m); else if (!m.menu.hidden && !m.wrap.contains(e.target)) m.close(); }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    for (const m of openMenus) if (m.menu.isConnected && !m.menu.hidden) { e.stopPropagation(); m.close(true); }
+  }, true);
+}
+
+/**
+ * Gắn hành vi menu thả xuống: aria-haspopup/expanded, đóng khi bấm ngoài hoặc Esc (trả focus về nút).
+ * Trả { toggle, close }.
+ */
+export function dropdown(btn, menu, wrap) {
+  wireMenus();
+  btn.setAttribute('aria-haspopup', 'menu');
+  btn.setAttribute('aria-expanded', 'false');
+  const entry = {
+    menu, wrap,
+    close: (focusBtn) => { menu.hidden = true; btn.setAttribute('aria-expanded', 'false'); if (focusBtn) btn.focus(); },
+  };
+  openMenus.add(entry);
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    for (const m of openMenus) if (m !== entry && !m.menu.hidden) m.close();
+    menu.hidden = !menu.hidden;
+    btn.setAttribute('aria-expanded', String(!menu.hidden));
+  });
+  return entry;
+}
+
 /** Menu "Ngụy trang ▾" — danh sách skin do disguise.js cung cấp qua sự kiện. */
 export function disguiseMenu(skins) {
   const menu = h('div', { class: 'menu', hidden: true });
   menu.append(h('div', { class: 'menu-label' }, 'Chọn giao diện ngụy trang'));
-  skins.forEach((s) => menu.append(h('button', { onclick: () => { menu.hidden = true; emit('skin-enter', { id: s.id }); } }, s.label)));
-  menu.append(h('hr'), h('div', { class: 'menu-label' }, 'Phím sếp: ` hoặc F12 · Chuyển skin: Ctrl+Shift+D · Thoát: Esc'));
-  const btn = h('button', { class: 'btn', onclick: (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; } }, icon('mask'), 'Ngụy trang ▾');
-  document.addEventListener('click', () => { menu.hidden = true; });
-  return h('div', { class: 'menu-wrap' }, btn, menu);
+  let dd = null;
+  skins.forEach((s) => menu.append(h('button', { role: 'menuitem', onclick: () => { dd.close(); emit('skin-enter', { id: s.id }); } }, s.label)));
+  menu.append(h('hr'), h('div', { class: 'menu-label' }, 'Phím sếp: F12, hoặc ` khi không đang gõ chữ · Chuyển skin: Ctrl+Shift+D · Thoát: Esc'));
+  const btn = h('button', { class: 'btn' }, icon('mask'), 'Ngụy trang ▾');
+  const wrap = h('div', { class: 'menu-wrap' }, btn, menu);
+  dd = dropdown(btn, menu, wrap);
+  return wrap;
 }
 
 export async function skinList() {

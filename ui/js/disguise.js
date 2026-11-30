@@ -1,7 +1,7 @@
 // Quản lý skin ngụy trang: bật/tắt, chuyển vòng, phím sếp (panic), tiêu đề cửa sổ giả.
 import { api } from './api.js';
 import { state, on, emit, skinParagraphs, chapterTitle } from './state.js';
-import { clear, store, toast, $ } from './util.js';
+import { clear, store, $ } from './util.js';
 import { pausePlayback } from './player.js';
 import excel from './skins/excel.js';
 import vscode from './skins/vscode.js';
@@ -69,7 +69,7 @@ export function isSkinActive() { return !!current; }
 export function enterSkin(id) {
   const skin = byId(id);
   if (!skin) return;
-  if (!state.book) { toast('Hãy mở một cuốn sách trước, rồi bật chế độ ngụy trang.'); return; }
+  // Chưa mở sách thì skin hiện màn hình "làm việc" giả (paint() đã tự dùng renderPanic khi không có sách).
   current = skin; state.skin = id; state.panic = false; fromNormal = false;
   show(); paint();
 }
@@ -85,7 +85,6 @@ export function exitSkin() {
 
 export function cycleSkin() {
   if (state.panic) return;
-  if (!state.book) { toast('Hãy mở một cuốn sách trước, rồi bật chế độ ngụy trang.'); return; }
   const i = current ? SKINS.indexOf(current) : -1;
   enterSkin(SKINS[(i + 1) % SKINS.length].id);
 }
