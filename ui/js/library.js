@@ -91,14 +91,19 @@ function card(b) {
 
   const menu = h('div', { class: 'menu', hidden: true });
   const wrap = h('div', { class: 'card-menu menu-wrap' },
-    h('button', { class: 'btn btn-icon', 'aria-label': 'Menu sách', onclick: (e) => { e.stopPropagation(); closeMenus(); menu.hidden = false; } }, icon('more')), menu);
+    h('button', { class: 'btn btn-icon', 'aria-label': 'Menu sách', 'aria-haspopup': 'menu', 'aria-expanded': 'false', onclick: (e) => {
+      e.stopPropagation();
+      const wasOpen = !menu.hidden;
+      closeMenus();
+      if (!wasOpen) { menu.hidden = false; e.currentTarget.setAttribute('aria-expanded', 'true'); }
+    } }, icon('more')), menu);
   menu.append(
     h('button', { onclick: (e) => { e.stopPropagation(); open(b); } }, icon('book'), 'Đọc'),
     h('button', { onclick: (e) => { e.stopPropagation(); closeMenus(); openExportDialog(b.id, b.title); } }, icon('download'), 'Xuất…'),
     h('hr'),
     h('button', { class: 'danger', onclick: (e) => { e.stopPropagation(); closeMenus(); del(b); } }, icon('trash'), 'Xóa'));
 
-  const el = h('article', { class: 'card', tabindex: '0', onclick: () => open(b), onkeydown: (e) => { if (e.key === 'Enter') open(b); } },
+  const el = h('article', { class: 'card', tabindex: '0', onclick: () => open(b), onkeydown: (e) => { if (e.target === el && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); open(b); } } },
     cover(b), wrap,
     h('div', { class: 'card-body' },
       h('div', { class: 'card-title' }, b.title),
@@ -116,8 +121,16 @@ function estimateRead(b) {
   return Math.round(b.progress.chapter * per + b.progress.paragraph);
 }
 
-function closeMenus() { document.querySelectorAll('.card-menu .menu').forEach((m) => { m.hidden = true; }); }
+function closeMenus() {
+  document.querySelectorAll('.card-menu .menu').forEach((m) => { m.hidden = true; });
+  document.querySelectorAll('.card-menu > .btn').forEach((b) => b.setAttribute('aria-expanded', 'false'));
+}
 document.addEventListener('click', closeMenus);
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  const openBtn = document.querySelector('.card-menu > .btn[aria-expanded="true"]');
+  if (openBtn) { e.stopPropagation(); closeMenus(); openBtn.focus(); }
+}, true);
 
 function open(b) { closeMenus(); emit('open-book', { id: b.id }); }
 
