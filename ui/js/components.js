@@ -1,6 +1,6 @@
 // Thành phần tải thêm (docs/DISTRIBUTION.md §4–6): trạng thái dùng chung, hộp thoại "cần tải", thẻ trong Cài đặt.
 import { api } from './api.js';
-import { h, clear, icon, toast, toastError, errMsg, splitError, copyText, confirmBox, $ } from './util.js';
+import { h, clear, icon, toast, toastError, errMsg, splitError, copyText, confirmBox, openModal } from './util.js';
 
 export const VOICE_ID = 'voice-vieneu';
 export const KOKORO_ID = 'voice-en-kokoro';
@@ -114,6 +114,14 @@ export function progressView(id) {
 }
 
 // ---------- hộp thoại "cần tải" ----------
+/** Khung tiến độ chỉ vẽ lại phần tiến độ (không vẽ lại cả hộp thoại) để focus bàn phím không bị mất mỗi nhịp. */
+function liveProgress(getId) {
+  const host = h('div');
+  const draw = () => { const id = getId(); clear(host); if (id) host.append(progressView(id)); };
+  draw();
+  return { host, draw };
+}
+
 /**
  * Hỏi rồi tải một thành phần, hiện tiến độ trong hộp thoại.
  * Trả Promise: 'done' (đã cài xong) | 'alt' (chọn phương án thay thế) | 'cancel'.
@@ -125,9 +133,12 @@ export function installDialog(id, { title, intro, okLabel = 'Tải ngay', altLab
     let off = () => {};
     let state = 'ask';
     let errText = '';
-    const body = h('div');
-    const back = h('div', { class: 'modal-back' }, h('div', { class: 'modal modal-sm', role: 'dialog', 'aria-modal': 'true' }, body));
-    const close = (v) => { off(); back.remove(); resolve(v); };
+    let prog = null;
+    const m = openModal({
+      title: `Cần tải ${name}`,
+      onClose: (v) => { off(); resolve(v || 'cancel'); },
+    });
+    const close = (v) => m.close(v);
 
     const start = async () => {
       state = 'run'; errText = ''; paint();
@@ -140,33 +151,43 @@ export function installDialog(id, { title, intro, okLabel = 'Tải ngay', altLab
       paint();
     };
     const paint = () => {
-      clear(body);
       if (state === 'ask') {
-        body.append(h('h2', null, `Cần tải ${name}`),
-          h('p', null, intro || `Tính năng này cần thành phần “${name}” ${sizeText(c) ? `(${sizeText(c)})` : ''}. Chỉ tải một lần, sau đó dùng được khi không có mạng.`),
-          c && !c.available ? h('p', { class: 'result err' }, 'Chưa có bản cho hệ điều hành này.') : null,
-          h('div', { class: 'modal-actions' },
-            h('button', { class: 'btn', onclick: () => close('cancel') }, 'Để sau'),
-            altLabel ? h('button', { class: 'btn', onclick: () => close('alt') }, altLabel) : null,
-            h('button', { class: 'btn btn-primary', disabled: c && !c.available, onclick: start }, icon('download'), okLabel)));
+        m.set({
+          title: `Cần tải ${name}`, closeGuard: null,
+          content: [h('p', null, intro || `Tính năng này cần thành phần “${name}” ${sizeText(c) ? `(${sizeText(c)})` : ''}. Chỉ tải một lần, sau đó dùng được khi không có mạng.`),
+            c && !c.available ? h('p', { class: 'result err' }, 'Chưa có bản cho hệ điều hành này.') : null],
+          actions: [
+            { label: 'Để sau', onClick: () => close('cancel') },
+            altLabel ? { label: altLabel, onClick: () => close('alt') } : null,
+            { label: okLabel, kind: 'primary', icon: 'download', disabled: !!(c && !c.available), onClick: start },
+          ],
+        });
       } else if (state === 'run') {
-        body.append(h('h2', null, `Đang tải ${name}`), progressView(id),
-          h('p', { class: 'hint' }, 'Bạn có thể đóng hộp thoại này, việc tải vẫn chạy nền trong Cài đặt › Thành phần.'),
-          h('div', { class: 'modal-actions' },
-            h('button', { class: 'btn', onclick: () => { api.componentCancel(); } }, 'Hủy tải'),
-            h('button', { class: 'btn', onclick: () => close('cancel') }, 'Ẩn')));
+        prog = liveProgress(() => id);
+        m.set({
+          title: `Đang tải ${name}`,
+          closeGuard: () => ({ title: 'Đóng hộp thoại tải?', text: 'Việc tải vẫn chạy nền; theo dõi ở Cài đặt › Thành phần. Bạn muốn đóng hộp thoại này?', okLabel: 'Đóng, tải nền' }),
+          content: [prog.host, h('p', { class: 'hint' }, 'Bạn có thể đóng hộp thoại này, việc tải vẫn chạy nền trong Cài đặt › Thành phần.')],
+          actions: [
+            { label: 'Hủy tải', onClick: () => { api.componentCancel(); } },
+            { label: 'Ẩn', onClick: () => close('cancel') },
+          ],
+        });
       } else {
         const noRel = isNoRelease(errText);
-        body.append(h('h2', null, noRel ? 'Chưa có gói phát hành' : 'Chưa tải được'),
-          h('p', noRel ? { class: 'note' } : { class: 'result err', style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } }, friendly(errText)),
-          h('div', { class: 'modal-actions' },
-            h('button', { class: 'btn', onclick: () => copyText(errText.replace(/^no-release:/, '')) }, 'Sao chép chi tiết'),
-            h('button', { class: 'btn', onclick: () => close('cancel') }, 'Đóng'),
-            h('button', { class: 'btn btn-primary', onclick: start }, 'Thử lại')));
+        m.set({
+          title: noRel ? 'Chưa có gói phát hành' : 'Chưa tải được', closeGuard: null,
+          content: h('p', noRel ? { class: 'note' } : { class: 'result err', style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } }, friendly(errText)),
+          actions: [
+            { label: 'Sao chép chi tiết', onClick: () => copyText(errText.replace(/^no-release:/, '')) },
+            { label: 'Đóng', onClick: () => close('cancel') },
+            { label: 'Thử lại', kind: 'primary', onClick: start },
+          ],
+        });
       }
+      m.focusFirst();
     };
-    off = onChange(() => { if (state === 'run') paint(); });
-    $('#modals').append(back);
+    off = onChange(() => { if (state === 'run') prog?.draw(); });
     paint();
     // Đang có tải dở cho đúng thành phần này → vào thẳng màn tiến độ.
     if (comp.installing === id) { state = 'run'; paint(); waitExisting(id).then((d) => { if (d.ok) close('done'); else if (d.cancelled) close('cancel'); else { errText = d.error || ''; state = 'err'; paint(); } }); }
@@ -182,14 +203,21 @@ export async function installManyDialog(ids, { title, message, skipLabel = 'Bỏ
     const todo = ids.filter((id) => !isInstalled(id));
     const total = () => todo.reduce((n, id) => n + (find(id)?.size || 0), 0);
     const blocked = todo.some((id) => { const c = find(id); return !c || !c.available; });
-    let state = 'ask'; let errText = ''; let current = null; let off = () => {};
-    const body = h('div');
-    const back = h('div', { class: 'modal-back' }, h('div', { class: 'modal modal-sm', role: 'dialog', 'aria-modal': 'true' }, body));
-    const close = (v) => { off(); back.remove(); resolve(v); };
+    let state = 'ask'; let errText = ''; let current = null; let off = () => {}; let prog = null; let dead = false;
+    const m = openModal({
+      title: title || 'Cần tải thêm để đọc sách này',
+      onClose: (v) => {
+        dead = true; off();
+        if (state === 'run' && v === undefined) api.componentCancel(); // Esc khi đang tải = hủy tải
+        resolve(v || (state === 'ask' || state === 'err' ? 'skip' : 'cancel'));
+      },
+    });
+    const close = (v) => m.close(v);
     const start = async () => {
       state = 'run'; errText = ''; paint();
       try {
         for (const id of todo) {
+          if (dead) return;
           if (isInstalled(id)) continue;
           current = id; paint();
           const d = await install(id);
@@ -200,28 +228,40 @@ export async function installManyDialog(ids, { title, message, skipLabel = 'Bỏ
       } catch (e) { errText = errMsg(e); state = 'err'; paint(); }
     };
     const paint = () => {
-      clear(body);
+      if (dead) return;
       if (state === 'ask') {
-        body.append(h('h2', null, title || 'Cần tải thêm để đọc sách này'), h('p', null, message || ''),
-          h('ul', { class: 'hint', style: { margin: '6px 0 10px 18px' } },
-            ...todo.map((id) => h('li', null, `${find(id)?.title || id}${find(id)?.size ? ` (${fmtBytes(find(id).size)})` : ''}`))),
-          blocked ? h('p', { class: 'result err' }, 'Chưa có bản cho hệ điều hành này hoặc máy chủ chưa phát hành gói.') : null,
-          h('div', { class: 'modal-actions' },
-            h('button', { class: 'btn', onclick: () => close('skip') }, skipLabel),
-            h('button', { class: 'btn btn-primary', disabled: blocked, onclick: start }, icon('download'), `Tải (${fmtBytes(total())})`)));
+        m.set({
+          title: title || 'Cần tải thêm để đọc sách này', closeGuard: null,
+          content: [h('p', null, message || ''),
+            h('ul', { class: 'hint', style: { margin: '6px 0 10px 18px' } },
+              ...todo.map((id) => h('li', null, `${find(id)?.title || id}${find(id)?.size ? ` (${fmtBytes(find(id).size)})` : ''}`))),
+            blocked ? h('p', { class: 'result err' }, 'Chưa có bản cho hệ điều hành này hoặc máy chủ chưa phát hành gói.') : null],
+          actions: [
+            { label: skipLabel, onClick: () => close('skip') },
+            { label: `Tải (${fmtBytes(total())})`, kind: 'primary', icon: 'download', disabled: blocked, onClick: start },
+          ],
+        });
       } else if (state === 'run') {
-        body.append(h('h2', null, `Đang tải ${find(current)?.title || ''}`), progressView(current),
-          h('div', { class: 'modal-actions' }, h('button', { class: 'btn', onclick: () => api.componentCancel() }, 'Hủy tải')));
+        prog = liveProgress(() => current);
+        m.set({
+          title: `Đang tải ${find(current)?.title || ''}`,
+          closeGuard: () => ({ title: 'Hủy việc tải?', text: 'Phần đã tải sẽ được giữ lại để tiếp tục lần sau.', okLabel: 'Hủy tải', danger: true }),
+          content: prog.host,
+          actions: [{ label: 'Hủy tải', onClick: () => api.componentCancel() }],
+        });
       } else {
-        body.append(h('h2', null, 'Chưa tải được'),
-          h('p', { class: 'result err', style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } }, friendly(errText)),
-          h('div', { class: 'modal-actions' },
-            h('button', { class: 'btn', onclick: () => close('skip') }, skipLabel),
-            h('button', { class: 'btn btn-primary', onclick: start }, 'Thử lại')));
+        m.set({
+          title: 'Chưa tải được', closeGuard: null,
+          content: h('p', { class: 'result err', style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } }, friendly(errText)),
+          actions: [
+            { label: skipLabel, onClick: () => close('skip') },
+            { label: 'Thử lại', kind: 'primary', onClick: start },
+          ],
+        });
       }
+      m.focusFirst();
     };
-    off = onChange(() => { if (state === 'run') paint(); });
-    $('#modals').append(back);
+    off = onChange(() => { if (state === 'run') prog?.draw(); });
     paint();
   });
 }
@@ -241,10 +281,10 @@ function friendly(t) {
 }
 
 // ---------- màn hình Thành phần (trong Cài đặt) ----------
-export function componentsPanel() {
+export function componentsPanel({ goSection } = {}) {
   const list = h('div', { class: 'comp-list' });
   const panel = h('section', { class: 'panel', id: 'comp-panel' }, h('h2', null, 'Thành phần'),
-    h('p', { class: 'desc' }, 'Các phần tải thêm để BookUp đọc thành tiếng và nhận diện chữ. Chỉ tải một lần, dùng được khi không có mạng.'),
+    h('p', { class: 'desc' }, 'Giọng đọc tải thêm (tiếng Việt, tiếng Anh). Chỉ tải một lần, dùng được khi không có mạng. Gói nhận diện chữ (Tesseract, ocrs, gói ngôn ngữ) được quản lý riêng ở mục Nhận diện chữ (OCR).'),
     list);
   const draw = () => {
     if (!panel.isConnected && panel.dataset.drawn) { off(); return; }
@@ -261,10 +301,14 @@ export function componentsPanel() {
         detail ? h('button', { class: 'btn', onclick: () => copyText(detail.replace(/^no-release:/, '')) }, 'Sao chép chi tiết') : null));
       return;
     }
-    let used = 0;
-    comp.list.forEach((c) => { used += c.installedBytes || 0; if (!isOcrId(c.id)) list.append(card(c)); });
-    // Tesseract, ocrs và gói ngôn ngữ có mục riêng ở Cài đặt › Nhận diện chữ (OCR).
-    list.append(h('div', { class: 'hint', style: { marginTop: '10px' } }, `Đang dùng ${fmtBytes(used)} cho các thành phần đã cài.`));
+    // Tổng chỉ tính đúng các mục liệt kê ở đây; gói OCR có mục riêng nên được nêu riêng, không gộp vào.
+    let used = 0; let ocrUsed = 0;
+    comp.list.forEach((c) => {
+      if (isOcrId(c.id)) { ocrUsed += c.installedBytes || 0; return; }
+      used += c.installedBytes || 0; list.append(card(c));
+    });
+    list.append(h('div', { class: 'hint', style: { marginTop: '10px' } }, `Các thành phần ở trên đang chiếm ${fmtBytes(used)}.`,
+      ocrUsed ? [` Các gói nhận diện chữ đã tải chiếm thêm ${fmtBytes(ocrUsed)} — xem `, goSection ? h('button', { class: 'link', type: 'button', onclick: () => goSection('ocr') }, 'Nhận diện chữ (OCR)') : 'Nhận diện chữ (OCR)', '.'] : null));
   };
   const off = onChange(draw);
   draw();

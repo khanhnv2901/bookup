@@ -43,7 +43,7 @@ function gridHtml(rows, selected, minRows = 40) {
 
 function chrome(innerGrid, tabs, activeTab, status) {
   return `
-  <div class="xl-title"><span class="xl-qa"><i></i><i></i><i></i></span><span class="xl-name">bao_cao_chi_phi_q4.xlsx - excel</span><span class="xl-wc"><i>–</i><i>▢</i><i>✕</i></span></div>
+  <div class="xl-title"><span class="xl-qa"><i></i><i></i><i></i></span><span class="xl-name">bao_cao_chi_phi_q4.xlsx - excel</span><span class="wc"><i>–</i><i>▢</i><i>✕</i></span></div>
   <div class="xl-tabs"><span class="file">Tệp</span><span class="on">Trang chủ</span><span>Chèn</span><span>Bố cục trang</span><span>Công thức</span><span>Dữ liệu</span><span>Xem lại</span><span>Dạng xem</span></div>
   <div class="xl-ribbon">
     <div class="grp"><div class="big"><b>⎘</b>Dán</div><div class="sm"><span>✂ Cắt</span><span>⧉ Sao chép</span></div><label>Bảng nháp</label></div>

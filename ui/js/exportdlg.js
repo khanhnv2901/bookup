@@ -1,5 +1,6 @@
 // Hộp thoại Xuất: chọn nội dung (gốc/dịch/song ngữ) + định dạng (bản mềm / ngụy trang).
 import { api } from './api.js';
+import { exportAudiobookFor } from './player.js';
 import { state, langNative } from './state.js';
 import { h, icon, toastError, errMsg, splitError, $ } from './util.js';
 
@@ -52,7 +53,10 @@ export async function openExportDialog(bookId, title) {
       h('div', { class: 'fmt-group' }, h('h3', null, label),
         h('div', { class: 'fmt-list' }, formats.filter((f) => f.group === g).map((f) =>
           h('button', { class: 'fmt' + (f.id === fmt ? ' on' : ''), onclick: () => { fmt = f.id; paint(); } },
-            h('b', null, f.label), h('span', null, f.description)))))));
+            h('b', null, f.label), h('span', null, f.description)))))),
+      h('div', { class: 'fmt-group' }, h('h3', null, 'Sách nói'),
+        h('div', { class: 'fmt-list' }, h('button', { class: 'fmt', onclick: () => { close(); exportAudiobookFor(bookId, mode, lang); } },
+          h('b', null, 'Sách nói (MP3)'), h('span', null, 'Mỗi chương một file MP3, đọc bằng giọng đã chọn trong Cài đặt')))));
   }
   paint();
 

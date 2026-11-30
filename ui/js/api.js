@@ -131,7 +131,7 @@ export const api = {
  * Trả về thứ giống HTMLAudioElement: play() → Promise, pause(), onended, onerror, playbackRate.
  * Mock trả mime 'application/x-mock-speech' → phát bằng speechSynthesis (trong mock.js).
  */
-export async function makeAudio(res) {
+export async function makeAudio(res, keep = false) {
   if (res.mime === 'application/x-mock-speech') return (await mock()).createMockAudio(res.base64);
   const bin = atob(res.base64);
   const bytes = new Uint8Array(bin.length);
@@ -141,7 +141,7 @@ export async function makeAudio(res) {
   a.preload = 'auto';
   a.preservesPitch = true; // đổi tốc độ bằng playbackRate nhưng giữ cao độ (VieNeu bỏ qua tham số speed)
   a.mozPreservesPitch = true; a.webkitPreservesPitch = true;
-  a.addEventListener('ended', () => URL.revokeObjectURL(url), { once: true });
+  if (!keep) a.addEventListener('ended', () => URL.revokeObjectURL(url), { once: true }); // keep: người gọi tự thu hồi (trình phát dùng lại audio trong cache)
   a._url = url;
   return a;
 }

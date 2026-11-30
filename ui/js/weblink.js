@@ -1,7 +1,7 @@
 // "Đọc từ link": ô dán link, hộp xem trước, tiến độ/Dừng, cập nhật chương mới (docs/WEB-IMPORT.md §7).
 import { api } from './api.js';
 import { state, emit } from './state.js';
-import { h, clear, icon, toast, toastError, errMsg, $ } from './util.js';
+import { h, icon, toast, toastError, errMsg, openModal, $ } from './util.js';
 
 let urlText = '';
 let busy = false;
@@ -44,26 +44,21 @@ export function setupLinkPaste() {
   api.onWebCaptured((r) => onCaptured(r));
 }
 
-// ---------- khung hộp thoại ----------
+// ---------- khung hộp thoại (openModal dùng chung: focus trap, Esc, inert) ----------
 function makeModal() {
-  const body = h('div', { class: 'web-modal-body' });
-  const back = h('div', { class: 'modal-back', onclick: (e) => { if (e.target === back && !busy) close(); } },
-    h('div', { class: 'modal web-modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Đọc từ link' }, body));
-  const close = () => { back.remove(); if (current && current.m === api_) current = null; };
-  const api_ = { body, close, back };
-  back.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !busy) { e.stopPropagation(); close(); } });
-  $('#modals').append(back);
-  return api_;
+  // Đang chạy tác vụ thì Esc không đóng; phải bấm Dừng.
+  return openModal({ title: 'Đọc từ link', content: '', cls: 'web-modal', size: 'md', closeGuard: () => (busy ? { block: true } : null), onClose: () => { current = null; } });
 }
-
-function show(m, ...kids) { clear(m.body); m.body.append(...kids); const f = m.body.querySelector('input, .btn-primary'); if (f) f.focus(); }
 
 function showWorking(m, text, { stoppable = true } = {}) {
   const bar = h('i', { style: { width: '0%' } });
-  const msg = h('div', { class: 'msg' }, text);
-  const head = h('div', { class: 'head' }, h('span', { class: 'spinner' }), h('span', { class: 'ttl' }, text));
+  const msg = h('div', { class: 'msg', role: 'status' }, text);
   const stop = h('button', { class: 'btn', onclick: () => { stop.disabled = true; stop.textContent = 'Đang dừng…'; api.webCancel().catch(() => {}); } }, 'Dừng');
-  show(m, head, h('div', { class: 'bar' }, bar), msg, stoppable ? h('div', { class: 'modal-actions' }, stop) : null);
+  m.set({
+    title: text,
+    content: [h('div', { class: 'head' }, h('span', { class: 'spinner' }), 'Vui lòng đợi…'), h('div', { class: 'bar' }, bar), msg],
+    actions: stoppable ? [stop] : [],
+  });
   current = {
     m,
     setProgress: (p) => {
@@ -74,19 +69,22 @@ function showWorking(m, text, { stoppable = true } = {}) {
   };
 }
 
-function showError(m, text, extra = []) {
-  show(m, h('h2', null, 'Không đọc được trang'), h('p', { class: 'errtxt' }, text),
-    h('div', { class: 'modal-actions' }, ...extra, h('button', { class: 'btn btn-primary', onclick: m.close }, 'Đóng')));
+function showError(m, text) {
+  m.set({ title: 'Không đọc được trang', content: h('p', { class: 'errtxt', role: 'alert' }, text), actions: [{ label: 'Đóng', kind: 'primary', onClick: () => m.close() }] });
 }
 
 function showBlocked(m, reason, url, bookId = null) {
-  show(m, h('h2', null, 'Trang này không cho tải tự động'), h('p', { class: 'errtxt' }, reason),
-    h('p', { class: 'hint' }, 'Bạn có thể tự mở trang trong BookUp, qua bước kiểm tra nếu có, rồi bấm "Lấy nội dung trang này". BookUp không tự vượt bước kiểm tra.'),
-    h('div', { class: 'modal-actions' },
-      h('button', { class: 'btn', onclick: m.close }, 'Đóng'),
-      h('button', { class: 'btn btn-primary', onclick: async () => {
+  m.set({
+    title: 'Trang này không cho tải tự động',
+    content: [h('p', { class: 'errtxt', role: 'alert' }, reason),
+      h('p', { class: 'hint' }, 'Bạn có thể tự mở trang trong BookUp, qua bước kiểm tra nếu có, rồi bấm "Lấy nội dung trang này". BookUp không tự vượt bước kiểm tra.')],
+    actions: [
+      { label: 'Đóng', onClick: () => m.close() },
+      { label: 'Mở trang trong app', kind: 'primary', icon: 'globe', onClick: async () => {
         try { await api.webOpenWindow(url, bookId); m.close(); } catch (e) { toastError('Không mở được cửa sổ', e); }
-      } }, icon('globe'), 'Mở trang trong app')));
+      } },
+    ],
+  });
 }
 
 // ---------- xem trước ----------
@@ -116,7 +114,6 @@ function showPreview(m, pv, pastedUrl) {
   const meta = [pv.site, pv.author, isSerial && pv.first_chapter_title ? pv.first_chapter_title : null].filter(Boolean).join(' · ');
   const children = [
     h('div', { class: 'wp-site' }, icon('globe', 15), pv.site || 'Trang web', pv.kind === 'serial' ? h('span', { class: 'tag' }, 'Truyện nhiều chương') : pv.kind === 'book' ? h('span', { class: 'tag' }, 'Sách (EPUB)') : h('span', { class: 'tag plain' }, 'Bài đơn')),
-    h('h2', { class: 'wp-title' }, pv.title || 'Không có tiêu đề'),
     meta ? h('div', { class: 'wp-meta' }, meta) : null,
   ];
   if (pv.existing_id) {
@@ -148,9 +145,10 @@ function showPreview(m, pv, pastedUrl) {
       ));
     }
   }
-  actions.append(h('button', { class: 'btn btn-ghost', onclick: m.close }, 'Đóng'));
+  actions.append(h('button', { class: 'btn btn-ghost', onclick: () => m.close() }, 'Đóng'));
   children.push(actions);
-  show(m, ...children);
+  m.set({ title: pv.title || 'Không có tiêu đề', content: children, actions: [] });
+  m.el.querySelector('.wp-actions .btn-primary')?.focus();
 }
 
 async function runImport(m, url, mode, opts = {}) {

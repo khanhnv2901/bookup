@@ -452,7 +452,7 @@ async function importBook(path, skipPackPrompt) {
   // Tên file có chữ Hán / "tiếng trung" → mô phỏng gợi ý tải Tesseract + gói tiếng Trung.
   if (!skipPackPrompt && /[\u4e00-\u9fff]|tieng[ _-]?trung|chinese/.test(lower)) {
     const need = ['ocr-tesseract', 'tessdata-chi_sim'].filter((id) => !comps.find((c) => c.id === id).installedVersion);
-    if (need.length) throw new Error(`need-ocr-pack:chi_sim:${need.join(',')}:Sách này có vẻ là tiếng trung giản thể — cần gói nhận diện tiếng trung giản thể để đọc chữ trong sách scan.`);
+    if (need.length) throw new Error(`need-ocr-pack:chi_sim:${need.join(',')}:Sách này có vẻ là sách scan tiếng Trung giản thể, nên cần tải thêm gói nhận diện chữ tương ứng để đọc.`);
   }
   if (/\.(mobi|azw3?|doc)$/.test(lower)) {
     throw new Error('Định dạng này chưa được hỗ trợ.\nHãy chuyển sang EPUB bằng Calibre (hoặc DOCX bằng Word) rồi nhập lại.');
@@ -565,13 +565,23 @@ class MockAudio {
     this.text = payload.text; this.voice = payload.voice || ''; this.langCode = payload.lang || '';
     this.playbackRate = 1; this.onended = null; this.onerror = null;
     this._timer = null; this._utt = null; this._paused = false; this._done = false; this._remain = 0;
+    this.volume = 1; this._base = 0; this._t0 = 0; this._run = false;
+  }
+  /** Giả lập thời lượng/vị trí để thanh tiến độ trình phát có số liệu (~15 ký tự/giây). */
+  get duration() { return Math.max(0.8, this.text.length / 15); }
+  get currentTime() { return Math.min(this.duration, this._base + (this._run ? ((Date.now() - this._t0) / 1000) * this.playbackRate : 0)); }
+  set currentTime(v) {
+    this._base = Math.max(0, v); this._t0 = Date.now();
+    if (!this._utt && !this._done) { clearTimeout(this._timer); this._remain = Math.max(100, ((this.duration - this._base) * 1000) / this.playbackRate); if (this._run) this._timer = setTimeout(() => this._finish(), this._remain); }
   }
   _finish() {
     if (this._done) return;
-    this._done = true; clearTimeout(this._timer);
+    this._done = true; this._run = false; this._base = this.duration; clearTimeout(this._timer);
     this.onended && this.onended();
   }
   async play() {
+    if (this._done) { this._done = false; this._paused = false; this._utt = null; if (this._base >= this.duration) this._base = 0; }
+    this._run = true; this._t0 = Date.now();
     const ss = typeof speechSynthesis !== 'undefined' ? speechSynthesis : null;
     if (this._paused && this._utt && ss) { this._paused = false; ss.resume(); return; }
     if (this._paused && !this._utt) { this._paused = false; this._timer = setTimeout(() => this._finish(), this._remain); return; }
@@ -580,7 +590,7 @@ class MockAudio {
     const voices = ss ? ss.getVoices() : [];
     if (ss && voices.length) {
       const u = new SpeechSynthesisUtterance(this.text);
-      u.lang = lang; u.rate = this.playbackRate;
+      u.lang = lang; u.rate = this.playbackRate; u.volume = this.volume;
       u.voice = voices.find((v) => v.lang === lang) || voices.find((v) => v.lang.startsWith(lang.slice(0, 2))) || null;
       u.onend = () => this._finish();
       u.onerror = (e) => { if (e.error === 'canceled' || e.error === 'interrupted') return; this._finish(); };
@@ -588,17 +598,18 @@ class MockAudio {
       // phòng trường hợp onend không bao giờ bắn
       this._timer = setTimeout(() => { if (!ss.speaking) this._finish(); }, estimate + 4000);
     } else {
-      this._remain = estimate; this._started = Date.now();
-      this._timer = setTimeout(() => this._finish(), estimate);
+      this._remain = Math.max(100, ((this.duration - this._base) * 1000) / this.playbackRate); this._started = Date.now();
+      this._timer = setTimeout(() => this._finish(), this._remain);
     }
   }
   pause() {
+    this._base = this.currentTime; this._run = false;
     this._paused = true;
     if (this._utt && typeof speechSynthesis !== 'undefined') { speechSynthesis.pause(); clearTimeout(this._timer); }
     else { clearTimeout(this._timer); this._remain = Math.max(100, this._remain - (Date.now() - this._started)); this._started = Date.now(); }
   }
   stop() {
-    this._done = true; clearTimeout(this._timer);
+    this._base = this.currentTime; this._run = false; this._done = true; clearTimeout(this._timer);
     if (this._utt && typeof speechSynthesis !== 'undefined') speechSynthesis.cancel();
   }
 }
