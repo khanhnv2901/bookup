@@ -25,9 +25,22 @@ Ghi chú của mục khớp với phiên bản được dùng làm nội dung Re
 - PDF: mở thẳng từ file thay vì chép cả file vào RAM; OCR Tesseract chạy song song 2–3 trang.
 - Sách nói: âm thanh qua IPC nhị phân (không base64), xuất MP3 mã hóa từng đoạn một nên không giữ cả chương trong RAM; sidecar giọng đọc tách khóa VieNeu/Kokoro, giới hạn luồng ONNX và tự giải phóng engine không dùng sau 20 phút.
 - Bản phát hành biên dịch với `codegen-units = 1`.
+- **Mở thư viện nhanh hơn nhiều khi có nhiều sách hoặc truyện dài.** Đo trên thư viện giả 100 sách (262 MB: 12 truyện web 800 chương, 8 sách lớn có bản dịch 4–7 MB), bản release: mở thư viện từ **1.724 ms → 41 ms** (trong app thật: 38 ms), dán lại link truyện đã nhập từ **478 ms → 24 ms**. Cách làm: mỗi cuốn có `meta.json` nhỏ (số chương/đoạn/từ, % bản dịch, khóa link web), tự tạo ở lần mở đầu cho sách cũ và luôn dựng lại được từ sách; các thao tác đọc/ghi sách chạy ngoài luồng giao diện, nên cửa sổ không đứng khi đọc file lớn.
+- **Mở sách gọn hơn**: một lần gọi thay cho liệt kê cả thư viện + 3 lần đọc sách, và 3 cuốn gần nhất được giữ trong bộ nhớ. Phần chuyển nội dung sách lớn sang giao diện (sách 7 MB + bản dịch 4 MB ≈ 0,45 s ở bản release) vẫn còn, chưa đổi.
+- **Dịch cả sách không còn tải lại toàn bộ bản dịch** mỗi 2,5 giây: app gửi riêng các đoạn vừa dịch và giao diện tự thêm vào. File bản dịch được ghi gộp (tối đa 3 giây một lần, và luôn ghi nốt khi hết chương, khi bấm Hủy hoặc khi lỗi), nên dịch truyện dài không còn ghi lại cả file sau mỗi lô. Nếu tắt máy giữa chừng chỉ mất vài giây dịch cuối.
+- **Bìa sách nạp lười qua giao thức riêng** `bookup://` thay cho chuỗi base64 giữ trong bộ nhớ: thư viện nhiều sách nhẹ hơn và cuộn mượt hơn.
 
 ### Đổi
 - Bản dịch được làm lại mà chữ tô sáng không còn khớp thì không tô sai chỗ: mục đó ghi "không còn khớp" trong danh sách (dữ liệu vẫn còn).
+
+### Đã sửa
+- **Thư viện**: menu ⋮ của sách không còn bị cắt (nhất là ở dạng danh sách) và tự mở lên trên khi sát mép dưới; chip lọc rỗng được ẩn để thanh lọc gọn một hàng; số cuốn chỉ hiện khi đang lọc/tìm; nút "Đọc" của ô link chỉ nổi bật khi có link; ký hiệu bìa bỏ qua từ nối (on, of, và, của…).
+- **Đọc từ link**: ô số không còn nằm trong nút (bấm vào ô số không chạy nữa), nhãn "Lấy … chương" khớp khoảng thực sự sẽ lấy, nhãn tiếng Việt cho trợ năng, thanh tiến độ "đang xử lý" khi chưa biết tổng, xóa ô link sau khi nhập.
+- **Trình phát**: điều khiển bên phải chỉ gom vào ⋮ dưới 1080px; nhãn "Hẹn giờ tắt"/"Danh sách đoạn" bấm được; popover hẹn giờ neo theo nút; thanh tua thêm Home/End/↑/↓; chữ đoạn đang đọc đạt tương phản AA; sửa nhịp hẹn giờ phút bị tăng đôi; toast và hộp nhập sách nổi lên trên thanh phát.
+- **Hộp thoại Xuất**: bẫy focus, Esc, focus ban đầu; thẻ "Sách nói (MP3)" chỉ chọn, bấm "Xuất" mới chạy.
+- **Chế độ tập trung**: chữ tiến độ đạt AA; ô tìm không bị thanh công cụ che; đóng menu không còn làm thanh công cụ kẹt mở.
+- **Tìm trong sách**: không còn cắt dấu tổ hợp (NFD) khi tô sáng.
+- **Cửa sổ "Mở trang trong app"**: nút chính ở giao diện Tối đạt tương phản AA, có viền focus.
 
 ## [0.1.2]
 

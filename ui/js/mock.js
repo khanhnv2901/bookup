@@ -283,14 +283,17 @@ async function translateOne(id, ci, totalTodo, doneBefore, lang) {
   const tr = trOf(id, lang);
   const b = books.get(id);
   let done = doneBefore;
-  if (!tr.chapter_titles[ci]) { await sleep(150); tr.chapter_titles[ci] = fakeTitle(id, ci, lang); }
+  if (!tr.chapter_titles[ci]) {
+    await sleep(150); tr.chapter_titles[ci] = fakeTitle(id, ci, lang);
+    emit('translate-progress', { bookId: id, chapter: ci, done, total: totalTodo, message: `Đang dịch chương ${ci + 1}`, items: [[-1, tr.chapter_titles[ci]]] });
+  }
   for (let j = 0; j < b.chapters[ci].paragraphs.length; j++) {
     if (tr.chapters[ci][j]) continue;
     if (cancelTr) return { done, cancelled: true };
     await sleep(450);
     tr.chapters[ci][j] = fakeTranslate(id, ci, j, lang);
     done++;
-    emit('translate-progress', { bookId: id, chapter: ci, done, total: totalTodo, message: `Đang dịch chương ${ci + 1}, đoạn ${j + 1}/${b.chapters[ci].paragraphs.length}` });
+    emit('translate-progress', { bookId: id, chapter: ci, done, total: totalTodo, message: `Đang dịch chương ${ci + 1}, đoạn ${j + 1}/${b.chapters[ci].paragraphs.length}`, items: [[j, tr.chapters[ci][j]]] });
   }
   return { done, cancelled: false };
 }
@@ -401,10 +404,10 @@ export async function invoke(cmd, args = {}) {
     case 'ensure_cover': {
       const b = books.get(args.id);
       if (!b) throw new Error('không tìm thấy sách ' + args.id);
-      if (mockCovers.has(args.id)) return mockCovers.get(args.id);
+      if (mockCovers.has(args.id)) return true;
       await sleep(250);
-      if (b.cover === false || !['pdf', 'epub', 'image', 'images'].includes(b.format)) { b.cover = false; return null; }
-      const url = mockCoverImage(b); mockCovers.set(args.id, url); b.cover = true; return url;
+      if (b.cover === false || !['pdf', 'epub', 'image', 'images'].includes(b.format)) { b.cover = false; return false; }
+      mockCovers.set(args.id, mockCoverImage(b)); b.cover = true; return true;
     }
     case 'import_cancel': importCancelFlag = true; return null;
     case 'pick_book_file': return 'C:\\Users\\Ban\\Documents\\Tai_lieu_mau.txt';
@@ -420,6 +423,16 @@ export async function invoke(cmd, args = {}) {
       const b = books.get(args.id);
       if (!b) throw new Error('Không tìm thấy sách.');
       return clone(b);
+    }
+    case 'get_book_meta': {
+      if (!books.has(args.id)) throw new Error('không tìm thấy sách ' + args.id);
+      return meta(args.id);
+    }
+    case 'open_book_bundle': {
+      const b = books.get(args.id);
+      if (!b) throw new Error('Không tìm thấy sách.');
+      const target = targetOf(args.id);
+      return clone({ book: b, meta: meta(args.id), target, translation: trOf(args.id, target), bookmarks: bookmarks.get(args.id) || [], annotations: annotations.get(args.id) || [] });
     }
     case 'delete_book': for (const k of [...translations.keys()]) if (k.startsWith(args.id + '|')) translations.delete(k); books.delete(args.id); bookTarget.delete(args.id); progress.delete(args.id); bookmarks.delete(args.id); annotations.delete(args.id); return null;
     case 'get_translation': {
@@ -585,6 +598,8 @@ async function importBook(path, skipPackPrompt) {
 let webCancelFlag = false;
 let importCancelFlag = false;
 const mockCovers = new Map();   // id -> data URL
+/** Địa chỉ ảnh bìa (data URL SVG) cho <img>; rỗng nếu chưa có. */
+export function coverUrl(id) { return mockCovers.get(id) || ''; }
 /** Ảnh bìa giả (SVG) cho sách mock có định dạng EPUB/PDF/ảnh. */
 function mockCoverImage(b) {
   const hue = [...b.id].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 360, 7);

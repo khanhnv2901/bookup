@@ -208,6 +208,7 @@ Quy tắc:
 ├─ settings.json
 └─ books\<id>\
    ├─ book.json
+   ├─ meta.json                   (chỉ mục nhỏ suy ra từ book.json + translation.*.json, xem bên dưới)
    ├─ translation.<lang>.json     (nhiều file: một bản dịch mỗi ngôn ngữ đích)
    ├─ prefs.json                  (ngôn ngữ đích riêng của sách; không có = theo quy tắc mặc định)
    ├─ progress.json
@@ -220,6 +221,11 @@ Quy tắc:
 - Ghi file theo kiểu atomic: ghi `*.json.tmp` rồi `rename`.
 - `id` được kiểm tra `[A-Za-z0-9-]+` trước khi ghép đường dẫn (chống path traversal).
 - `list()` sắp xếp theo lần đọc gần nhất (progress.updated_at) rồi ngày nhập.
+- **Chỉ mục `meta.json`** (`MetaFile`): `{ v, stamp, lang, web_keys, meta: BookMeta }`. Chứa phần *nặng* của `BookMeta` (tiêu đề, số chương/đoạn/từ, `chapter_paragraphs`, % từng bản dịch, thông tin web) và khóa URL đã chuẩn hóa của sách web (`web_keys`: link gốc + link từng chương) để `list()` và `find_web_book()` không phải parse `book.json` / `translation.*.json` (hàng MB mỗi cuốn).
+  - Là **bản sao suy ra được**, không bao giờ là nguồn sự thật: mất, hỏng, sai `v` hoặc `stamp` (kích thước + mtime của `book.json`) không khớp thì `index()` dựng lại từ sách rồi ghi lại (**tạo lười** cho sách của bản cũ, và tự lành nếu `book.json` bị sửa ngoài app). Ghi lỗi chỉ in cảnh báo, không làm hỏng việc lưu.
+  - Các đường ghi: `save_book` (dựng lại toàn bộ, tính lại % bản dịch vì số đoạn có thể đổi — truyện web thêm chương), `save_translation` (cập nhật % của đúng ngôn ngữ đó, tính như `fit_to`), `delete_book` (xóa cả thư mục), `move_library` (chép cả `meta.json`; thiếu thì tạo lười ở thư viện mới). Test: `library::index_tests`.
+  - Phần *sống* — `progress` (từ `progress.json`), `target_lang` (từ `prefs.json` + Settings), `cover` (stat `cover.jpg`/`cover.none`) — **không** lưu trong chỉ mục mà đọc/tính lúc cần từ file rất nhỏ, nên đổi tiến độ/ngôn ngữ đích/bìa không cần cập nhật chỉ mục và không thể lệch. `Library::meta_of(id)` trả `BookMeta` của một cuốn; `languages_of(id, settings)` trả ngôn ngữ sách + ngôn ngữ đích mà không đọc sách.
+  - `Library::book_stamp(id)` là dấu vân tay của `book.json`, cũng dùng cho bộ nhớ đệm sách ở `AppState` (§7.2).
 - API key lưu plaintext trong `settings.json` (v1). Ghi rõ trong màn hình Cài đặt.
 
 ### 5.2 Sổ từ vựng (`vocab.rs`, `<root>/vocab.json`)
@@ -418,11 +424,16 @@ Thiết kế và quyết định đầy đủ: [WEB-IMPORT.md](WEB-IMPORT.md). T
 ```rust
 struct AppState {
     library: Library,                 // root = app_data_dir hoặc Library::default_root()
+    books: Arc<BookCache>,            // 3 cuốn gần nhất dạng Arc<Book>
     settings: Mutex<Settings>,
     cancel_translate: AtomicBool,
     cancel_audiobook: AtomicBool,
 }
 ```
+
+- `BookCache` giữ tối đa 3 cuốn `Arc<Book>` mở gần nhất để mở lại / dịch / xuất khỏi đọc và parse lại JSON nhiều MB. Mỗi mục kèm `Library::book_stamp` (kích thước + mtime của `book.json`) lúc đọc: sách bị lưu lại (nhập lại, thêm chương web…) thì dấu vân tay lệch và mục tự bị bỏ; `delete_book` còn gọi `invalidate`. Vì thế không có đường ghi nào phải nhớ vô hiệu.
+- Các command chạm đĩa với sách (`list_books`, `get_book`, `get_translation`, `save_progress`, `delete_book`, `ensure_cover`, `get_cover`, `open_book_bundle`, `get_book_meta`) là `async` và chạy việc nặng trong `spawn_blocking` — command đồng bộ của Tauri chạy trên luồng chính nên đọc JSON hàng MB ở đó làm đứng cửa sổ.
+- **Giao thức `bookup://`** (`register_asynchronous_uri_scheme_protocol`): phục vụ ảnh bìa tại đường dẫn `/cover/<id>` (200 `image/jpeg`, 404 nếu không có). Địa chỉ theo nền tảng: Windows/Android (WebView2) `http://bookup.localhost/cover/<id>`, macOS/Linux `bookup://localhost/cover/<id>`; `api.coverUrl()` chọn theo `navigator.userAgent` và `<img>` tự thử dạng còn lại một lần nếu lỗi. Đã kiểm trên Windows/WebView2 (200, `<img>` nạp được); macOS/Linux chưa kiểm trực tiếp. UI không còn giữ data URL base64 của bìa.
 
 ### 7.3 Hợp đồng command (frontend gọi `window.__TAURI__.core.invoke(name, args)`)
 
@@ -450,20 +461,22 @@ Tất cả trả `Result<T, String>` (thông điệp lỗi tiếng Việt, đọ
 | `component_cancel` | – | `()` | Hủy tải đang chạy (giữ file `.part` để tiếp tục) |
 | `component_remove` | `id` | `number` (byte giải phóng) | `voice-vieneu` xóa cả cache mô hình; giữ giọng nhân bản |
 | `first_run` | – | `boolean` | `true` khi chưa có `settings.json` → UI hiện wizard (DISTRIBUTION §5) |
-| `list_books` | – | `BookMeta[]` | |
+| `list_books` | – | `BookMeta[]` | Đọc từ chỉ mục `meta.json` (§5), không parse sách |
+| `get_book_meta` | `id` | `BookMeta` | Một cuốn (hộp Xuất dùng, thay cho `list_books` + lọc) |
+| `open_book_bundle` | `id` | `{ book, meta, target, translation, bookmarks, annotations }` | Mở sách trong một lần gọi (thay cho `list_books` + `get_book` + `get_book_target` + `get_translation` + `list_bookmarks` + `list_annotations`); sách lấy từ `BookCache` |
 | `pick_book_file` | – | `string \| null` | Hộp thoại mở, filter theo `SUPPORTED_EXTENSIONS` |
 | `pick_folder` | – | `string \| null` | Thư mục ảnh |
 | `import_book` | `path`, `skipPackPrompt?` | `BookMeta` | `spawn_blocking`; emit `import-progress`. Lưu bìa (`cover.jpg`) sau khi lưu sách. Bị `import_cancel` thì trả lỗi `Đã hủy nhập sách.` và không lưu gì |
 | `import_cancel` | – | `()` | Đặt cờ hủy; `import_file_cancellable` kiểm tra giữa các trang OCR (PDF scan, thư mục ảnh) |
 | `touch_book` | `id`, `mode?` (`read`\|`listen`) | `()` | Ghi `opened_at` (+ `mode`) vào `progress.json`; UI gọi khi mở sách và khi rời trình đọc |
-| `get_cover` | `id` | `string \| null` | Ảnh bìa đã lưu, dạng data URL JPEG |
-| `ensure_cover` | `id` | `string \| null` | Sách cũ chưa có bìa: tạo từ file gốc (EPUB: ảnh bìa trong OPF; PDF: render trang 1; ảnh) rồi trả; không lấy được thì ghi `cover.none` |
+| `get_cover` | `id` | `string \| null` | Ảnh bìa dạng data URL JPEG (còn giữ cho tương thích; UI dùng `bookup://`) |
+| `ensure_cover` | `id` | `boolean` | Sách cũ chưa có bìa: tạo từ file gốc (EPUB: ảnh bìa trong OPF; PDF: render trang 1; ảnh); `true` = có bìa (UI nạp qua `bookup://`); không lấy được thì ghi `cover.none` |
 | `get_book` | `id` | `Book` | |
 | `delete_book` | `id` | `()` | Frontend tự hỏi xác nhận trước |
 | `get_translation` | `id`, `lang?` | `Translation` | `lang` mặc định = ngôn ngữ đích hiện hành của sách; chưa dịch → bản rỗng |
 | `get_book_target` | `id` | `string` | Ngôn ngữ đích hiện hành (riêng hoặc theo quy tắc mặc định) |
 | `set_book_target` | `id`, `lang?` | `string` | Đặt đích riêng cho sách (`lang` rỗng = theo quy tắc mặc định); từ chối đích trùng ngôn ngữ sách; trả đích hiện hành |
-| `translate_chapter` | `id`, `chapter`, `lang?` | `Translation` (toàn bộ, đã cập nhật) | Chỉ dịch đoạn còn `None`; emit `translate-progress` |
+| `translate_chapter` | `id`, `chapter`, `lang?` | `Translation` (toàn bộ, đã cập nhật) | Chỉ dịch đoạn còn `None`; emit `translate-progress` (kèm delta, §7.4) |
 | `translate_book` | `id`, `lang?` | `()` | Chạy nền (`tauri::async_runtime::spawn`), tuần tự từng chương; emit `translate-progress`, kết thúc emit `translate-done { bookId, ok, error? }` |
 | `cancel_translation` | – | `()` | Đặt cờ; dừng sau lô hiện tại |
 | `tts_speak` | `text`, `voice?`, `lang?` | `{ mime: "audio/wav", base64 }` | `voice` rỗng → giọng của `lang` trong `tts_voices`. Thiếu thành phần → lỗi `need-component:<id>:<msg>` |
@@ -508,7 +521,7 @@ Tất cả trả `Result<T, String>` (thông điệp lỗi tiếng Việt, đọ
 | Event | Payload |
 |-------|---------|
 | `import-progress` | `{ stage, current, total, message }` |
-| `translate-progress` | `{ bookId, chapter, done, total, message }` (done/total tính theo đoạn của toàn phiên dịch) |
+| `translate-progress` | `{ bookId, chapter, done, total, message, items? }` (done/total tính theo đoạn của toàn phiên dịch). `items` = các đoạn vừa dịch ở lô đó: `[[chỉ số đoạn, bản dịch], …]`, tiêu đề chương là chỉ số `-1`; UI vá thẳng vào bản dịch đang mở nên không còn tải lại cả bản dịch mỗi 2,5 giây (chỉ tải một lần khi `translate-done`, phòng khi mở sách giữa chừng) |
 | `translate-done` | `{ bookId, ok, error? }` |
 | `audiobook-progress` | `{ bookId, chapter, total, message }` |
 | `audiobook-done` | `{ bookId, ok, path?, error? }` |
@@ -524,8 +537,10 @@ Tất cả trả `Result<T, String>` (thông điệp lỗi tiếng Việt, đọ
 
 1. Lấy `Book`, `Translation` (load + `fit_to`).
 2. Gom `(index, text)` các đoạn `None`; nếu `chapter_titles[c]` là None thì chèn tiêu đề làm phần tử đầu (index đặc biệt).
-3. `make_batches` → với từng lô: kiểm tra cờ hủy → `translate_batch` → ghi vào Translation → `save_translation` → emit progress.
+3. `make_batches` → với từng lô: kiểm tra cờ hủy → `translate_batch` → ghi vào Translation → emit delta + progress → **ghi file gộp**.
 4. Trả Translation mới.
+
+Ghi file (`translate_chapter_stream`): mỗi lô ghi lại cả `translation.<lang>.json` thì dịch truyện dài tốn O(số lô × kích thước bản dịch). Nên app ghi tối đa mỗi 3 giây một lần, cộng một lần ghi cuối khi hết chương, bị hủy hoặc lỗi (lỗi của chính việc dịch được ưu tiên báo). Việc ghi chạy trong `spawn_blocking` trên bản sao của `Translation`. Tắt app/mất điện giữa chừng chỉ mất tối đa các lô trong khoảng 3 giây cuối. `translate_chapter` (CLI, test) giữ hành vi cũ: ghi sau mỗi lô.
 
 ---
 

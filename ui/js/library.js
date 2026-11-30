@@ -1,5 +1,5 @@
 // Màn hình Thư viện + hộp tiến độ nhập + hộp thoại Xuất.
-import { api } from './api.js';
+import { api, isMock } from './api.js';
 import { state, emit, on, langVi } from './state.js';
 import { h, clear, icon, toast, toastError, errMsg, splitError, copyText, confirmBox, fmtNum, hash, store, debounce, isTyping, $ } from './util.js';
 import { topbar } from './chrome.js';
@@ -116,6 +116,7 @@ function toolbar() {
   const chips = h('div', { class: 'chips', role: 'group', 'aria-label': 'Lọc sách' });
   for (const [key, label, fn] of FILTERS) {
     const n = all.filter(fn).length;
+    if (n === 0 && key !== fFilter && ['translated', 'web', 'ocr'].includes(key)) continue;   // chip tùy chọn rỗng: ẩn cho gọn một hàng
     chips.append(h('button', { class: 'chip', type: 'button', 'aria-pressed': String(key === fFilter), 'data-filter': key, onclick: () => {
       fFilter = key; store.set('lib.filter', key);
       chips.querySelectorAll('.chip').forEach((c) => c.setAttribute('aria-pressed', String(c.dataset.filter === key)));
@@ -150,7 +151,11 @@ function paintResults() {
   const list = filtered();
   const total = state.books.length;
   const count = $('#lib-count');
-  if (count) count.textContent = list.length === total ? `${total} cuốn` : `${list.length}/${total} cuốn`;
+  if (count) {
+    const filtering = !!query.trim() || fFilter !== 'all';
+    count.hidden = !filtering;
+    count.textContent = filtering ? `${list.length}/${total} cuốn` : '';
+  }
   clear(host);
   if (!list.length) {
     const searching = query.trim() || fFilter !== 'all';
@@ -287,17 +292,21 @@ function hintFor(msg) {
   return 'Kiểm tra file còn nguyên vẹn, không bị khóa mật khẩu, rồi thử lại.';
 }
 
+const MONO_STOP = new Set(['on', 'of', 'in', 'to', 'at', 'a', 'an', 'the', 'and', 'or', 'for', 'by', 'with', 'from', 'và', 'của', 'ở', 'về', 'là', 'cho', 'với', 'trong', 'những', 'các', 'một']);
+const CJK_RE = /[㐀-鿿぀-ヿ가-힯]/;
 /** Chữ cái đầu của tên sách: 2 chữ (từ đầu + từ thứ hai), hoặc 1 chữ với tiếng Trung/Nhật/Hàn và tên một từ. */
 export function monogram(title) {
-  const words = String(title || '').replace(/[^\p{L}\p{N}\s]/gu, ' ').trim().split(/\s+/).filter(Boolean);
-  if (!words.length) return '?';
-  const first = [...words[0]][0];
-  if (words.length === 1 || /[㐀-鿿぀-ヿ가-힯]/.test(first)) return first.toLocaleUpperCase('vi');
-  return (first + [...words[1]][0]).toLocaleUpperCase('vi');
+  const all = String(title || '').replace(/[^\p{L}\p{N}\s]/gu, ' ').trim().split(/\s+/).filter(Boolean);
+  if (!all.length) return '?';
+  // chữ thứ hai bỏ qua từ ngắn / stop-word ("Notes on Quiet Mornings" → NQ)
+  const rest = all.slice(1).filter((w) => w.length > 1 && !MONO_STOP.has(w.toLocaleLowerCase('vi')));
+  const first = [...all[0]][0];
+  if (!rest.length || CJK_RE.test(first)) return first.toLocaleUpperCase('vi');
+  return (first + [...rest[0]][0]).toLocaleUpperCase('vi');
 }
 
 // Bìa ảnh thật: nạp khi thẻ lọt vào màn hình; sách cũ chưa có bìa thì tạo dần, từng cuốn một.
-const coverCache = new Map();   // id -> data URL | null
+const coverCache = new Map();   // id -> có bìa không (ảnh nạp qua bookup://, không giữ dữ liệu ảnh)
 const ensureQ = [];
 let ensuring = false;
 const io = typeof IntersectionObserver === 'function'
@@ -310,26 +319,26 @@ const io = typeof IntersectionObserver === 'function'
   }, { rootMargin: '300px' })
   : null;
 
-function setCoverImg(el, url) {
+function setCoverImg(el, id) {
   if (el.querySelector('img')) return;
   el.classList.add('has-img');
-  el.prepend(h('img', { class: 'cover-img', src: url, alt: '', decoding: 'async', draggable: 'false' }));
+  let alt = false;
+  const img = h('img', { class: 'cover-img', src: api.coverUrl(id), alt: '', loading: 'lazy', decoding: 'async', draggable: 'false' });
+  img.addEventListener('error', () => {
+    // Thử dạng địa chỉ của nền tảng khác một lần rồi mới bỏ (giữ monogram).
+    if (!alt && !isMock) { alt = true; img.src = api.coverUrl(id, true); return; }
+    img.remove(); el.classList.remove('has-img');
+  });
+  el.prepend(img);
 }
 
-async function loadCover(el) {
+function loadCover(el) {
   const b = el._book;
   if (!b) return;
   const hit = coverCache.get(b.id);
-  if (hit !== undefined) { if (hit) setCoverImg(el, hit); return; }
-  if (b.cover === false) { coverCache.set(b.id, null); return; }
-  if (b.cover === true) {
-    try {
-      const url = await api.getCover(b.id);
-      coverCache.set(b.id, url || null);
-      if (url) setCoverImg(el, url);
-    } catch { /* giữ monogram */ }
-    return;
-  }
+  if (hit !== undefined) { if (hit) setCoverImg(el, b.id); return; }
+  if (b.cover === false) { coverCache.set(b.id, false); return; }
+  if (b.cover === true) { coverCache.set(b.id, true); setCoverImg(el, b.id); return; }
   ensureQ.push(el);
   pumpEnsure();
 }
@@ -341,13 +350,13 @@ async function pumpEnsure() {
     const el = ensureQ.shift();
     const b = el._book;
     if (state.view !== 'library') { ensureQ.length = 0; break; }   // rời thư viện: bỏ hàng đợi, vào lại sẽ tự nạp
-    if (!el.isConnected || coverCache.has(b.id)) { if (coverCache.get(b.id)) setCoverImg(el, coverCache.get(b.id)); continue; }
+    if (!el.isConnected || coverCache.has(b.id)) { if (el.isConnected && coverCache.get(b.id)) setCoverImg(el, b.id); continue; }
     try {
-      const url = await api.ensureCover(b.id);
-      coverCache.set(b.id, url || null);
-      b.cover = !!url;
-      if (url) setCoverImg(el, url);
-    } catch { coverCache.set(b.id, null); }
+      const ok = !!(await api.ensureCover(b.id));
+      coverCache.set(b.id, ok);
+      b.cover = ok;
+      if (ok) setCoverImg(el, b.id);
+    } catch { coverCache.set(b.id, false); }
     await new Promise((r) => setTimeout(r, 150));   // nghỉ giữa các cuốn để máy không bị treo
   }
   ensuring = false;
@@ -380,7 +389,12 @@ function card(b) {
       e.stopPropagation();
       const wasOpen = !menu.hidden;
       closeMenus();
-      if (!wasOpen) { menu.hidden = false; e.currentTarget.setAttribute('aria-expanded', 'true'); }
+      if (!wasOpen) {
+        menu.hidden = false; menu.classList.remove('up'); e.currentTarget.setAttribute('aria-expanded', 'true');
+        // sát mép dưới cửa sổ / khung cuộn: mở lên trên
+        const r = menu.getBoundingClientRect(), body = document.querySelector('.lib-body'), lim = Math.min(window.innerHeight, body ? body.getBoundingClientRect().bottom : window.innerHeight);
+        if (r.bottom > lim - 8) menu.classList.add('up');
+      }
     } }, icon('more')), menu);
   menu.append(...[
     h('button', { onclick: (e) => { e.stopPropagation(); open(b); } }, icon('book'), 'Đọc'),
