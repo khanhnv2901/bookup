@@ -5,7 +5,7 @@ import {
   targetLang, originalLang, LANGS, langNative, langVi,
 } from './state.js';
 import { h, clear, icon, toast, toastError, errMsg, splitError, debounce, store, $ } from './util.js';
-import { themeButton, disguiseMenu, skinList } from './chrome.js';
+import { THEMES, applyTheme, dropdown, skinList } from './chrome.js';
 import { openExportDialog } from './exportdlg.js';
 import { togglePlayer, isPlayerOpen, closePlayer, listenParagraph, listenState } from './player.js';
 
@@ -84,12 +84,15 @@ export function renderReader(el, opts = {}) {
   host = el;
   clear(el);
   if (!state.book) { el.append(h('div', { class: 'empty' }, 'Chưa mở sách nào.')); return; }
-  el.append(h('div', { id: 'rd-tools' }), h('div', { id: 'rd-prog' }),
+  for (const k of Object.keys(T)) delete T[k];
+  buildTools();
+  T.bar.id = 'rd-tools';
+  el.append(T.bar,
     h('div', { class: 'reader-main' },
       h('nav', { class: 'toc' + (state.tocOpen ? '' : ' collapsed'), id: 'rd-toc', 'aria-label': 'Mục lục' }),
       h('div', { class: 'read-scroll', id: 'rd-scroll' }, h('div', { class: 'read-col', id: 'rd-col' }),
         h('div', { class: 'follow-wrap' }, h('button', { id: 'rd-follow', class: 'follow-btn', type: 'button', hidden: true, onclick: () => { detached = false; markActive(state.activePara, true); } }, icon('headphones', 15), 'Về đoạn đang đọc')))));
-  paintTools(); paintToc(); paintProgress();
+  paintToc();
   detached = false;
   bindUserScroll($('#rd-scroll'));
   paintChapter(opts.scrollTo ?? visiblePara, false, true);
@@ -120,51 +123,152 @@ on('player-state', (ls) => {
 
 function busyTranslating() { return chapterBusy || (state.translating && state.translating.bookId === state.book?.id); }
 
-function paintTools() {
-  const t = $('#rd-tools');
-  if (!t) return;
-  const b = state.book;
-  const modeSeg = h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Chế độ xem' },
-    [['original', 'Gốc'], ['translated', langNative(targetLang())], ['bilingual', 'Song ngữ']].map(([k, l]) =>
-      h('button', { class: state.mode === k ? 'on' : '', role: 'radio', 'aria-checked': String(state.mode === k), onclick: () => setMode(k) }, l)));
-  const busy = busyTranslating();
-  const tl = langVi(targetLang());
-  const langSel = h('select', { class: 'lang-sel', 'aria-label': 'Ngôn ngữ đích', title: 'Dịch sang ngôn ngữ nào (nhớ riêng cho cuốn này)', disabled: busy, onchange: (e) => changeTarget(e.target.value) },
-    LANGS.filter(([k]) => k !== originalLang()).map(([k, , vi]) => h('option', { value: k, selected: k === targetLang() }, `Đích: ${vi}`)));
-  const trChap = h('button', { class: 'btn', disabled: busy, title: `Dịch các đoạn còn thiếu của chương đang đọc sang ${tl}`, onclick: translateCurrent },
-    chapterBusy ? h('span', { class: 'spinner' }) : icon('globe'), `Dịch chương này sang ${tl}`);
-  const trBook = h('button', { class: 'btn', disabled: busy, onclick: translateAll },
-    state.translating ? h('span', { class: 'spinner' }) : icon('globe'), `Dịch cả sách sang ${tl}`);
-  const dm = h('span');
-  skinList().then((l) => dm.replaceWith(disguiseMenu(l)));
-  t.replaceChildren(h('div', { class: 'reader-tools' },
-    h('button', { class: 'btn', onclick: () => { flushProgress(); emit('goto', { view: 'library' }); } }, icon('back'), 'Thư viện'),
-    h('button', { class: 'btn btn-icon' + (state.tocOpen ? ' on' : ''), title: 'Mục lục', 'aria-label': 'Bật/tắt mục lục', onclick: toggleToc }, icon('list')),
-    h('div', { class: 'title', title: b.title }, b.title),
-    modeSeg, langSel, trChap, trBook,
-    h('div', { class: 'spacer' }),
-    h('div', { class: 'tool-group' },
-      h('button', { class: 'btn btn-icon', title: 'Giảm cỡ chữ', 'aria-label': 'Giảm cỡ chữ', onclick: () => fontStep(-1) }, h('span', { style: { fontSize: '13px', fontWeight: 600 } }, 'A-')),
-      h('button', { class: 'btn btn-icon', title: 'Tăng cỡ chữ', 'aria-label': 'Tăng cỡ chữ', onclick: () => fontStep(1) }, h('span', { style: { fontSize: '17px', fontWeight: 600 } }, 'A+')),
-      themeButton()),
-    h('button', { id: 'btn-listen', class: 'btn' + (isPlayerOpen() ? ' on' : ''), title: 'Sách nói', onclick: () => { togglePlayer(); paintTools(); } }, icon('headphones'), 'Nghe'),
-    h('button', { class: 'btn', onclick: () => openExportDialog(b.id, b.title) }, icon('download'), 'Xuất…'),
-    dm,
-    h('button', { class: 'btn btn-icon', title: 'Cài đặt', 'aria-label': 'Cài đặt', onclick: () => emit('goto', { view: 'settings' }) }, icon('gear'))));
+// ---------- thanh công cụ (một hàng, dựng một lần; syncTools() cập nhật tại chỗ để popover đang mở không bị đóng) ----------
+const T = {};   // tham chiếu phần tử của thanh công cụ
+const COL_WIDTHS = { narrow: ['Hẹp', 620], medium: ['Vừa', 740], wide: ['Rộng', 920] };
+const LINE_HEIGHTS = [['Gọn', 1.6], ['Vừa', 1.8], ['Thoáng', 2.1]];
+
+function segBtn(label, on, fn, extra = {}) {
+  return h('button', { type: 'button', class: on ? 'on' : '', role: 'radio', 'aria-checked': String(on), onclick: fn, ...extra }, label);
 }
 
-function paintProgress() {
-  const el = $('#rd-prog');
-  if (!el) return;
-  const tr = state.translating;
-  if (!tr || tr.bookId !== state.book?.id) { el.replaceChildren(); return; }
-  const pct = tr.total ? Math.round((tr.done / tr.total) * 100) : 0;
-  el.replaceChildren(h('div', { class: 'progress-line' },
-    h('span', { class: 'spinner' }), h('b', null, `Đang dịch cả sách ${pct}%`),
-    h('div', { class: 'bar' }, h('i', { style: { width: pct + '%' } })),
-    h('span', { class: 'msg' }, tr.message || ''),
-    h('button', { class: 'btn btn-sm', onclick: () => api.cancelTranslation().catch((e) => toastError('Không hủy được', e)) }, icon('stop', 13), 'Hủy')));
+function buildTools() {
+  const b = state.book;
+  T.seg = h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Chế độ xem' });
+
+  // --- Dịch ▾ ---
+  T.trBtn = h('button', { class: 'btn', type: 'button', title: 'Dịch sách' });
+  T.trPop = h('div', { class: 'menu pop pop-tr', hidden: true, role: 'group', 'aria-label': 'Dịch' });
+  const trWrap = h('div', { class: 'menu-wrap' }, T.trBtn, T.trPop);
+  T.trDd = dropdown(T.trBtn, T.trPop, trWrap, { kind: 'dialog' });
+
+  // --- Aa ▾ ---
+  T.aaBtn = h('button', { class: 'btn', type: 'button', title: 'Giao diện đọc: cỡ chữ, màu nền, giãn dòng, độ rộng cột' }, h('b', { class: 'aa' }, 'Aa'), ' ▾');
+  T.aaPop = h('div', { class: 'menu pop pop-aa', hidden: true, role: 'group', 'aria-label': 'Giao diện đọc' });
+  const aaWrap = h('div', { class: 'menu-wrap' }, T.aaBtn, T.aaPop);
+  T.aaDd = dropdown(T.aaBtn, T.aaPop, aaWrap, { kind: 'dialog' });
+  buildAaPop();
+
+  T.listen = h('button', { id: 'btn-listen', class: 'btn', type: 'button', title: 'Sách nói', onclick: () => { togglePlayer(); syncTools(); } }, icon('headphones'), h('span', { class: 'lbl' }, 'Nghe'));
+
+  // --- ⋮ ---
+  T.moreBtn = h('button', { class: 'btn btn-icon', type: 'button', title: 'Thêm', 'aria-label': 'Thêm' }, icon('more'));
+  T.moreMenu = h('div', { class: 'menu', hidden: true, role: 'menu', 'aria-label': 'Thêm' });
+  const moreWrap = h('div', { class: 'menu-wrap' }, T.moreBtn, T.moreMenu);
+  T.moreDd = dropdown(T.moreBtn, T.moreMenu, moreWrap);
+  const item = (ico, label, fn, hint) => h('button', { role: 'menuitem', type: 'button', onclick: () => { T.moreDd.close(); fn(); } }, icon(ico, 16), h('span', { class: 'grow' }, label), hint ? h('kbd', null, hint) : null);
+  T.skinSub = h('div', { class: 'submenu', hidden: true });
+  T.skinBtn = h('button', { role: 'menuitem', type: 'button', 'aria-expanded': 'false', onclick: () => {
+    T.skinSub.hidden = !T.skinSub.hidden; T.skinBtn.setAttribute('aria-expanded', String(!T.skinSub.hidden));
+  } }, icon('mask', 16), h('span', { class: 'grow' }, 'Ngụy trang'), h('span', { class: 'chev', 'aria-hidden': 'true' }, '▸'));
+  skinList().then((l) => {
+    l.forEach((s) => T.skinSub.append(h('button', { role: 'menuitem', type: 'button', onclick: () => { T.moreDd.close(); emit('skin-enter', { id: s.id }); } }, s.label)));
+    T.skinSub.append(h('div', { class: 'menu-label' }, 'Phím sếp: F12, hoặc ` khi không đang gõ chữ · Chuyển skin: Ctrl+Shift+D · Thoát: Esc'));
+  });
+  T.moreMenu.append(
+    item('download', 'Xuất…', () => openExportDialog(b.id, b.title)),
+    T.skinBtn, T.skinSub,
+    h('hr'),
+    item('gear', 'Cài đặt', () => emit('goto', { view: 'settings' })));
+
+  T.title = h('div', { class: 'title', title: b.title }, b.title);
+  T.tocBtn = h('button', { class: 'btn btn-icon', type: 'button', title: 'Mục lục', 'aria-label': 'Bật/tắt mục lục', 'aria-pressed': String(state.tocOpen), onclick: toggleToc }, icon('list'));
+  T.bar = h('div', { class: 'reader-tools' },
+    h('button', { class: 'btn', type: 'button', title: 'Về thư viện', onclick: () => { flushProgress(); emit('goto', { view: 'library' }); } }, icon('back'), h('span', { class: 'lbl' }, 'Thư viện')),
+    T.tocBtn, T.title,
+    h('span', { class: 'sep', 'aria-hidden': 'true' }), T.seg, trWrap,
+    h('span', { class: 'sep', 'aria-hidden': 'true' }), aaWrap, T.listen, moreWrap);
+  syncTools();
 }
+
+/** Nội dung popover Aa: dựng một lần, đánh dấu lựa chọn hiện hành bằng syncAa(). */
+function buildAaPop() {
+  const row = (label, ...kids) => h('div', { class: 'pop-row' }, h('div', { class: 'pop-lbl' }, label), ...kids);
+  T.fontVal = h('span', { class: 'font-val', 'aria-live': 'polite' });
+  T.themeSeg = h('div', { class: 'seg seg-theme', role: 'radiogroup', 'aria-label': 'Màu nền' });
+  T.lhSeg = h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Giãn dòng' });
+  T.wSeg = h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Độ rộng cột' });
+  T.biSeg = h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Song ngữ' });
+  T.aaPop.append(
+    row('Cỡ chữ', h('div', { class: 'stepper' },
+      h('button', { class: 'btn btn-icon', type: 'button', title: 'Giảm cỡ chữ', 'aria-label': 'Giảm cỡ chữ', onclick: () => fontStep(-1) }, h('b', { style: { fontSize: '13px' } }, 'A−')),
+      T.fontVal,
+      h('button', { class: 'btn btn-icon', type: 'button', title: 'Tăng cỡ chữ', 'aria-label': 'Tăng cỡ chữ', onclick: () => fontStep(1) }, h('b', { style: { fontSize: '17px' } }, 'A+')))),
+    row('Màu nền', T.themeSeg), row('Giãn dòng', T.lhSeg), row('Độ rộng cột', T.wSeg), row('Song ngữ', T.biSeg));
+  syncAa();
+}
+
+const THEME_ICON = { light: 'sun', sepia: 'page', dark: 'moon' };
+function syncAa() {
+  if (!T.fontVal) return;
+  T.fontVal.textContent = `${state.fontSize} px`;
+  T.themeSeg.replaceChildren(...THEMES.map(([k, l]) => segBtn([icon(THEME_ICON[k], 15), l, state.theme === k ? h('span', { class: 'tick', 'aria-hidden': 'true' }, '✓') : null], state.theme === k, () => { applyTheme(k); syncAa(); })));
+  T.lhSeg.replaceChildren(...LINE_HEIGHTS.map(([l, v]) => segBtn(l, state.lineHeight === v, () => setLineHeight(v))));
+  T.wSeg.replaceChildren(...Object.entries(COL_WIDTHS).map(([k, [l]]) => segBtn(l, state.colWidth === k, () => setColWidth(k))));
+  T.biSeg.replaceChildren(segBtn('Chồng', state.biLayout === 'stack', () => setBiLayout('stack'), { title: 'Gốc ở trên, bản dịch ngay bên dưới' }),
+    segBtn('Hai cột', state.biLayout === 'cols', () => setBiLayout('cols'), { title: 'Gốc bên trái, bản dịch bên phải (cửa sổ từ 1150px)' }));
+}
+
+function applyReadPrefs() {
+  const col = $('#rd-col');
+  if (!col) return;
+  col.style.fontSize = state.fontSize + 'px';
+  col.style.setProperty('--rd-lh', String(state.lineHeight));
+  col.style.setProperty('--rd-w', (COL_WIDTHS[state.colWidth] || COL_WIDTHS.medium)[1] + 'px');
+  col.classList.toggle('bi-cols', state.biLayout === 'cols');
+}
+function setLineHeight(v) { state.lineHeight = v; store.set('lineHeight', v); applyReadPrefs(); syncAa(); }
+function setColWidth(k) { state.colWidth = k; store.set('colWidth', k); applyReadPrefs(); syncAa(); }
+function setBiLayout(k) { state.biLayout = k; store.set('biLayout', k); applyReadPrefs(); syncAa(); }
+
+/** Phần trăm đã dịch của cả sách (theo đoạn) cho ngôn ngữ đích hiện hành. */
+function transStats() {
+  let done = 0; let total = 0;
+  state.book.chapters.forEach((c, ci) => { const t = chapterTranslated(ci); c.paragraphs.forEach((_, i) => { total++; if (t[i]) done++; }); });
+  return { done, total, pct: total ? Math.round((done / total) * 100) : 0 };
+}
+
+function syncTrans() {
+  if (!T.trPop || !state.book) return;
+  const busy = busyTranslating();
+  const tl = langVi(targetLang());
+  const { done, total, pct } = transStats();
+  const tr = state.translating && state.translating.bookId === state.book.id ? state.translating : null;
+  const sel = h('select', { class: 'lang-sel', id: 'rd-lang', 'aria-label': 'Dịch sang ngôn ngữ nào', title: 'Nhớ riêng cho cuốn này', disabled: busy, onchange: (e) => changeTarget(e.target.value) },
+    LANGS.filter(([k]) => k !== originalLang()).map(([k, , vi]) => h('option', { value: k, selected: k === targetLang() }, vi[0].toUpperCase() + vi.slice(1))));
+  const bpct = tr && tr.total ? Math.round((tr.done / tr.total) * 100) : 0;
+  const what = tr?.single || (chapterBusy && !tr) ? 'Đang dịch chương này' : 'Đang dịch cả sách';
+  // Giữ focus nếu người dùng đang ở trong popover (vd vừa bấm "Dịch chương này" rồi nút bị vô hiệu).
+  const hadFocus = T.trPop.contains(document.activeElement);
+  T.trPop.replaceChildren(...[
+    h('div', { class: 'pop-row' }, h('label', { class: 'pop-lbl', for: 'rd-lang' }, 'Dịch sang'), sel),
+    h('div', { class: 'pop-btns' },
+      h('button', { class: 'btn', type: 'button', disabled: busy, onclick: () => translateCurrent() }, chapterBusy ? h('span', { class: 'spinner' }) : icon('globe', 16), 'Dịch chương này'),
+      h('button', { class: 'btn', type: 'button', disabled: busy, onclick: translateAll }, state.translating && !state.translating.single ? h('span', { class: 'spinner' }) : icon('globe', 16), 'Dịch cả sách')),
+    h('div', { class: 'pop-stat' },
+      h('div', { class: 'bar', role: 'progressbar', 'aria-label': `Đã dịch sang ${tl}`, 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(pct) }, h('i', { style: { width: pct + '%' } })),
+      h('span', null, `Đã dịch ${pct}% (${done}/${total} đoạn) sang ${tl}`)),
+    busy ? h('div', { class: 'pop-busy', role: 'status' },
+      h('span', { class: 'spinner' }),
+      h('span', { class: 'grow' }, `${what}${tr?.total ? ` ${bpct}%` : '…'}${tr?.message ? ' · ' + tr.message : ''}`),
+      h('button', { class: 'btn btn-sm', type: 'button', id: 'rd-cancel-tr', onclick: () => api.cancelTranslation().catch((e) => toastError('Không hủy được', e)) }, icon('stop', 13), 'Hủy')) : null].filter(Boolean));
+  if (hadFocus && !T.trPop.contains(document.activeElement)) (T.trPop.querySelector('#rd-cancel-tr') || T.trBtn).focus();
+  const label = busy ? (tr?.total ? `Dịch ${bpct}%` : 'Đang dịch') : 'Dịch';
+  T.trBtn.replaceChildren(busy ? h('span', { class: 'spinner' }) : icon('globe'), h('span', { class: 'lbl' }, `${label} ▾`));
+  T.trBtn.classList.toggle('on', busy);
+  T.trBtn.setAttribute('aria-label', `${label}. Mở bảng dịch`);
+}
+
+function syncTools() {
+  if (!T.bar) return;
+  T.seg.replaceChildren(...[['original', 'Gốc'], ['translated', langNative(targetLang())], ['bilingual', 'Song ngữ']].map(([k, l]) => segBtn(l, state.mode === k, () => setMode(k))));
+  T.listen.classList.toggle('on', isPlayerOpen());
+  T.tocBtn.classList.toggle('on', state.tocOpen);
+  T.tocBtn.setAttribute('aria-pressed', String(state.tocOpen));
+  syncTrans();
+}
+const paintTools = syncTools;
+const paintProgress = syncTrans;
 
 function paintToc() {
   const el = $('#rd-toc');
@@ -180,20 +284,19 @@ function toggleToc() {
   state.tocOpen = !state.tocOpen;
   store.set('tocOpen', state.tocOpen);
   $('#rd-toc')?.classList.toggle('collapsed', !state.tocOpen);
-  paintTools();
+  syncTools();
 }
 
 function fontStep(d) {
   state.fontSize = Math.max(13, Math.min(32, state.fontSize + d));
   store.set('fontSize', state.fontSize);
-  const col = $('#rd-col');
-  if (col) col.style.fontSize = state.fontSize + 'px';
+  applyReadPrefs(); syncAa();
 }
 
 function paintChapter(scrollTo = 0, toTop = false, instant = false) {
   const col = $('#rd-col');
   if (!col) return;
-  col.style.fontSize = state.fontSize + 'px';
+  applyReadPrefs();
   const ci = state.chapter;
   const orig = chapterOriginal(ci);
   const tr = chapterTranslated(ci);
