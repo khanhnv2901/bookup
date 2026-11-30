@@ -670,6 +670,49 @@ pub fn save_progress(state: State<'_, AppState>, id: String, chapter: usize, par
     state.library.save_progress(&id, chapter, paragraph).map_err(aerr)
 }
 
+// ---------- đánh dấu trang ----------
+
+#[tauri::command]
+pub fn list_bookmarks(state: State<'_, AppState>, id: String) -> Vec<bookup_core::model::Bookmark> {
+    state.library.load_bookmarks(&id)
+}
+
+/// Bật/tắt đánh dấu ở đoạn; trả danh sách đánh dấu mới của sách.
+#[tauri::command]
+pub fn toggle_bookmark(
+    state: State<'_, AppState>,
+    id: String,
+    chapter: usize,
+    paragraph: usize,
+    snippet: String,
+) -> Res<Vec<bookup_core::model::Bookmark>> {
+    state.library.toggle_bookmark(&id, chapter, paragraph, &snippet).map_err(aerr)
+}
+
+/// Xuất danh sách đánh dấu ra file Markdown (hộp thoại lưu). Trả đường dẫn, hoặc None nếu người dùng bỏ qua.
+#[tauri::command]
+pub async fn export_bookmarks(app: AppHandle, state: State<'_, AppState>, id: String) -> Res<Option<String>> {
+    let book = state.library.load_book(&id).map_err(aerr)?;
+    if state.library.load_bookmarks(&id).is_empty() {
+        return Err("Sách này chưa có đánh dấu nào.".into());
+    }
+    let md = state.library.bookmarks_markdown(&book);
+    let name = format!("{} - danh dau.md", safe_name(&book.title));
+    let picked = tokio::task::spawn_blocking(move || {
+        app.dialog()
+            .file()
+            .set_file_name(name)
+            .add_filter("Markdown", &["md"])
+            .blocking_save_file()
+            .and_then(|f| f.into_path().ok())
+    })
+    .await
+    .map_err(join_err)?;
+    let Some(path) = picked else { return Ok(None) };
+    std::fs::write(&path, md).map_err(|e| format!("Không ghi được file: {e}"))?;
+    Ok(Some(path.to_string_lossy().into_owned()))
+}
+
 // ---------- dịch ----------
 
 /// Ngôn ngữ đích cần dùng: tham số do UI truyền (nếu có) > lựa chọn riêng của sách > quy tắc mặc định.

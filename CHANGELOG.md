@@ -5,6 +5,13 @@ Ghi chú của mục khớp với phiên bản được dùng làm nội dung Re
 
 ## [Chưa phát hành]
 
+### Mới
+- **Màn Đọc gọn hơn**: thanh công cụ một hàng (← Thư viện, ☰, tên sách, Gốc/Dịch/Song ngữ, Dịch ▾, Aa ▾, Nghe, ⋮), vẫn vừa một hàng ở cửa sổ 900px. Dịch ▾ gom ngôn ngữ đích, dịch chương/cả sách, % đã dịch và nút Hủy; Aa ▾ gom cỡ chữ, màu nền, giãn dòng, độ rộng cột.
+- **Song ngữ hai cột** (cửa sổ từ 1150px): gốc bên trái, bản dịch bên phải, từng cặp đoạn thẳng hàng.
+- **Tìm trong sách** (Ctrl+F): tìm cả sách, gõ không dấu vẫn ra có dấu, tô sáng chữ khớp, Enter/Shift+Enter để tới/lùi.
+- **Thanh tiến độ** "Chương 3/12 · 45%", **chế độ tập trung** (phím Z), toast "Xem bản dịch / Xem song ngữ" khi dịch xong.
+- **Bôi đen để dịch nhanh** (Dịch / Nghe ngay trên bong bóng) và **đánh dấu trang** (🔖 ở mỗi đoạn, danh sách ở tab "Đánh dấu", xuất .md).
+
 ## [0.1.1]
 
 ### Mới

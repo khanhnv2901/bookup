@@ -204,7 +204,8 @@ Quy tắc:
    ├─ book.json
    ├─ translation.<lang>.json     (nhiều file: một bản dịch mỗi ngôn ngữ đích)
    ├─ prefs.json                  (ngôn ngữ đích riêng của sách; không có = theo quy tắc mặc định)
-   └─ progress.json
+   ├─ progress.json
+   └─ bookmarks.json              (đánh dấu trang: [{chapter, paragraph, snippet, created_at}]; hết đánh dấu thì xóa file)
 ```
 
 - Ghi file theo kiểu atomic: ghi `*.json.tmp` rồi `rename`.
@@ -434,6 +435,9 @@ Tất cả trả `Result<T, String>` (thông điệp lỗi tiếng Việt, đọ
 | `cancel_translation` | – | `()` | Đặt cờ; dừng sau lô hiện tại |
 | `tts_speak` | `text`, `voice?`, `lang?` | `{ mime: "audio/wav", base64 }` | `voice` rỗng → giọng của `lang` trong `tts_voices`. Thiếu thành phần → lỗi `need-component:<id>:<msg>` |
 | `save_progress` | `id`, `chapter`, `paragraph` | `()` | Frontend gọi có debounce ~1s |
+| `list_bookmarks` | `id` | `Bookmark[]` | `Bookmark { chapter, paragraph, snippet, created_at }`, sắp theo chương rồi đoạn. Chưa có/hỏng file → mảng rỗng |
+| `toggle_bookmark` | `id`, `chapter`, `paragraph`, `snippet` | `Bookmark[]` (danh sách mới) | Chưa có thì thêm, có rồi thì bỏ. `snippet` (chữ đang xem của đoạn) được gom khoảng trắng và cắt 160 ký tự. Lưu `bookmarks.json`; xóa sách (`delete_book`) xóa luôn file này; thư viện chuyển chỗ chép cả thư mục sách nên file đi theo |
+| `export_bookmarks` | `id` | `string \| null` | Hộp thoại lưu `.md` (danh sách "Chương n (tên), đoạn m: trích đoạn"); `null` nếu hủy; lỗi nếu sách chưa có đánh dấu |
 | `export_formats` | – | `FormatInfo[]` | |
 | `export_book` | `id`, `format`, `mode`, `lang?` | `string \| null` (đường dẫn đã lưu) | Hộp thoại lưu với `suggested_file_name`; null nếu hủy |
 | `export_audiobook` | `id`, `mode` (`original`/`translated`/`bilingual`), `voice?`, `lang?` | `string \| null` (thư mục) | Chạy nền; mỗi chương một file `NN - <tên>.mp3` (`.wav` với giọng Windows); emit `audiobook-progress` (theo từng đoạn); hủy bằng `cancel_audiobook` |
@@ -529,10 +533,21 @@ Nguyên tắc chung:
    - Nút "Thêm sách" (chọn file), "Thêm thư mục ảnh", vùng kéo-thả toàn màn hình.
    - Hộp tiến độ nhập (stage + thanh % + thông điệp), lỗi hiện rõ kèm gợi ý.
    - Menu thẻ: Đọc, Xuất…, Xóa (hỏi xác nhận).
-2. **Đọc**
-   - Thanh trái: mục lục (chương đã dịch có dấu ✓), thu gọn được.
-   - Vùng đọc: tiêu đề chương, các đoạn; đoạn đang được đọc to được tô sáng và tự cuộn tới.
-   - Thanh công cụ: ← Thư viện · chế độ xem **Gốc / <tên ngôn ngữ đích> / Song ngữ** (sách Việt: "Gốc / English / Song ngữ") · ô chọn ngôn ngữ đích ("Đích: tiếng Anh", nhớ riêng từng cuốn) · "Dịch chương này sang tiếng Anh" · "Dịch cả sách sang tiếng Anh" (+ thanh tiến độ, nút Hủy) · cỡ chữ A-/A+ · theme · Xuất… · Ngụy trang ▾.
+2. **Đọc** (mã: `ui/js/reader.js`, `reader-search.js`, `reader-select.js`; CSS: `ui/css/reader.css`; ảnh: `docs/images/reader-v2/`)
+   - **Thanh công cụ một hàng** (không xuống dòng ở 900px, tên sách cắt bằng "…" và luôn thấy): `[← Thư viện] [☰] Tên sách | [Gốc | <ngôn ngữ đích> | Song ngữ] [🌐 Dịch ▾] | [Aa ▾] [🎧 Nghe] [⋮]`. Thanh được dựng một lần (`buildTools`) rồi cập nhật tại chỗ (`syncTools`) nên popover đang mở không bị đóng khi dịch/đổi cỡ chữ. Nút 🎧 chỉ còn biểu tượng khi cửa sổ ≤ 1060px.
+     - **Dịch ▾** (popover): chọn ngôn ngữ đích (nhớ riêng từng cuốn; vô hiệu khi đang dịch), "Dịch chương này", "Dịch cả sách", thanh và chữ "Đã dịch x% (a/b đoạn)", khi đang dịch hiện trạng thái + % + nút **Hủy**; nút trên thanh hiện "Dịch 45%" kèm spinner.
+     - **Aa ▾** (popover): cỡ chữ (A− / `19 px` / A+), màu nền Sáng/Sepia/Tối (mục đang chọn có nền nhấn và dấu ✓, `aria-checked`), giãn dòng (Gọn 1.6 / Vừa 1.8 / Thoáng 2.1), độ rộng cột (Hẹp 620 / Vừa 740 / Rộng 920 px), "Song ngữ: Chồng / Hai cột". Mọi lựa chọn lưu `localStorage` (`fontSize`, `theme`, `lineHeight`, `colWidth`, `biLayout`) và áp bằng biến CSS `--rd-lh`, `--rd-w` trên `#rd-col`.
+     - **⋮** (menu): Tìm trong sách (Ctrl+F) · Chế độ tập trung (Z) · Xuất… · Ngụy trang ▸ (danh sách skin + nhắc phím sếp) · Cài đặt. ↑/↓ chọn mục.
+     - Popover/menu dùng chung `dropdown()` ở `chrome.js`: `aria-haspopup` (`menu` hoặc `dialog`), `aria-expanded`, đóng bằng Esc (trả focus về nút) hoặc bấm ra ngoài; chỉ **một** cặp listener `document` cho toàn app, không gắn thêm mỗi lần vẽ lại.
+   - **Mục lục / Đánh dấu** (thanh trái, thu gọn được bằng ☰): hai tab `Mục lục` (chương đã dịch có ✓) và `Đánh dấu (n)` (←/→ đổi tab). Danh sách đánh dấu: "Chương n · đoạn m" + trích đoạn, bấm để nhảy tới đoạn (đổi chương nếu cần, nháy nhẹ), nút × xóa, nút "Xuất danh sách (.md)".
+   - **Vùng đọc:** tiêu đề chương, các đoạn; đoạn đang được đọc to được tô sáng và tự cuộn tới. Lề rộng 48px hai bên chứa nút 🔖 (trái) và 🎧 (phải) của từng đoạn — rê chuột/Tab/focus thì hiện; đoạn đã đánh dấu thì 🔖 luôn hiện.
+   - **Song ngữ:** cửa sổ ≥ 1150px và chọn "Hai cột" → gốc bên trái, dịch bên phải, mỗi cặp đoạn là một hàng lưới (`.bi` = CSS grid 2 cột) nên luôn thẳng hàng; hẹp hơn hoặc chọn "Chồng" thì xếp chồng như cũ. Mỗi khối có nút 🎧 riêng; 🔖 gắn ở khối gốc.
+   - **Tìm trong sách (Ctrl+F / F3):** ô tìm nổi góc trên phải vùng đọc, tìm **cả sách** trong bản đang hiển thị (Gốc → gốc; dịch → bản dịch, đoạn chưa dịch thì bản gốc; song ngữ → cả hai). So khớp **bỏ dấu và hoa/thường** ("tieng" ra "Tiếng", đ=d). Hiện "x/y kết quả" (`aria-live`), Enter / Shift+Enter tới/lùi (vòng tròn, tự đổi chương), mọi chữ khớp trong chương được tô (`mark.hit`, kết quả đang chọn đậm hơn); Esc đóng. Sách lớn: lập chỉ mục khi mở ô tìm — chữ đã "gấp" dấu của từng đoạn — và cả bước lập chỉ mục lẫn bước tìm chạy theo **lát ~12ms rồi nhường luồng** (`setTimeout 0`), lượt tìm cũ bị bỏ khi gõ tiếp; dừng đếm ở 5000 kết quả ("5000+"). Đo thử trên sách giả 24.000 đoạn: ra kết quả đầu < 1,5 giây, UI không treo. Chỉ mục dựng lại khi đổi chế độ xem hoặc bản dịch thay đổi (kết quả giữ vị trí, không tự cuộn).
+   - **Tiến độ khi đọc:** thanh mảnh 3px dưới vùng đọc + "Chương 3/12 · 45%" (% cả sách = số đoạn các chương trước + phần chương đã lướt qua; `role=progressbar`).
+   - **Chế độ tập trung:** phím `Z` hoặc ⋮ › Chế độ tập trung ẩn thanh công cụ và mục lục; rê chuột lên mép trên (10px) thì thanh trượt xuống, rời ra thì ẩn; Tab vào thanh cũng làm nó hiện; `Z` hoặc `Esc` để thoát. Esc chỉ thoát tập trung khi không có menu/ô tìm/bong bóng đang mở và **không đang ngụy trang**; mọi phím tắt của màn Đọc (Ctrl+F, Z, Esc…) bị bỏ qua khi có skin/panic/hộp thoại nên không đè phím sếp (`` ` ``, F12, Ctrl+Shift+D, Esc của skin).
+   - **Dịch xong:** đang xem "Gốc" mà dịch xong chương/cả sách → toast có nút "Xem bản dịch" / "Xem song ngữ". Bấm "Dịch sang …" ở banner "chương chưa dịch" thì dịch xong tự chuyển sang Song ngữ.
+   - **Bôi đen để dịch nhanh:** chọn một từ/cụm ≤ 300 ký tự trong vùng đọc → bong bóng nhỏ "Dịch" / "Nghe" gần vùng chọn (phím tắt `T` / `N` khi bong bóng đang hiện, `Esc` đóng). Bôi đen **không gọi mạng**; chỉ khi bấm "Dịch" mới gọi `translate_text` (đoạn đó, từ ngôn ngữ của đoạn sang đích — chọn trong bản dịch thì dịch ngược về ngôn ngữ gốc) và hiện kết quả ngay trong bong bóng (Sao chép / Đóng); "Nghe" gọi `tts_speak` rồi phát tại chỗ (tạm dừng sách nói đang chạy). Ẩn khi cuộn khỏi vùng chọn, đổi chương, vào ngụy trang.
+   - **Đánh dấu trang:** 🔖 ở lề trái của đoạn (bật/tắt, `aria-pressed`); lưu theo sách ở `bookmarks.json` (§5, lệnh `list_bookmarks`/`toggle_bookmark`/`export_bookmarks` ở §7.3). Xóa sách xóa luôn file; "Xuất danh sách (.md)" xuất riêng danh sách đánh dấu (các định dạng sách không có chỗ chứa chúng).
    - Chuyển chương: nút trước/sau cuối trang, phím ←/→.
    - Lưu vị trí: đoạn đầu tiên đang nhìn thấy (IntersectionObserver), debounce 1s.
    - Chế độ bản dịch khi chương chưa dịch: hiện bản gốc kèm banner "Chương này chưa dịch sang tiếng Anh — [Dịch sang tiếng Anh]" (nhãn theo ngôn ngữ đích). Skin ngụy trang hiển thị đúng bản đang xem (bản dịch đích khi ở chế độ dịch/song ngữ).
@@ -594,6 +609,16 @@ Hành vi chung:
 - Không dùng logo/thương hiệu thật; chỉ mô phỏng bố cục, màu sắc chung. Tiêu đề cửa sổ giả là chữ thường.
 
 ### 9.4 Chất lượng giao diện
+
+- **Tương phản màn Đọc v2** (WCAG AA ≥ 4,5:1, đo bằng `node scripts/contrast.mjs --md`; script đọc token ở cả `ui/css/app.css` lẫn `ui/css/reader.css`, `--fail` thoát mã 1 nếu còn cặp thấp hơn). Token mới: `--hit` (chữ khớp khi tìm) và `--hit-cur` (kết quả đang chọn), định nghĩa ở cuối `reader.css`. Các cặp còn lại là màu cũ dùng ở chỗ mới (nhãn chương, chữ bản dịch/🔖 trên nền đọc, chữ trên ô tìm và thanh tiến độ):
+
+| Cặp (chữ / nền) | Dùng ở | Sáng | Sepia | Tối |
+|---|---|---|---|---|
+| `read-ink / hit` | chữ khớp khi tìm (mark.hit) | 11.58 | 7.19 | 5.75 |
+| `read-ink / hit-cur` | chữ khớp đang chọn (mark.hit.cur) | 8.62 | 5.03 | 5.33 |
+| `ink2 / read-bg` | nhãn chương / nền đọc | 6.16 | 5.95 | 6.53 |
+| `accent / read-bg` | chữ bản dịch, 🔖 / nền đọc | 5.69 | 6.03 | 7.43 |
+| `ink2 / surface` | ô tìm, thanh tiến độ / nền thanh | 6.26 | 6.11 | 6.19 |
 
 - Bố cục không vỡ ở cửa sổ 1024×700 trở lên.
 - Font đọc: serif cho vùng đọc (Georgia/"Noto Serif"), sans cho UI (Segoe UI); hỗ trợ đủ dấu tiếng Việt.

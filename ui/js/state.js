@@ -16,6 +16,11 @@ export const state = {
   theme: store.get('theme', 'light'),      // light | sepia | dark
   fontSize: store.get('fontSize', 19),
   tocOpen: store.get('tocOpen', true),
+  lineHeight: store.get('lineHeight', 1.8),      // giãn dòng vùng đọc
+  colWidth: store.get('colWidth', 'medium'),     // narrow | medium | wide
+  biLayout: store.get('biLayout', 'cols'),       // song ngữ: stack (chồng) | cols (hai cột, khi cửa sổ đủ rộng)
+  bookmarks: [],          // đánh dấu trang của sách đang đọc [{chapter, paragraph, snippet, created_at}]
+  zen: false,             // chế độ tập trung: ẩn thanh công cụ + mục lục
   skin: null,             // id skin đang bật
   panic: false,
   translating: null,      // { bookId, done, total, message } khi "Dịch cả sách" đang chạy

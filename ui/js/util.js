@@ -83,6 +83,8 @@ const ICONS = {
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5"/>',
   page: '<path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4M9 12h7M9 16h7"/>',
   moon: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>',
+  eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>',
+  bookmark: '<path d="M7 4h10v16l-5-4-5 4z"/>',
   search: '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>',
   open: '<path d="M14 4h6v6M20 4l-9 9M18 14v5H5V6h5"/>',
   volume: '<path d="M4 9v6h4l5 4V5L8 9z" fill="currentColor"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>',
@@ -131,8 +133,8 @@ export function splitError(e) {
   return { human: human || 'Có lỗi xảy ra.', detail };
 }
 
-export function copyText(text) {
-  const done = () => toast('Đã sao chép chi tiết lỗi.', { kind: 'ok', ms: 2500 });
+export function copyText(text, msg = 'Đã sao chép chi tiết lỗi.') {
+  const done = () => toast(msg, { kind: 'ok', ms: 2500 });
   try { navigator.clipboard.writeText(text).then(done, () => toast('Không sao chép được.', { kind: 'error' })); } catch { toast('Không sao chép được.', { kind: 'error' }); }
 }
 
@@ -147,7 +149,9 @@ export function toast(message, opts = {}) {
   const acts = h('div', { class: 'toast-acts' });
   if (opts.detail) acts.append(h('button', { class: 'link', onclick: () => copyText(opts.detail) }, 'Sao chép chi tiết'));
   if (acts.firstChild) el.append(acts);
-  if (opts.action) acts.prepend(h('button', { class: 'link', onclick: () => { opts.action.run(); el.remove(); } }, opts.action.label));
+  // action: một nút; actions: nhiều nút (vd "Xem bản dịch" / "Xem song ngữ").
+  const list = [].concat(opts.actions || [], opts.action || []);
+  for (const a of list.slice().reverse()) acts.prepend(h('button', { class: 'link', onclick: () => { a.run(); el.remove(); } }, a.label));
   if (acts.firstChild && !acts.isConnected) el.append(acts);
   const close = h('button', { class: 'toast-x', 'aria-label': 'Đóng', onclick: () => el.remove() }, icon('x', 14));
   el.append(close);
