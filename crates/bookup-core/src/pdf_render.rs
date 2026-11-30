@@ -158,6 +158,29 @@ impl PdfRenderer {
     }
 }
 
+impl PdfRenderer {
+    /// Các dòng chữ của lớp chữ trang `index` (0-based) kèm vị trí, để dựng đoạn/chương như trang OCR.
+    /// Chỉ pdfium có; `None` nếu trang không có chữ hoặc backend không hỗ trợ.
+    pub fn text_layout(&self, index: u32) -> Option<crate::layout::PageLayout> {
+        let Self::Pdfium(d) = self else { return None };
+        let page = d.pages().get(index as _).ok()?;
+        let text = page.text().ok()?;
+        let height = page.height().value;
+        let mut lines = Vec::new();
+        for seg in text.segments().iter() {
+            let t = seg.text();
+            let t = t.trim();
+            if t.is_empty() {
+                continue;
+            }
+            let b = seg.bounds();
+            let (left, right, top, bottom) = (b.left().value, b.right().value, b.top().value, b.bottom().value);
+            lines.push(crate::layout::LayoutLine::new(t, left, height - top, right - left, top - bottom));
+        }
+        (!lines.is_empty()).then_some(crate::layout::PageLayout { width: page.width().value, height, lines })
+    }
+}
+
 /// Dựng PDF "scan" (mỗi trang chỉ có một ảnh, không có lớp chữ) từ các ảnh. Dùng cho test và công cụ dev.
 pub fn images_to_pdf(images: &[image::DynamicImage]) -> Result<Vec<u8>> {
     let pdf = pdfium()?;
@@ -187,6 +210,39 @@ pub fn text_to_pdf(pages: &[Vec<String>]) -> Result<Vec<u8>> {
         for (i, line) in lines.iter().enumerate() {
             page.objects_mut()
                 .create_text_object(PdfPoints::new(60.0), PdfPoints::new(top - i as f32 * 40.0), line, font, PdfPoints::new(28.0))
+                .map_err(|e| anyhow!("{e}"))?;
+        }
+    }
+    doc.save_to_bytes().map_err(|e| anyhow!("{e}"))
+}
+
+/// Một đoạn chữ đặt tại vị trí cụ thể (đơn vị điểm PDF, gốc ở góc dưới trái) — để dựng trang có bố cục
+/// (tiêu đề cỡ to, thụt đầu dòng, hai cột…) cho test và công cụ dev.
+#[derive(Debug, Clone)]
+pub struct TextRun {
+    pub text: String,
+    pub x: f32,
+    pub y: f32,
+    pub size: f32,
+    pub bold: bool,
+}
+
+/// Dựng PDF có lớp chữ với từng đoạn chữ đặt ở vị trí tùy ý (A4: 595 × 842 điểm).
+pub fn runs_to_pdf(pages: &[Vec<TextRun>]) -> Result<Vec<u8>> {
+    let pdf = pdfium()?;
+    let mut doc = pdf.create_new_pdf().map_err(|e| anyhow!("{e}"))?;
+    let (regular, bold) = (doc.fonts_mut().helvetica(), doc.fonts_mut().helvetica_bold());
+    for runs in pages {
+        let mut page = doc.pages_mut().create_page_at_end(PdfPagePaperSize::a4()).map_err(|e| anyhow!("{e}"))?;
+        for r in runs {
+            page.objects_mut()
+                .create_text_object(
+                    PdfPoints::new(r.x),
+                    PdfPoints::new(r.y),
+                    &r.text,
+                    if r.bold { bold } else { regular },
+                    PdfPoints::new(r.size),
+                )
                 .map_err(|e| anyhow!("{e}"))?;
         }
     }

@@ -2,6 +2,7 @@
 //! thành ảnh và OCR. Chia chương theo mục lục (bookmark) nếu có.
 
 use super::{report, Imported, ProgressFn};
+use crate::layout::{self, Block, BlockKind, PageLayout};
 use crate::model::Chapter;
 use crate::ocr::Ocr;
 use crate::pdf_render::PdfRenderer;
@@ -32,6 +33,14 @@ pub fn import(path: &Path, ocr: &OcrSettings, progress: ProgressFn) -> Result<Im
         bail!("Không đọc được PDF (file hỏng hoặc có mật khẩu)");
     }
     pages.resize(page_count, String::new());
+    let mut layouts: Vec<Option<PageLayout>> = vec![None; page_count];
+
+    // Trang có lớp chữ: nếu pdfium cho vị trí chữ thì dùng cùng cách dựng đoạn/chương như trang OCR.
+    if let Ok(r) = renderer.as_ref() {
+        for (i, layout) in layouts.iter_mut().enumerate().take(page_count) {
+            *layout = r.text_layout(i as u32).filter(|l| l.lines.len() >= 3);
+        }
+    }
 
     let min_chars = ocr.min_chars_per_page.max(1);
     let need_ocr: Vec<usize> =
@@ -52,7 +61,7 @@ pub fn import(path: &Path, ocr: &OcrSettings, progress: ProgressFn) -> Result<Im
                             format!("OCR trang {} ({}/{}) bằng {}", i + 1, n + 1, need_ocr.len(), engine.name()),
                         );
                         let png = r.render_png(i as u32, 2000)?;
-                        pages[i] = engine.recognize_png(&png)?;
+                        layouts[i] = Some(engine.recognize_layout_png(&png)?);
                         ocr_pages += 1;
                     }
                     report(progress, "ocr", need_ocr.len(), need_ocr.len(), "Đã OCR xong");
@@ -73,30 +82,97 @@ pub fn import(path: &Path, ocr: &OcrSettings, progress: ProgressFn) -> Result<Im
     let author = lo.as_ref().and_then(info_author);
     let toc = lo.as_ref().map(read_toc).unwrap_or_default();
 
-    let chapters = if toc.len() >= 2 {
+    let chapters = if layouts.iter().any(Option::is_some) {
+        // Có trang OCR: dựng đoạn/chương từ bố cục (thụt dòng, cỡ chữ, khoảng cách) thay vì đoán theo độ dài dòng.
+        let blocks = page_blocks(&pages, &layouts);
+        if toc.len() >= 2 {
+            chapters_from_toc_blocks(&blocks, &toc, page_count)
+        } else if let Some(c) = layout::chapters_from_blocks(&blocks, title.as_deref().unwrap_or("Toàn văn")) {
+            c
+        } else {
+            chapters_by_page_groups(page_count, |s, e| layout::paragraphs_in_pages(&blocks, s, e, None))
+        }
+    } else if toc.len() >= 2 {
         chapters_from_toc(&pages, &toc)
     } else {
-        let all = pages.join("\n");
+        let all = pages.join(
+            "
+",
+        );
         let paragraphs = crate::text::lines_to_paragraphs(&all);
         let by_heading = crate::text::detect_chapters(paragraphs.clone(), title.as_deref().unwrap_or("Toàn văn"));
         if by_heading.len() >= 2 && by_heading.iter().all(|c| !c.title.starts_with("Phần ")) {
             by_heading
         } else {
             // Không có mục lục lẫn tiêu đề: chia mỗi 10 trang.
-            let mut chapters = Vec::new();
-            for (k, group) in pages.chunks(10).enumerate() {
-                let paragraphs = crate::text::lines_to_paragraphs(&group.join("\n"));
-                if !paragraphs.is_empty() {
-                    let start = k * 10 + 1;
-                    let end = (start + group.len() - 1).min(page_count);
-                    chapters.push(Chapter { title: format!("Trang {start}–{end}"), paragraphs });
-                }
-            }
-            chapters
+            chapters_by_page_groups(page_count, |s, e| {
+                crate::text::lines_to_paragraphs(&pages[s..e].join(
+                    "
+",
+                ))
+            })
         }
     };
 
     Ok(Imported { title, author, chapters, ocr_pages })
+}
+
+/// Chia mỗi 10 trang một chương ("Trang 1–10"); `paragraphs(start, end)` trả các đoạn của trang [start, end) (0-based).
+fn chapters_by_page_groups(page_count: usize, paragraphs: impl Fn(usize, usize) -> Vec<String>) -> Vec<Chapter> {
+    let mut chapters = Vec::new();
+    let mut start = 0;
+    while start < page_count {
+        let end = (start + 10).min(page_count);
+        let paragraphs = paragraphs(start, end);
+        if !paragraphs.is_empty() {
+            chapters.push(Chapter { title: format!("Trang {}–{}", start + 1, end), paragraphs });
+        }
+        start = end;
+    }
+    chapters
+}
+
+/// Khối nội dung của cả tài liệu: các trang OCR dựng từ bố cục (liền nhau thì nối đoạn qua trang),
+/// trang có lớp chữ dùng cách ghép dòng cũ theo từng trang.
+fn page_blocks(pages: &[String], layouts: &[Option<PageLayout>]) -> Vec<Block> {
+    let mut blocks = Vec::new();
+    let mut i = 0;
+    while i < pages.len() {
+        if layouts[i].is_some() {
+            let run: Vec<PageLayout> = layouts[i..].iter().map_while(|l| l.clone()).collect();
+            blocks.extend(layout::build_blocks(&run, i));
+            i += run.len();
+        } else {
+            for text in crate::text::lines_to_paragraphs(&pages[i]) {
+                blocks.push(Block { kind: BlockKind::Paragraph, text, page: i });
+            }
+            i += 1;
+        }
+    }
+    blocks
+}
+
+fn chapters_from_toc_blocks(blocks: &[Block], toc: &[(String, usize)], page_count: usize) -> Vec<Chapter> {
+    let mut chapters = Vec::new();
+    let first = toc[0].1.saturating_sub(1).min(page_count);
+    if first > 0 {
+        let paragraphs = layout::paragraphs_in_pages(blocks, 0, first, None);
+        if !paragraphs.is_empty() {
+            chapters.push(Chapter { title: "Mở đầu".into(), paragraphs });
+        }
+    }
+    for (k, (title, start)) in toc.iter().enumerate() {
+        let s = start.saturating_sub(1).min(page_count);
+        let e = toc.get(k + 1).map(|n| n.1.saturating_sub(1)).unwrap_or(page_count).min(page_count);
+        if s >= e {
+            continue;
+        }
+        let paragraphs = layout::paragraphs_in_pages(blocks, s, e, Some(title));
+        if !paragraphs.is_empty() {
+            chapters.push(Chapter { title: title.clone(), paragraphs });
+        }
+    }
+    chapters
 }
 
 /// Bỏ header/footer lặp lại (tên sách, tên chương, số trang) ở đầu/cuối mỗi trang.

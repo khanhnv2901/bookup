@@ -78,25 +78,30 @@ pub fn lines_to_paragraphs(text: &str) -> Vec<String> {
                 flush(&mut cur, &mut paras);
             }
         }
-        if cur.is_empty() {
-            cur.push_str(line);
-        } else if cur.ends_with('-')
-            && cur.chars().rev().nth(1).is_some_and(|c| c.is_alphabetic())
-            && line.chars().next().is_some_and(|c| c.is_lowercase())
-        {
-            // Nối chữ bị gạch ngang khi xuống dòng: "exam-" + "ple"
-            cur.pop();
-            cur.push_str(line);
-        } else if cur.chars().last().is_some_and(is_cjk) && line.chars().next().is_some_and(is_cjk) {
-            cur.push_str(line);
-        } else {
-            cur.push(' ');
-            cur.push_str(line);
-        }
+        append_line(&mut cur, line);
         prev_len = line.chars().count();
     }
     flush(&mut cur, &mut paras);
     paras
+}
+
+/// Nối thêm một dòng vào đoạn đang dựng: nối liền chữ bị gạch ngang khi xuống dòng ("exam-" + "ple"),
+/// nối liền chữ CJK, còn lại cách nhau một dấu cách.
+pub(crate) fn append_line(cur: &mut String, line: &str) {
+    if cur.is_empty() {
+        cur.push_str(line);
+    } else if cur.ends_with('-')
+        && cur.chars().rev().nth(1).is_some_and(|c| c.is_alphabetic())
+        && line.chars().next().is_some_and(|c| c.is_lowercase())
+    {
+        cur.pop();
+        cur.push_str(line);
+    } else if cur.chars().last().is_some_and(is_cjk) && line.chars().next().is_some_and(is_cjk) {
+        cur.push_str(line);
+    } else {
+        cur.push(' ');
+        cur.push_str(line);
+    }
 }
 
 /// Tách đoạn thành các đoạn văn khi gặp dòng trống (dùng cho TXT/MD).

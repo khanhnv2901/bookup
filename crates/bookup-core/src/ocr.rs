@@ -3,6 +3,7 @@
 //! 2. `ocrs` — thuần Rust, mô hình `.rten` từ gói tải thêm "Nhận diện chữ" (`ocr-latin`), mọi OS, chữ Latin
 //! 3. OCR của hệ điều hành: Windows.Media.Ocr, macOS Vision (không cần tải)
 
+use crate::layout::{LayoutLine, PageLayout};
 use crate::settings::OcrSettings;
 use anyhow::{anyhow, bail, Context, Result};
 use serde::Serialize;
@@ -155,15 +156,21 @@ impl Ocr {
         }
     }
 
-    /// Nhận diện chữ trong ảnh PNG, trả về văn bản theo dòng.
+    /// Nhận diện chữ trong ảnh PNG, trả về văn bản theo dòng (không có bố cục).
     pub fn recognize_png(&self, png: &[u8]) -> Result<String> {
+        Ok(self.recognize_layout_png(png)?.plain_text())
+    }
+
+    /// Nhận diện chữ trong ảnh PNG, trả về từng dòng kèm vị trí/cỡ chữ để dựng đoạn và chương
+    /// (xem [`crate::layout`]).
+    pub fn recognize_layout_png(&self, png: &[u8]) -> Result<PageLayout> {
         match &self.engine {
             Engine::Tesseract { exe, langs } => tesseract(exe, langs, png),
             Engine::Ocrs { engine, .. } => ocrs_recognize(engine, png),
             #[cfg(windows)]
-            Engine::System { lang } => crate::winrt::ocr_png(png, lang),
+            Engine::System { lang } => crate::winrt::ocr_layout(png, lang),
             #[cfg(target_os = "macos")]
-            Engine::System { lang } => crate::macos::ocr_png(png, lang),
+            Engine::System { lang } => crate::macos::ocr_layout(png, lang),
         }
     }
 }
@@ -178,38 +185,96 @@ fn system_engine(_s: &OcrSettings) -> Result<Ocr> {
     Err(anyhow!("{MISSING_MODEL_MSG}"))
 }
 
-fn ocrs_recognize(engine: &ocrs::OcrEngine, png: &[u8]) -> Result<String> {
+fn ocrs_recognize(engine: &ocrs::OcrEngine, png: &[u8]) -> Result<PageLayout> {
+    use ocrs::TextItem;
     let img = image::load_from_memory(png)?.into_rgb8();
-    let source = ocrs::ImageSource::from_bytes(img.as_raw(), img.dimensions()).map_err(|e| anyhow!("ocrs: {e}"))?;
+    let (width, height) = img.dimensions();
+    let source = ocrs::ImageSource::from_bytes(img.as_raw(), (width, height)).map_err(|e| anyhow!("ocrs: {e}"))?;
     let input = engine.prepare_input(source).map_err(|e| anyhow!("ocrs: {e}"))?;
     let words = engine.detect_words(&input).map_err(|e| anyhow!("ocrs: {e}"))?;
     let lines = engine.find_text_lines(&input, &words);
     let texts = engine.recognize_text(&input, &lines).map_err(|e| anyhow!("ocrs: {e}"))?;
-    let mut out = String::new();
+    let mut out = Vec::new();
     for line in texts.into_iter().flatten() {
         let t = line.to_string();
+        let t = t.trim();
         // Lọc vùng bị nhận nhầm (1 ký tự).
-        if t.trim().chars().count() > 1 {
-            out.push_str(t.trim());
-            out.push('\n');
+        if t.chars().count() > 1 {
+            let r = line.bounding_rect();
+            out.push(LayoutLine::new(t, r.left() as f32, r.top() as f32, r.width() as f32, r.height() as f32));
         }
     }
-    Ok(out)
+    Ok(PageLayout { width: width as f32, height: height as f32, lines: out })
 }
 
-fn tesseract(exe: &PathBuf, langs: &str, png: &[u8]) -> Result<String> {
+fn tesseract(exe: &PathBuf, langs: &str, png: &[u8]) -> Result<PageLayout> {
     let mut tmp = tempfile::Builder::new().suffix(".png").tempfile()?;
     std::io::Write::write_all(&mut tmp, png)?;
     let out = hidden_command(exe)
         .arg(tmp.path())
         .arg("stdout")
-        .args(["-l", langs, "--psm", "3"])
+        .args(["-l", langs, "--psm", "3", "tsv"])
         .output()
         .with_context(|| format!("không chạy được {}", exe.display()))?;
     if !out.status.success() {
         bail!("Tesseract lỗi: {}", String::from_utf8_lossy(&out.stderr).trim());
     }
-    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    Ok(parse_tesseract_tsv(&String::from_utf8_lossy(&out.stdout)))
+}
+
+/// Phân tích đầu ra TSV của Tesseract (`tesseract ... tsv`): cột
+/// `level page block par line word left top width height conf text`. Mỗi (block, par, line) thành một dòng,
+/// hộp dòng = hợp các hộp từ; level 1 cho kích thước trang.
+pub fn parse_tesseract_tsv(tsv: &str) -> PageLayout {
+    use std::collections::HashMap;
+    // (block, par, line) -> (các từ, x0, y0, x1, y1, tổng conf, số từ)
+    type Acc = (Vec<String>, f32, f32, f32, f32, f32, u32);
+    let mut page = PageLayout::default();
+    let mut order: Vec<(u32, u32, u32)> = Vec::new();
+    let mut acc: HashMap<(u32, u32, u32), Acc> = HashMap::new();
+    for row in tsv.lines().skip(1) {
+        let c: Vec<&str> = row.splitn(12, '\t').collect();
+        if c.len() < 12 {
+            continue;
+        }
+        let num = |i: usize| c[i].trim().parse::<f32>().unwrap_or(0.0);
+        let level = num(0) as u32;
+        if level == 1 {
+            page.width = num(8);
+            page.height = num(9);
+            continue;
+        }
+        let word = c[11].trim();
+        if level != 5 || word.is_empty() {
+            continue;
+        }
+        let key = (num(2) as u32, num(3) as u32, num(4) as u32);
+        let (x, y, w, h) = (num(6), num(7), num(8), num(9));
+        let e = acc.entry(key).or_insert_with(|| {
+            order.push(key);
+            (Vec::new(), f32::MAX, f32::MAX, f32::MIN, f32::MIN, 0.0, 0)
+        });
+        e.0.push(word.to_string());
+        e.1 = e.1.min(x);
+        e.2 = e.2.min(y);
+        e.3 = e.3.max(x + w);
+        e.4 = e.4.max(y + h);
+        e.5 += num(10).max(0.0);
+        e.6 += 1;
+    }
+    for key in order {
+        let (words, x0, y0, x1, y1, conf, n) = &acc[&key];
+        let mut line = LayoutLine::new(words.join(" "), *x0, *y0, x1 - x0, y1 - y0);
+        line.conf = Some(conf / (*n as f32 * 100.0));
+        if line.text.chars().any(|c| c.is_alphanumeric()) {
+            page.lines.push(line);
+        }
+    }
+    if page.width <= 0.0 || page.height <= 0.0 {
+        page.width = page.lines.iter().map(|l| l.x + l.w).fold(0.0, f32::max);
+        page.height = page.lines.iter().map(|l| l.y + l.h).fold(0.0, f32::max);
+    }
+    page
 }
 
 /// Tạo Command không bật cửa sổ console (quan trọng khi chạy trong app GUI; chỉ có tác dụng trên Windows).
@@ -298,6 +363,24 @@ pub fn status(s: &OcrSettings) -> OcrStatus {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn doc_tsv_tesseract_thanh_dong_co_vi_tri() {
+        let tsv = "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext\n\
+1\t1\t0\t0\t0\t0\t0\t0\t1000\t1400\t-1\t\n\
+4\t1\t1\t1\t1\t0\t100\t200\t500\t30\t-1\t\n\
+5\t1\t1\t1\t1\t1\t100\t200\t100\t30\t96\tHello\n\
+5\t1\t1\t1\t1\t2\t220\t205\t380\t25\t90\tworld.\n\
+5\t1\t1\t1\t2\t1\t150\t240\t80\t30\t80\tNext\n\
+5\t1\t1\t1\t2\t2\t240\t240\t10\t30\t-1\t \n";
+        let p = parse_tesseract_tsv(tsv);
+        assert_eq!((p.width, p.height), (1000.0, 1400.0));
+        assert_eq!(p.lines.len(), 2);
+        assert_eq!(p.lines[0].text, "Hello world.");
+        assert_eq!((p.lines[0].x, p.lines[0].y, p.lines[0].w, p.lines[0].h), (100.0, 200.0, 500.0, 30.0));
+        assert_eq!(p.lines[1].text, "Next");
+        assert!(p.lines[0].conf.unwrap() > 0.9);
+    }
 
     #[test]
     fn thieu_mo_hinh_bao_ro_rang() {
