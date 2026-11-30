@@ -440,12 +440,15 @@ function build(body, inner, s, ocr, voices) {
   // =====================================================================
   const buildDisguise = () => {
     const skinSel = h('select', { onchange: (e) => store.set('panicSkin', e.target.value) });
-    import('./disguise.js').then(({ SKINS, getPanicSkin }) => {
+    const fsCb = h('input', { type: 'checkbox', checked: true, onchange: (e) => import('./disguise.js').then((m) => m.setDisguiseFullscreen(e.target.checked)) });
+    import('./disguise.js').then(({ SKINS, getPanicSkin, getDisguiseFullscreen }) => {
+      fsCb.checked = getDisguiseFullscreen();
       skinSel.append(...SKINS.map((k) => h('option', { value: k.id, selected: k.id === getPanicSkin() }, k.label)));
     });
     return [h('section', { class: 'panel' }, h('h2', null, 'Ngụy trang'),
       h('p', { class: 'desc' }, 'Giao diện giả để đọc ở nơi làm việc. Các phím tắt hoạt động ở mọi màn hình. Menu “Ngụy trang ▾” ở thanh trên cùng bật thử một skin ngay cả khi chưa mở sách.'),
       field('Skin của phím sếp', skinSel, 'Phím sếp bấm khi đang ở giao diện thường sẽ bật skin này ở chế độ "màn hình làm việc".'),
+      field('Toàn màn hình khi ngụy trang', h('label', { class: 'check' }, fsCb, ' Bật'), 'Vào skin thì cửa sổ chuyển sang toàn màn hình, thoát skin thì trả lại như cũ. Tắt đi: giữ cửa sổ thường, ẩn nút giả ở góc và đổi tên cửa sổ thành tên tệp giả.'),
       h('div', { class: 'status-box' },
         h('div', null, h('span', { class: 'code' }, 'F12'), ' — phím sếp: ẩn sạch nội dung, bấm lại để quay về đúng chỗ'),
         h('div', null, h('span', { class: 'code' }, '`'), ' — cũng là phím sếp, nhưng chỉ khi bạn không đang gõ chữ trong ô nhập'),

@@ -110,6 +110,9 @@ export const api = {
   // ---- hệ thống ----
   revealPath: (path) => call('reveal_path', { path }),
   setWindowTitle: (title) => call('set_window_title', { title }),
+  /** Trả về trạng thái toàn màn hình trước khi đổi. */
+  setWindowFullscreen: (on) => call('set_window_fullscreen', { on }),
+  setWindowDisguiseIcon: (on) => call('set_window_disguise_icon', { on }),
 
   // ---- sự kiện ----
   onImportProgress: (cb) => on('import-progress', cb),

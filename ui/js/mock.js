@@ -459,6 +459,8 @@ export async function invoke(cmd, args = {}) {
     }
     case 'cancel_audiobook': cancelAb = true; return null;
     case 'reveal_path': console.info('[mock] reveal_path', args.path); return null;
+    case 'set_window_fullscreen': console.info('[mock] set_window_fullscreen', args.on); return false;
+    case 'set_window_disguise_icon': console.info('[mock] set_window_disguise_icon', args.on); return null;
     case 'set_window_title': console.info('[mock] set_window_title', args.title); return null;
     default: throw new Error(`Lệnh chưa được hỗ trợ trong chế độ mô phỏng: ${cmd}`);
   }

@@ -95,6 +95,8 @@ pub fn run() {
             commands::cancel_audiobook,
             commands::reveal_path,
             commands::set_window_title,
+            commands::set_window_fullscreen,
+            commands::set_window_disguise_icon,
             web_cmds::web_preview,
             web_cmds::web_import,
             web_cmds::web_update,
