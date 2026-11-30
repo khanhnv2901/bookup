@@ -35,6 +35,10 @@ tar = "0.4"
 zstd = "0.13"
 flate2 = "1"
 whatlang = "0.16"
+dom_smoothie = "0.20.0"
+url = "2.5.9"
+encoding_rs = "0.8.44"
+toml = "1.2.3"
 
 [target.'cfg(windows)'.dependencies]
 keyring = { version = "3", default-features = false, features = ["windows-native"] }
@@ -59,3 +63,6 @@ keyring = { version = "3", default-features = false, features = ["apple-native"]
 objc2 = "0.6"
 objc2-foundation = "0.3"
 objc2-vision = "0.3"
+
+[dev-dependencies]
+tiny_http = "0.12.0"

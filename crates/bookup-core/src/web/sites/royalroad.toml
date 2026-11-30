@@ -1,0 +1,10 @@
+name = "royalroad"
+kind = "serial"
+hosts = ["royalroad.com"]
+content = ".chapter-inner.chapter-content, .chapter-content"
+chapter_title = "h1"
+book_title = "h2.font-white a[href*='/fiction/'], .fic-title h1"
+author = "h4.font-white a[href*='/profile/'], .fic-title a[href*='/profile/']"
+toc_links = "table#chapters tbody tr td:first-child a"
+toc_page = "h2.font-white a[href*='/fiction/']"
+remove = ["script", "style", ".portlet", "[class*='ads']"]

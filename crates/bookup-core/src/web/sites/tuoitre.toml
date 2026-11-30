@@ -1,0 +1,7 @@
+name = "tuoitre"
+kind = "article"
+hosts = ["tuoitre.vn"]
+content = "div.detail-content, .detail__content"
+chapter_title = "h1.detail-title, h1.article-title"
+summary = "h2.detail-sapo"
+remove = ["figure", "table", ".VCSortableInPreviewMode", ".relate-news", "script", "style"]

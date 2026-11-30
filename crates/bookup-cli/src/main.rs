@@ -20,6 +20,26 @@ struct Cli {
 enum Cmd {
     /// Nhập một file sách hoặc thư mục ảnh; in BookMeta (JSON)
     Import { path: PathBuf },
+    /// Đọc từ link (bài báo / truyện chữ): `--chain N` lấy N chương theo "chương sau", `--toc` lấy cả mục lục (hoặc `--from/--to`), `--preview` chỉ xem trước
+    ImportUrl {
+        url: String,
+        #[arg(long)]
+        chain: Option<usize>,
+        #[arg(long)]
+        toc: bool,
+        #[arg(long)]
+        from: Option<usize>,
+        #[arg(long)]
+        to: Option<usize>,
+        #[arg(long)]
+        preview: bool,
+    },
+    /// Lấy chương mới cho sách web đã có
+    UpdateUrl {
+        id: String,
+        #[arg(long)]
+        max: Option<usize>,
+    },
     /// Liệt kê thư viện
     List,
     /// In nội dung (hoặc một chương) ra stdout
@@ -113,6 +133,48 @@ async fn run(cli: Cli) -> Result<()> {
             .await??;
             lib.save_book(&book)?;
             print_json(&lib.meta(&book))?;
+        }
+        Cmd::ImportUrl { url, chain, toc, from, to, preview } => {
+            use bookup_core::web;
+            let fetcher = web::Fetcher::new(Default::default());
+            if preview {
+                print_json(&web::preview(&fetcher, &url).await?)?;
+                return Ok(());
+            }
+            if let Some(id) = lib.find_web_book(&url) {
+                eprintln!("Link này đã có trong thư viện: {id}");
+                print_json(&lib.meta(&lib.load_book(&id)?))?;
+                return Ok(());
+            }
+            let mode = if toc || from.is_some() || to.is_some() {
+                web::Mode::Toc { from: from.unwrap_or(1), to: to.unwrap_or(web::chain::HARD_MAX) }
+            } else if let Some(n) = chain {
+                web::Mode::Chain { max: n }
+            } else {
+                web::Mode::Single
+            };
+            let out = web::import(&fetcher, &url, mode, &|p| eprintln!("[{}] {}/{} {}", p.stage, p.current, p.total, p.message))
+                .await?;
+            if let Some(n) = &out.notice {
+                eprintln!("Lưu ý: {n}");
+            }
+            lib.save_book(&out.book)?;
+            print_json(&lib.meta(&out.book))?;
+        }
+        Cmd::UpdateUrl { id, max } => {
+            use bookup_core::web;
+            let fetcher = web::Fetcher::new(Default::default());
+            let book = lib.load_book(&id)?;
+            let out =
+                web::update(&fetcher, book, max, &|p| eprintln!("[{}] {}/{} {}", p.stage, p.current, p.total, p.message)).await?;
+            if let Some(n) = &out.notice {
+                eprintln!("Lưu ý: {n}");
+            }
+            if out.added > 0 {
+                lib.save_book(&out.book)?;
+            }
+            eprintln!("Thêm {} chương mới", out.added);
+            print_json(&lib.meta(&out.book))?;
         }
         Cmd::List => print_json(&lib.list()?)?,
         Cmd::Show { id, chapter } => {

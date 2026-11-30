@@ -304,6 +304,26 @@ button.wiz-drop { width: 100%; display: block; font: inherit; font-size: 18px; b
 .subpanel h3 { margin: 0 0 6px; font-size: 15px; }
 .lang-sel { height: 32px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); padding: 0 8px; max-width: 190px; }
 
+/* ---------- Đọc từ link (docs/WEB-IMPORT.md §7) ---------- */
+.linkbar { display: flex; align-items: center; gap: 10px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 10px 8px 14px; margin-bottom: 20px; box-shadow: var(--shadow); color: var(--ink2); }
+.linkbar:focus-within { border-color: var(--accent); }
+.linkbar input { flex: 1; min-width: 0; border: 0; background: transparent; outline: none; padding: 6px 2px; color: var(--ink); }
+.card-upd { margin-top: 8px; }
+.web-modal { width: min(640px, 100%); }
+.web-modal .head { display: flex; align-items: center; gap: 10px; font-weight: 600; margin-bottom: 10px; }
+.web-modal .msg { color: var(--ink2); font-size: 13px; margin-top: 8px; overflow-wrap: anywhere; }
+.web-modal .errtxt { color: var(--danger); }
+.web-modal .hint { color: var(--ink2); font-size: 13px; }
+.wp-site { display: flex; align-items: center; gap: 8px; color: var(--ink2); font-size: 13px; margin-bottom: 6px; }
+.wp-title { font-size: 21px; margin-bottom: 4px; }
+.wp-meta { color: var(--ink2); font-size: 13px; margin-bottom: 12px; }
+.wp-paras { border-left: 3px solid var(--line); padding: 2px 0 2px 14px; margin: 10px 0 16px; max-height: 240px; overflow: auto; font-family: var(--font-read); font-size: 15px; line-height: 1.6; }
+.wp-paras p { margin: 0 0 10px; color: var(--ink); white-space: normal; }
+.wp-existing { display: flex; align-items: center; gap: 10px; background: var(--accent-soft); color: var(--accent); border-radius: 8px; padding: 8px 12px; margin: 8px 0; font-size: 13px; }
+.wp-actions { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.wp-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.wp-num { width: 64px; height: 28px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface2); padding: 0 6px; text-align: center; }
+
 /* <details> ("Nâng cao", "Giấy phép"): có con trỏ, khoảng đệm và hover */
 details > summary { cursor: pointer; padding: 6px 8px; margin-left: -8px; border-radius: 6px; width: fit-content; max-width: 100%; user-select: none; }
 details > summary:hover { background: var(--surface2); }

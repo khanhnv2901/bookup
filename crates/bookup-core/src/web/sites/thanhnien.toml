@@ -1,0 +1,7 @@
+name = "thanhnien"
+kind = "article"
+hosts = ["thanhnien.vn"]
+content = "div.detail-content, .detail-cmain"
+chapter_title = "h1.detail-title"
+summary = "h2.detail-sapo"
+remove = ["figure", "table", ".related-news", "script", "style"]

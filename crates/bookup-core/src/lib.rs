@@ -5,6 +5,7 @@
 //! - [`translate`]: dịch sang tiếng Việt (Google miễn phí, Claude, hoặc API kiểu OpenAI)
 //! - [`tts`]: sách nói (VieNeu offline, giọng hệ thống dự phòng)
 //! - [`export`]: xuất bản mềm (TXT/MD/HTML/EPUB) và các định dạng "ngụy trang"
+//! - [`web`]: đọc bài báo / truyện chữ từ đường link
 //! - [`library`]: lưu thư viện sách, bản dịch, tiến độ đọc, cài đặt
 
 pub mod cli_ai;
@@ -24,8 +25,9 @@ pub mod settings;
 pub mod text;
 pub mod translate;
 pub mod tts;
+pub mod web;
 #[cfg(windows)]
 pub(crate) mod winrt;
 
-pub use model::{Book, BookMeta, Chapter, ContentMode, Progress, Translation};
+pub use model::{Book, BookMeta, Chapter, ContentMode, Progress, Translation, WebSource};
 pub use settings::Settings;

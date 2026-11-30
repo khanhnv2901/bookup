@@ -1,0 +1,7 @@
+name = "vietnamnet"
+kind = "article"
+hosts = ["vietnamnet.vn"]
+content = ".maincontent, .content-detail"
+chapter_title = "h1.content-detail-title"
+summary = "h2.content-detail-sapo"
+remove = ["figure", "table", ".inner-article", ".box-related", "script", "style"]

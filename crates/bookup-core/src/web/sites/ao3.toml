@@ -1,0 +1,11 @@
+name = "ao3"
+kind = "serial"
+hosts = ["archiveofourown.org"]
+content = "#chapters .userstuff, div.userstuff"
+chapter_title = "#chapters h3.title, .chapter .title"
+book_title = "h2.title.heading"
+author = "h3.byline a[rel=author]"
+next = "li.chapter.next a"
+toc_links = "ol.chapter.index.group li a:first-child"
+epub = "li.download a[href*='.epub']"
+remove = ["h3.landmark", "script", "style"]

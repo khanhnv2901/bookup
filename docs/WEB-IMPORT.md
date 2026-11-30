@@ -1,6 +1,6 @@
 # Đọc từ link (Web import)
 
-Trạng thái: thiết kế, 2026-11-30. Liên quan: `docs/DESIGN.md` (mô hình sách, lệnh Tauri, UI thư viện).
+Trạng thái: đã cài đặt (xem mục 10 "Khác thiết kế ban đầu"), 2026-11-30. Liên quan: `docs/DESIGN.md` (mô hình sách, lệnh Tauri, UI thư viện).
 
 ## 1. Mục tiêu
 
@@ -182,11 +182,15 @@ Cách làm:
 - Người dùng tự cuộn, tự qua bước kiểm tra nếu có. App không tự động bấm hay giải gì.
 - Khi người dùng bấm "Lấy nội dung trang này", app đọc `document.documentElement.outerHTML` của trang đang hiển thị rồi đưa vào cùng bộ trích ở mục 3.
 - Với truyện nhiều chương, sau khi lấy xong chương đầu, app đề nghị thử lại đường tải thường cho các chương sau. Nếu vẫn bị chặn, người dùng bấm "Chương sau" trong cửa sổ rồi "Lấy tiếp" từng chương. Không tự điều khiển cửa sổ để lấy hàng loạt.
-- **An toàn:**
-  - Cửa sổ này có capability riêng, chỉ cho đúng một lệnh nhận HTML (ví dụ `web_capture`). Không lệnh nào khác của app được mở cho trang web từ xa.
-  - Không bật `withGlobalTauri` cho trang đó.
-  - HTML nhận về giới hạn 10 MB và coi là dữ liệu không tin cậy.
-  - Nếu Tauri không cho làm an toàn kiểu này, thay bằng cách đọc DOM qua `eval` + sự kiện riêng có token ngẫu nhiên; ghi rõ lựa chọn trong PR.
+- **An toàn (đã chọn phương án `eval` có callback, không mở lệnh nào cho trang từ xa):**
+  - Trang từ xa **không có capability nào**; Tauri từ chối mọi lệnh của app từ nguồn từ xa. Đã kiểm trên bản chạy thật: trang thử gọi `list_books`, `web_capture`, `get_settings`… đều bị từ chối (`not allowed. Plugin not found`).
+  - Phía Rust đọc DOM bằng `Webview::eval_with_callback("document.documentElement.outerHTML")`; kết quả trả thẳng về Rust, không đi qua IPC của trang, nên trang không có đường nào để tự gọi lệnh nhập sách.
+  - Lệnh `web_capture` và `web_window_close` chỉ nhận từ webview `web-bar` (thanh của BookUp); `web_open_window`, `web_window_hide` chỉ nhận từ cửa sổ chính. Cả ba có kiểm tra nhãn webview trong code, ngoài ACL.
+  - Trang chỉ được điều hướng http/https (`on_navigation`).
+  - Cửa sổ gồm hai webview (`web-bar` cục bộ + `web-page` từ xa) nên cần feature `unstable` của Tauri (đa webview).
+  - HTML nhận về giới hạn 10 MB và coi là dữ liệu không tin cậy: chỉ giữ chữ.
+  - `withGlobalTauri` vẫn bật toàn app (UI chính cần); đối tượng `__TAURI__` có mặt trong trang từ xa nhưng không có quyền gì, như đã kiểm ở trên.
+  - Trang web trong cửa sổ này dùng chung thư mục dữ liệu WebView với app (cookie của trang nằm trong hồ sơ của BookUp, không phải của trình duyệt người dùng).
 
 ## 7. UI (`ui/js/library.js`, `ui/css/app.css`)
 
@@ -239,3 +243,16 @@ Khi đang ngụy trang, hộp xem trước và cửa sổ web vẫn theo quy t�
 - Ảnh minh hoạ trong bài.
 - Tiện ích trình duyệt "Gửi tới BookUp".
 - Đồng bộ tiến độ với trang gốc.
+
+## 10. Khác thiết kế ban đầu (khi cài đặt, 2026-11-30)
+
+- **Mở trang trong app**: không dùng lệnh `web_capture` gọi từ trang; dùng `eval_with_callback` (mục 6). Lệnh mới: `web_open_window`, `web_capture` (từ thanh), `web_window_close`, `web_window_hide` (boss key).
+- **Bất đồng bộ**: lõi `web::` chạy `async` (reqwest) thay vì `spawn_blocking`; hủy bằng `Arc<AtomicBool>` đặt trong `Fetcher`, kiểm cả khi đang chờ giãn cách / `Retry-After`.
+- **Retry-After**: nếu máy chủ bảo chờ lâu hơn 30 s (vd bảo trì 6 giờ) thì không chờ mà báo lỗi ngay; ngắn hơn thì chờ rồi thử lại, tối đa 3 lần.
+- **Loại sách**: ngoài `article` / `serial` có thêm `book` (nhập qua EPUB, không cập nhật được). Gutenberg ưu tiên EPUB `noimages` (nhỏ hơn nhiều, BookUp chỉ giữ chữ); giới hạn tải EPUB 60 MB.
+- **Hộp xem trước**: "Lấy N chương tiếp" nghĩa là N chương tính từ chương này (gồm chương này). Link đã có trong thư viện thì hộp xem trước báo "đã có" kèm nút Mở sách; `web_import` trả cuốn cũ thay vì nhập lại.
+- **Mục lục khi xem trước**: chỉ đọc tối đa 3 trang mục lục để đếm (hiện "120+ chương" nếu còn); lúc nhập mới đọc hết.
+- **Chỉ một tác vụ web mỗi lúc** (`web_busy`); xem trước cũng tính.
+- **Chương sau chung (không có bộ chuyển)**: ngoài điều kiện ở mục 3.2, link phải có đường dẫn "cùng hình dáng" (số được che, đoạn cuối được khác) để tránh nhầm "Next" của trang báo.
+- **Cập nhật chương mới**: có `toc_url` thì so mục lục với `chapter_urls`; không thì đi tiếp từ `next_url`, hết thì mở lại chương cuối để xem có "chương sau" mới không. Thẻ sách chỉ hiện nút cho truyện nhiều chương.
+- **Chưa làm**: nút "Lấy chương tiếp" ở cuối chương cuối trong trình đọc (`ui/js/reader.js` đang do phiên khác sửa) — hiện dùng nút "Cập nhật chương mới" trên thẻ sách. Bộ chuyển cho Royal Road, Scribble Hub, truyenfull, AO3, các báo chỉ kiểm bằng HTML mẫu tự viết (xem dưới); một số trang chặn tải tự động (Royal Road, Scribble Hub trả challenge/403) nên selector chưa kiểm với trang thật — nếu sai, bộ trích chung tự thay thế.

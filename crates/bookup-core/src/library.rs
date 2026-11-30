@@ -86,6 +86,21 @@ impl Library {
         Ok(book)
     }
 
+    /// Tìm sách web đã nhập từ link này (khớp link gốc hoặc link một chương) — để dán lại thì mở lại, không nhân đôi.
+    pub fn find_web_book(&self, url: &str) -> Option<String> {
+        let key = |u: &str| crate::web::chain::normalize_url(u).ok().map(|u| crate::web::chain::visit_key(&u));
+        let want = key(url)?;
+        let rd = std::fs::read_dir(self.root.join("books")).ok()?;
+        for e in rd.flatten() {
+            let Ok(book) = read_json::<Book>(&e.path().join("book.json")) else { continue };
+            let Some(w) = book.web else { continue };
+            if key(&w.url).as_ref() == Some(&want) || w.chapter_urls.iter().any(|u| key(u).as_ref() == Some(&want)) {
+                return Some(book.id);
+            }
+        }
+        None
+    }
+
     pub fn delete_book(&self, id: &str) -> Result<()> {
         validate_id(id)?;
         let dir = self.book_dir(id);
@@ -184,6 +199,12 @@ impl Library {
             words: book.word_count(),
             ocr_pages: book.ocr_pages,
             language: book.language.clone(),
+            web: book.web.as_ref().map(|w| crate::model::WebMeta {
+                url: w.url.clone(),
+                kind: w.kind.clone(),
+                site: w.site.clone(),
+                can_update: w.kind == "serial",
+            }),
             target_lang: self.target_for(book, settings),
             translations,
             progress: self.load_progress(&book.id),

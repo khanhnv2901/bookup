@@ -121,6 +121,7 @@ pub fn import_file(path: &Path, ocr: &OcrSettings, progress: ProgressFn) -> Resu
         ocr_pages: imported.ocr_pages,
         language,
         chapters,
+        web: None,
     })
 }
 

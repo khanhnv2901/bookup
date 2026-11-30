@@ -1,0 +1,5 @@
+name = "baomoi"
+kind = "aggregator"
+hosts = ["baomoi.com"]
+# Báo Mới chỉ tổng hợp: đi theo link tới báo gốc.
+origin_link = "a.source, a[href][rel~=nofollow][target=_blank], a.bm_Y.bm_W"
