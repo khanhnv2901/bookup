@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>BookUp — Đọc, dịch và nghe sách</title>
-<meta name="description" content="BookUp: ứng dụng máy tính để đọc, dịch và nghe sách PDF, EPUB, DOCX. Giọng đọc tiếng Việt chạy offline. Miễn phí, cho Windows, macOS và Linux.">
+<meta name="description" content="BookUp: ứng dụng máy tính để đọc, dịch và nghe sách PDF, EPUB, DOCX. Giọng đọc chạy offline, dịch Việt ↔ Anh. Miễn phí, cho Windows, macOS và Linux.">
 <meta name="theme-color" content="#f6f2ec">
 <meta property="og:title" content="BookUp — Đọc, dịch và nghe sách">
-<meta property="og:description" content="Một nút tải, cài như app thường. Giọng đọc tiếng Việt offline, dịch sách, OCR.">
+<meta property="og:description" content="Một nút tải, cài như app thường. Giọng đọc offline, dịch Việt ↔ Anh, đọc từ link, OCR.">
 <meta property="og:image" content="img/shot-reader.png">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -45,8 +45,8 @@
         <span lang="en">Read, translate and <em>listen</em> to books, on your own computer.</span>
       </h1>
       <p class="lead">
-        <span lang="vi">Mở PDF, EPUB, DOCX hay cả sách scan. Dịch sang tiếng Việt, rồi để giọng đọc tự nhiên chạy offline đọc cho bạn nghe. Một nút tải, cài như app bình thường, không cần gõ lệnh.</span>
-        <span lang="en">Open PDF, EPUB, DOCX or even scanned books. Translate into Vietnamese, then let a natural offline voice read it aloud. One download button, installs like any app, no commands to type.</span>
+        <span lang="vi">Mở PDF, EPUB, DOCX hay cả sách scan. Dịch qua lại Việt ↔ Anh, rồi để giọng đọc tự nhiên chạy offline đọc cho bạn nghe. Một nút tải, cài như app bình thường, không cần gõ lệnh.</span>
+        <span lang="en">Open PDF, EPUB, DOCX or even scanned books. Translate between Vietnamese and English, then let a natural offline voice read it aloud. One download button, installs like any app, no commands to type.</span>
       </p>
 
       <div class="cta" id="cta">
@@ -72,27 +72,39 @@
     <div class="grid3">
       <article class="card">
         <h3><span lang="vi">Mở được mọi sách</span><span lang="en">Opens any book</span></h3>
-        <p><span lang="vi">PDF, EPUB, DOCX, TXT, Markdown, HTML và ảnh. Sách scan được nhận diện chữ (OCR) tự động. Nhấp đúp file sách là mở thẳng trong BookUp.</span><span lang="en">PDF, EPUB, DOCX, TXT, Markdown, HTML and images. Scanned pages are read with OCR automatically. Double-click a book file and it opens in BookUp.</span></p>
+        <p><span lang="vi">PDF, EPUB, DOCX, TXT, Markdown, HTML và ảnh. Sách scan được nhận diện chữ (OCR). Nhấp đúp file sách là mở thẳng trong BookUp.</span><span lang="en">PDF, EPUB, DOCX, TXT, Markdown, HTML and images. Scanned pages are read with OCR. Double-click a book file and it opens in BookUp.</span></p>
+      </article>
+      <article class="card">
+        <h3><span lang="vi">Đọc từ link</span><span lang="en">Read from a link</span></h3>
+        <p><span lang="vi">Dán link một bài báo hay truyện chữ nhiều chương, BookUp lấy phần chữ và đưa vào thư viện như một cuốn sách.</span><span lang="en">Paste the link of an article or a multi-chapter web novel and BookUp pulls the text into your library as a book.</span></p>
       </article>
       <article class="card">
         <h3><span lang="vi">Dịch ngay trong sách</span><span lang="en">Translate in place</span></h3>
-        <p><span lang="vi">Xem bản gốc, bản dịch hoặc song ngữ. Dịch miễn phí bằng Google, hoặc dùng khóa Claude / OpenAI của bạn để dịch hay hơn.</span><span lang="en">View the original, the translation or both side by side. Translate for free with Google, or use your own Claude / OpenAI key for better quality.</span></p>
+        <p><span lang="vi">Xem bản gốc, bản dịch hoặc song ngữ. Dịch miễn phí bằng Google hoặc Gemini (khóa miễn phí). Muốn dịch hay hơn thì dùng Claude hay dịch vụ kiểu OpenAI. Đã cài sẵn Claude, Gemini hay Antigravity CLI trên máy thì dùng luôn.</span><span lang="en">View the original, the translation or both side by side. Translate free with Google or Gemini (free key). For better quality use Claude or an OpenAI-style service. Already have the Claude, Gemini or Antigravity CLI installed? Use that.</span></p>
       </article>
       <article class="card">
-        <h3><span lang="vi">Sách nói tiếng Việt offline</span><span lang="en">Offline Vietnamese audiobooks</span></h3>
-        <p><span lang="vi">Giọng đọc VieNeu tự nhiên chạy ngay trên máy, không cần mạng sau khi tải. Xuất MP3/WAV theo chương để nghe ở bất kỳ đâu.</span><span lang="en">The natural-sounding VieNeu voice runs on your machine, no internet needed after download. Export MP3/WAV per chapter to listen anywhere.</span></p>
+        <h3><span lang="vi">Dịch hai chiều Việt ↔ Anh</span><span lang="en">Vietnamese ↔ English, both ways</span></h3>
+        <p><span lang="vi">Đọc sách tiếng Anh bằng tiếng Việt, hoặc ngược lại. Chế độ song ngữ đặt hai bản cạnh nhau để học từ.</span><span lang="en">Read English books in Vietnamese, or the other way round. Bilingual view puts both versions side by side for learning.</span></p>
       </article>
       <article class="card">
-        <h3><span lang="vi">Nhẹ lúc đầu, tải thêm khi cần</span><span lang="en">Small to start, add-ons on demand</span></h3>
-        <p><span lang="vi">Trình cài chỉ vài chục MB. Giọng đọc và gói OCR tải bằng một nút, có thanh tiến độ và tiếp tục được khi mất mạng.</span><span lang="en">The installer is only a few dozen MB. Voice and OCR packs download with one click, with progress and resume after a dropped connection.</span></p>
+        <h3><span lang="vi">Sách nói offline</span><span lang="en">Offline audiobooks</span></h3>
+        <p><span lang="vi">Giọng VieNeu (tiếng Việt) và Kokoro (tiếng Anh) chạy ngay trên máy, không cần mạng sau khi tải. Xuất MP3/WAV theo chương để nghe ở bất kỳ đâu.</span><span lang="en">VieNeu (Vietnamese) and Kokoro (English) voices run on your machine, no internet needed after download. Export MP3/WAV per chapter to listen anywhere.</span></p>
       </article>
       <article class="card">
-        <h3><span lang="vi">Tự cập nhật</span><span lang="en">Updates itself</span></h3>
-        <p><span lang="vi">Khi có bản mới, BookUp hỏi bạn một lần rồi tự cập nhật và khởi động lại. Gói cập nhật được ký để đảm bảo đúng bản chính thức.</span><span lang="en">When a new version is out, BookUp asks once, then updates and restarts itself. Updates are cryptographically signed.</span></p>
+        <h3><span lang="vi">Trình phát kiểu nhạc</span><span lang="en">Music-style player</span></h3>
+        <p><span lang="vi">Nghe như mở một bài hát: phát/tạm dừng, tua, đoạn trước/sau, tốc độ đọc, thanh phát thu gọn khi bạn chuyển màn hình.</span><span lang="en">Listen like a music app: play/pause, seek, previous/next paragraph, speed, and a mini bar that follows you around the app.</span></p>
+      </article>
+      <article class="card">
+        <h3><span lang="vi">OCR tải bằng một nút</span><span lang="en">One-click OCR</span></h3>
+        <p><span lang="vi">Sách scan cần nhận diện chữ? Bấm một nút để tải Tesseract, có thanh tiến độ, sau đó chạy offline.</span><span lang="en">Scanned books need OCR? One button downloads Tesseract with a progress bar, then it runs offline.</span></p>
       </article>
       <article class="card">
         <h3><span lang="vi">Chế độ "làm việc"</span><span lang="en">"Work mode" disguise</span></h3>
-        <p><span lang="vi">Một phím (<kbd>`</kbd> hoặc <kbd>F12</kbd>) đổi giao diện thành bảng tính, trình soạn code… khi cần ngụy trang.</span><span lang="en">One key (<kbd>`</kbd> or <kbd>F12</kbd>) turns the window into a spreadsheet, code editor and more when you need to look busy.</span></p>
+        <p><span lang="vi">Một phím (<kbd>`</kbd> hoặc <kbd>F12</kbd>) đổi cửa sổ thành bảng tính, trình soạn code, thư, chat… Vị trí đọc được giữ nguyên khi vào và ra.</span><span lang="en">One key (<kbd>`</kbd> or <kbd>F12</kbd>) turns the window into a spreadsheet, code editor, mailbox, chat and more. Your reading position stays in sync going in and out.</span></p>
+      </article>
+      <article class="card">
+        <h3><span lang="vi">Nhẹ lúc đầu, tự cập nhật</span><span lang="en">Small to start, updates itself</span></h3>
+        <p><span lang="vi">Trình cài chỉ vài chục MB; giọng đọc và gói OCR tải khi cần. Có bản mới thì BookUp hỏi một lần rồi tự cập nhật; gói cập nhật được ký.</span><span lang="en">The installer is only a few dozen MB; voices and OCR download when needed. When a new version is out BookUp asks once and updates itself; updates are signed.</span></p>
       </article>
     </div>
   </div>
@@ -256,7 +268,7 @@
       <li><strong>Windows</strong> 10 hoặc 11 (64-bit). <span lang="vi">Trình cài tự cài WebView2 nếu máy thiếu.</span><span lang="en">The installer sets up WebView2 if missing.</span></li>
       <li><strong>macOS</strong> 12 Monterey <span lang="vi">trở lên, Apple Silicon hoặc Intel.</span><span lang="en">or later, Apple Silicon or Intel.</span></li>
       <li><strong>Linux</strong> x86-64, <span lang="vi">có WebKitGTK 4.1 (Ubuntu 22.04+, Debian 12+, Fedora 38+).</span><span lang="en">with WebKitGTK 4.1 (Ubuntu 22.04+, Debian 12+, Fedora 38+).</span></li>
-      <li><span lang="vi">RAM 8 GB khuyến nghị nếu dùng giọng đọc VieNeu. Dung lượng trống khoảng 1 GB cho giọng đọc và gói OCR (tải thêm sau).</span><span lang="en">8 GB RAM recommended for the VieNeu voice. About 1 GB of free disk for the voice and OCR packs (downloaded later).</span></li>
+      <li><span lang="vi">RAM 8 GB khuyến nghị nếu dùng giọng đọc VieNeu hay Kokoro. Dung lượng trống khoảng 1 GB cho giọng đọc và gói OCR (tải thêm sau).</span><span lang="en">8 GB RAM recommended for the VieNeu or Kokoro voices. About 1 GB of free disk for the voice and OCR packs (downloaded later).</span></li>
     </ul>
   </div>
 </section>
@@ -266,14 +278,14 @@
     <h2>FAQ</h2>
     <details>
       <summary><span lang="vi">BookUp có miễn phí không? Có thu thập dữ liệu của tôi không?</span><span lang="en">Is BookUp free? Does it collect my data?</span></summary>
-      <p><span lang="vi">Miễn phí, mã nguồn mở (MIT). Sách và cài đặt nằm trên máy bạn. App chỉ kết nối mạng khi bạn dịch bằng Google/Claude/OpenAI, tải giọng đọc hoặc gói OCR, hoặc kiểm tra bản cập nhật.</span><span lang="en">Free and open source (MIT). Your books and settings stay on your machine. The app only goes online when you translate with Google/Claude/OpenAI, download the voice or OCR packs, or check for updates.</span></p>
+      <p><span lang="vi">Miễn phí, mã nguồn mở (MIT). Sách và cài đặt nằm trên máy bạn. App chỉ kết nối mạng khi bạn dịch bằng dịch vụ online (Google, Gemini, Claude, OpenAI…), đọc từ link, tải giọng đọc hoặc gói OCR, hoặc kiểm tra bản cập nhật.</span><span lang="en">Free and open source (MIT). Your books and settings stay on your machine. The app only goes online when you translate with an online service (Google, Gemini, Claude, OpenAI…), read from a link, download the voice or OCR packs, or check for updates.</span></p>
     </details>
     <details>
       <summary><span lang="vi">Vì sao Windows/macOS báo "không rõ nhà phát hành"?</span><span lang="en">Why does Windows/macOS say "unknown publisher"?</span></summary>
       <p><span lang="vi">Ký số cần chứng chỉ trả phí hằng năm. Phiên bản hiện tại chưa ký, nên hệ điều hành cảnh báo ở lần mở đầu. Làm theo <a href="#first-run">hướng dẫn mở lần đầu</a> ở trên; chỉ cần một lần.</span><span lang="en">Code signing needs a yearly paid certificate. This release is unsigned, so the OS warns on first launch. Follow the <a href="#first-run">first-launch guide</a> above; it is a one-time step.</span></p>
     </details>
     <details>
-      <summary><span lang="vi">Giọng đọc tiếng Việt và OCR có sẵn trong trình cài không?</span><span lang="en">Are the Vietnamese voice and OCR included in the installer?</span></summary>
+      <summary><span lang="vi">Giọng đọc và OCR có sẵn trong trình cài không?</span><span lang="en">Are the voices and OCR included in the installer?</span></summary>
       <p><span lang="vi">Không, để trình cài nhẹ. Lần đầu bấm nút nghe hoặc nhập sách scan, BookUp hỏi và tải gói cần thiết bằng một nút, có thanh tiến độ. Sau đó mọi thứ chạy offline.</span><span lang="en">No, to keep the installer small. The first time you press listen or import a scanned book, BookUp asks and downloads the needed pack with one click and a progress bar. After that everything runs offline.</span></p>
     </details>
     <details>
