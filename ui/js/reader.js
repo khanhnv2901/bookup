@@ -18,7 +18,6 @@ let observer = null;
 let visible = new Map();
 let visiblePara = 0;
 let chapterBusy = false;       // đang "Dịch chương này"
-let lastRefetch = 0;
 let renderedTr = [];           // đoạn nào của chương đang vẽ ra bản dịch (để cập nhật tại chỗ khi dịch cả sách)
 let renderedAny = false;       // lúc vẽ chương đã có ít nhất một đoạn dịch (bố cục song ngữ / không banner)
 let bookStarts = [];             // số đoạn trước mỗi chương (để tính % cả sách)
@@ -37,18 +36,19 @@ export function flushProgress() { saveProgress.flush(); }
 export async function openBook(id, chapter, paragraph) {
   if (state.book && state.book.id !== id && isPlayerOpen()) closePlayer();   // đang nghe sách khác: dừng, không đọc nhầm sách mới
   try {
-    const [book, meta] = await Promise.all([api.getBook(id), api.listBooks().catch(() => [])]);
+    const bundle = await api.openBookBundle(id);   // một lần gọi: sách + thông tin/tiến độ + bản dịch + đánh dấu + ghi chú
+    const book = bundle.book;
     state.book = book;
-    try { state.target = await api.getBookTarget(id); } catch { state.target = book.language === 'vi' ? 'en' : 'vi'; }
-    try { state.translation = await api.getTranslation(id, state.target); } catch { state.translation = null; }
-    const prog = meta.find((m) => m.id === id)?.progress;
+    state.target = bundle.target || (book.language === 'vi' ? 'en' : 'vi');
+    state.translation = bundle.translation || null;
+    const prog = bundle.meta?.progress;
     state.chapter = clamp(chapter ?? prog?.chapter ?? 0);
     visiblePara = paragraph ?? (chapter == null ? prog?.paragraph : 0) ?? 0;
     state.visiblePara = visiblePara;
     state.activePara = -1;
     state.translating = null;
-    state.bookmarks = await api.listBookmarks(id).catch(() => []);
-    state.annotations = await api.listAnnotations(id).catch(() => []);
+    state.bookmarks = bundle.bookmarks || [];
+    state.annotations = bundle.annotations || [];
     emit('goto', { view: 'reader', scrollTo: visiblePara });
   } catch (e) { toastError('Không mở được sách', e); }
 }
@@ -547,7 +547,7 @@ export async function translateCurrent(opts = {}) {
   const id = state.book.id; const ci = state.chapter;
   chapterBusy = true; paintTools();
   state.translating = null;
-  const unsub = await api.onTranslateProgress((p) => {
+  const unsub = await api.onTranslateProgress((p) => {   // đoạn mới dịch (p.items) do bộ nghe chung ở setupTranslateEvents vá vào
     if (p.bookId !== id) return;
     state.translating = { bookId: id, done: p.done, total: p.total, message: p.message, single: true };
     paintProgress();
@@ -584,11 +584,28 @@ export async function translateAll() {
   try { await api.translateBook(id, targetLang()); } catch (e) { state.translating = null; paintTools(); paintProgress(); toastError('Không bắt đầu dịch được', e); }
 }
 
+/** Vá các đoạn vừa dịch (`items: [[chỉ số đoạn, bản dịch], …]`, tiêu đề chương là -1) vào bản dịch đang mở rồi vẽ lại gộp, không tải lại cả bản dịch. */
+function applyDelta(p) {
+  const tr = state.translation;
+  if (!p.items?.length || !tr || state.book?.id !== p.bookId || !tr.chapters[p.chapter]) return;
+  for (const [i, text] of p.items) {
+    if (i < 0) tr.chapter_titles[p.chapter] = text;
+    else if (i < tr.chapters[p.chapter].length) tr.chapters[p.chapter][i] = text;
+  }
+  if (patchTimer) return;
+  patchTimer = setTimeout(() => {
+    patchTimer = 0;
+    if (state.view === 'reader') { paintToc(); patchChapter(); }
+    emit('translation-updated', {});
+  }, 600);
+}
+let patchTimer = 0;
+
+/** Tải lại cả bản dịch từ đĩa — chỉ dùng một lần khi việc dịch cả sách kết thúc (phòng khi mở sách giữa chừng nên lỡ vài lô). */
 async function refetchTranslation() {
   if (!state.book) return;
   try {
     state.translation = await api.getTranslation(state.book.id, state.target);
-    lastRefetch = Date.now();
     if (state.view === 'reader') { paintToc(); patchChapter(); }
     emit('translation-updated', {});
   } catch { /* bỏ qua; lần sau thử lại */ }
@@ -611,10 +628,10 @@ export function setupTranslateEvents() {
   document.addEventListener('keydown', onReaderKey, true);
   setupSelection();
   api.onTranslateProgress((p) => {
+    applyDelta(p);
     if (!state.translating || state.translating.single || p.bookId !== state.translating.bookId) return;
     state.translating = { bookId: p.bookId, done: p.done, total: p.total, message: p.message };
     paintProgress();
-    if (Date.now() - lastRefetch > 2500 && state.book?.id === p.bookId) refetchTranslation();
   });
   api.onTranslateDone(async (d) => {
     state.translating = null;

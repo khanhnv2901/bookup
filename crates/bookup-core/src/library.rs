@@ -4,6 +4,7 @@
 //! <root>/settings.json
 //! <root>/vocab.json            (sổ từ vựng chung cho cả thư viện, xem vocab.rs)
 //! <root>/books/<id>/book.json
+//! <root>/books/<id>/meta.json      (chỉ mục nhỏ suy ra từ book.json + bản dịch, để liệt kê thư viện không phải đọc cả sách)
 //! <root>/books/<id>/translation.<lang>.json
 //! <root>/books/<id>/progress.json
 //! <root>/books/<id>/bookmarks.json
@@ -72,7 +73,18 @@ impl Library {
     pub fn save_book(&self, book: &Book) -> Result<()> {
         let dir = self.book_dir(&book.id);
         std::fs::create_dir_all(&dir)?;
-        write_json(&dir.join("book.json"), book)
+        write_json(&dir.join("book.json"), book)?;
+        // Chỉ mục là bản sao suy ra được: ghi lỗi không làm hỏng việc lưu sách (lần đọc sau tự dựng lại).
+        self.write_index(&self.build_index(book));
+        Ok(())
+    }
+
+    /// Dấu vân tay của `book.json` (kích thước, thời điểm sửa) — đổi là chỉ mục `meta.json` và bộ nhớ đệm sách hết hiệu lực.
+    pub fn book_stamp(&self, id: &str) -> Option<(u64, u64)> {
+        validate_id(id).ok()?;
+        let m = std::fs::metadata(self.book_dir(id).join("book.json")).ok()?;
+        let t = m.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos() as u64;
+        Some((m.len(), t))
     }
 
     pub fn load_book(&self, id: &str) -> Result<Book> {
@@ -91,14 +103,13 @@ impl Library {
 
     /// Tìm sách web đã nhập từ link này (khớp link gốc hoặc link một chương) — để dán lại thì mở lại, không nhân đôi.
     pub fn find_web_book(&self, url: &str) -> Option<String> {
-        let key = |u: &str| crate::web::chain::normalize_url(u).ok().map(|u| crate::web::chain::visit_key(&u));
-        let want = key(url)?;
+        let want = web_key(url)?;
         let rd = std::fs::read_dir(self.root.join("books")).ok()?;
         for e in rd.flatten() {
-            let Ok(book) = read_json::<Book>(&e.path().join("book.json")) else { continue };
-            let Some(w) = book.web else { continue };
-            if key(&w.url).as_ref() == Some(&want) || w.chapter_urls.iter().any(|u| key(u).as_ref() == Some(&want)) {
-                return Some(book.id);
+            let id = e.file_name().to_string_lossy().to_string();
+            let Some(ix) = self.index(&id) else { continue };
+            if ix.web_keys.contains(&want) {
+                return Some(id);
             }
         }
         None
@@ -127,7 +138,20 @@ impl Library {
     pub fn save_translation(&self, book_id: &str, t: &Translation) -> Result<()> {
         validate_id(book_id)?;
         let path = self.book_dir(book_id).join(format!("translation.{}.json", t.lang));
-        write_json(&path, t)
+        write_json(&path, t)?;
+        // Cập nhật % dịch trong chỉ mục (lỗi ở đây không làm mất bản dịch vừa lưu).
+        if let Some(mut ix) = self.index(book_id) {
+            let pct = translated_pct(t, &ix.meta.chapter_paragraphs, ix.meta.paragraphs);
+            match ix.meta.translations.iter_mut().find(|(l, _)| *l == t.lang) {
+                Some(e) => e.1 = pct,
+                None => {
+                    ix.meta.translations.push((t.lang.clone(), pct));
+                    ix.meta.translations.sort();
+                }
+            }
+            self.write_index(&ix);
+        }
+        Ok(())
     }
 
     pub fn load_prefs(&self, id: &str) -> BookPrefs {
@@ -229,10 +253,10 @@ impl Library {
         Ok(self.make_cover(&book))
     }
 
-    fn cover_state(&self, book: &Book) -> Option<bool> {
-        if self.cover_file(&book.id).is_file() {
+    fn cover_state(&self, id: &str, format: &str) -> Option<bool> {
+        if self.cover_file(id).is_file() {
             Some(true)
-        } else if !crate::cover::can_have_cover(&book.format) || self.cover_none_file(&book.id).exists() {
+        } else if !crate::cover::can_have_cover(format) || self.cover_none_file(id).exists() {
             Some(false)
         } else {
             None
@@ -367,18 +391,56 @@ impl Library {
         for entry in std::fs::read_dir(self.root.join("books"))? {
             let entry = entry?;
             let id = entry.file_name().to_string_lossy().to_string();
-            let Ok(book) = self.load_book(&id) else { continue };
-            out.push(self.meta_with(&book, &settings));
+            let Some(ix) = self.index(&id) else { continue };
+            out.push(self.meta_from_index(ix, &settings));
         }
         out.sort_by_key(|m| std::cmp::Reverse(last_used(m)));
         Ok(out)
     }
 
-    pub fn meta(&self, book: &Book) -> BookMeta {
-        self.meta_with(book, &self.load_settings())
+    /// Thông tin một cuốn (đọc từ chỉ mục; chưa có thì dựng từ sách).
+    pub fn meta_of(&self, id: &str) -> Result<BookMeta> {
+        validate_id(id)?;
+        let ix = self.index(id).with_context(|| format!("không tìm thấy sách {id}"))?;
+        Ok(self.meta_from_index(ix, &self.load_settings()))
     }
 
-    fn meta_with(&self, book: &Book, settings: &Settings) -> BookMeta {
+    /// Ngôn ngữ (đã đoán nếu chưa lưu) và ngôn ngữ đích hiện hành của sách, không phải đọc cả sách.
+    pub fn languages_of(&self, id: &str, settings: &Settings) -> Option<(Option<String>, String)> {
+        let ix = self.index(id)?;
+        let target = settings.target_for(ix.lang.as_deref(), self.load_prefs(id).target_lang.as_deref());
+        Some((ix.lang, target))
+    }
+
+    pub fn meta(&self, book: &Book) -> BookMeta {
+        let ix = self.index(&book.id).unwrap_or_else(|| self.build_index(book));
+        self.meta_from_index(ix, &self.load_settings())
+    }
+
+    /// Phần "sống" (tiến độ, ngôn ngữ đích, bìa) đọc/tính lúc cần từ file nhỏ nên không bao giờ lệch; phần nặng lấy từ chỉ mục.
+    fn meta_from_index(&self, ix: MetaFile, settings: &Settings) -> BookMeta {
+        let mut m = ix.meta;
+        m.target_lang = settings.target_for(ix.lang.as_deref(), self.load_prefs(&m.id).target_lang.as_deref());
+        m.progress = self.load_progress(&m.id);
+        m.cover = self.cover_state(&m.id, &m.format);
+        m
+    }
+
+    /// Chỉ mục hợp lệ của sách: đọc `meta.json`; thiếu, cũ hoặc không khớp `book.json` thì dựng lại từ sách và ghi lại.
+    fn index(&self, id: &str) -> Option<MetaFile> {
+        let stamp = self.book_stamp(id)?;
+        if let Ok(ix) = read_json::<MetaFile>(&self.book_dir(id).join("meta.json")) {
+            if ix.v == META_VERSION && ix.stamp == stamp && ix.meta.id == id {
+                return Some(ix);
+            }
+        }
+        let book = self.load_book(id).ok()?;
+        let ix = self.build_index(&book);
+        self.write_index(&ix);
+        Some(ix)
+    }
+
+    fn build_index(&self, book: &Book) -> MetaFile {
         let total = book.paragraph_count().max(1);
         let mut translations = Vec::new();
         if let Ok(rd) = std::fs::read_dir(self.book_dir(&book.id)) {
@@ -386,35 +448,89 @@ impl Library {
                 let name = e.file_name().to_string_lossy().to_string();
                 if let Some(lang) = name.strip_prefix("translation.").and_then(|s| s.strip_suffix(".json")) {
                     let t = self.load_translation(book, lang);
-                    let pct = (t.translated_count() * 100 / total).min(100) as u8;
-                    translations.push((lang.to_string(), pct));
+                    translations.push((lang.to_string(), (t.translated_count() * 100 / total).min(100) as u8));
                 }
             }
         }
-        BookMeta {
-            id: book.id.clone(),
-            title: book.title.clone(),
-            author: book.author.clone(),
-            format: book.format.clone(),
-            imported_at: book.imported_at.clone(),
-            chapters: book.chapters.len(),
-            paragraphs: book.paragraph_count(),
-            words: book.word_count(),
-            ocr_pages: book.ocr_pages,
-            language: book.language.clone(),
-            web: book.web.as_ref().map(|w| crate::model::WebMeta {
-                url: w.url.clone(),
-                kind: w.kind.clone(),
-                site: w.site.clone(),
-                can_update: w.kind == "serial",
-            }),
-            target_lang: self.target_for(book, settings),
-            translations,
-            progress: self.load_progress(&book.id),
-            chapter_paragraphs: book.chapters.iter().map(|c| c.paragraphs.len()).collect(),
-            cover: self.cover_state(book),
+        translations.sort();
+        let mut web_keys = Vec::new();
+        if let Some(w) = &book.web {
+            web_keys.extend(std::iter::once(&w.url).chain(w.chapter_urls.iter()).filter_map(|u| web_key(u)));
+            web_keys.sort();
+            web_keys.dedup();
+        }
+        MetaFile {
+            v: META_VERSION,
+            stamp: self.book_stamp(&book.id).unwrap_or_default(),
+            lang: book.detect_language(),
+            web_keys,
+            meta: BookMeta {
+                id: book.id.clone(),
+                title: book.title.clone(),
+                author: book.author.clone(),
+                format: book.format.clone(),
+                imported_at: book.imported_at.clone(),
+                chapters: book.chapters.len(),
+                paragraphs: book.paragraph_count(),
+                words: book.word_count(),
+                ocr_pages: book.ocr_pages,
+                language: book.language.clone(),
+                web: book.web.as_ref().map(|w| crate::model::WebMeta {
+                    url: w.url.clone(),
+                    kind: w.kind.clone(),
+                    site: w.site.clone(),
+                    can_update: w.kind == "serial",
+                }),
+                target_lang: String::new(),
+                translations,
+                progress: None,
+                chapter_paragraphs: book.chapters.iter().map(|c| c.paragraphs.len()).collect(),
+                cover: None,
+            },
         }
     }
+
+    fn write_index(&self, ix: &MetaFile) {
+        let mut ix = ix.clone();
+        // Dấu vân tay lấy lúc ghi để khớp book.json hiện có.
+        if let Some(s) = self.book_stamp(&ix.meta.id) {
+            ix.stamp = s;
+        }
+        if let Err(e) = write_json(&self.book_dir(&ix.meta.id).join("meta.json"), &ix) {
+            eprintln!("BookUp: không ghi được meta.json của {}: {e:#}", ix.meta.id);
+        }
+    }
+}
+
+const META_VERSION: u32 = 1;
+
+/// `books/<id>/meta.json`: bản tóm tắt suy ra từ `book.json` và `translation.*.json`.
+#[derive(Debug, Clone, Serialize, serde::Deserialize)]
+struct MetaFile {
+    v: u32,
+    /// (kích thước, thời điểm sửa) của `book.json` lúc dựng.
+    stamp: (u64, u64),
+    /// Ngôn ngữ sách (đã đoán từ nội dung nếu chưa lưu) — để tính ngôn ngữ đích mà không đọc sách.
+    #[serde(default)]
+    lang: Option<String>,
+    /// Khóa đã chuẩn hóa của link gốc và link từng chương (sách web), để `find_web_book` khỏi đọc sách.
+    #[serde(default)]
+    web_keys: Vec<String>,
+    meta: BookMeta,
+}
+
+fn web_key(u: &str) -> Option<String> {
+    crate::web::chain::normalize_url(u).ok().map(|u| crate::web::chain::visit_key(&u))
+}
+
+/// % đã dịch, tính như `fit_to` rồi đếm (bỏ phần thừa nếu bản dịch dài hơn sách).
+fn translated_pct(t: &Translation, chapter_paragraphs: &[usize], paragraphs: usize) -> u8 {
+    let n: usize = chapter_paragraphs
+        .iter()
+        .enumerate()
+        .map(|(i, &len)| t.chapters.get(i).map(|c| c.iter().take(len).filter(|p| p.is_some()).count()).unwrap_or(0))
+        .sum();
+    (n * 100 / paragraphs.max(1)).min(100) as u8
 }
 
 /// Thời điểm dùng sách gần nhất: mở/rời sách, đọc, hoặc lúc nhập (RFC 3339 cùng múi giờ nên so chuỗi được).
@@ -825,5 +941,204 @@ mod library_ux_tests {
         lib.save_book(&book("bad", "image", bad.to_str().unwrap())).unwrap();
         assert!(lib.ensure_cover("bad").unwrap().is_none());
         assert_eq!(lib.list().unwrap().iter().find(|m| m.id == "bad").unwrap().cover, Some(false));
+    }
+}
+
+#[cfg(test)]
+mod index_tests {
+    use super::*;
+    use crate::model::{Chapter, WebSource};
+
+    fn book(id: &str, chapters: usize) -> Book {
+        Book {
+            id: id.into(),
+            title: id.into(),
+            author: None,
+            source_file: String::new(),
+            format: "txt".into(),
+            imported_at: "2026-01-01T00:00:00+07:00".into(),
+            ocr_pages: 0,
+            language: Some("vi".into()),
+            chapters: (0..chapters).map(|i| Chapter { title: format!("C{i}"), paragraphs: vec!["đoạn một hai".into(); 4] }).collect(),
+            web: None,
+        }
+    }
+
+    fn web_book(id: &str, urls: &[&str]) -> Book {
+        let mut b = book(id, urls.len());
+        b.format = "web".into();
+        b.web = Some(WebSource {
+            url: urls[0].into(),
+            kind: "serial".into(),
+            chapter_urls: urls.iter().map(|u| u.to_string()).collect(),
+            ..Default::default()
+        });
+        b
+    }
+
+    /// `meta.json` đang có phải đúng bằng chỉ mục dựng mới từ dữ liệu thật.
+    fn assert_index_matches_data(lib: &Library, id: &str) {
+        let on_disk: MetaFile = read_json(&lib.book_dir(id).join("meta.json")).expect("meta.json phải tồn tại");
+        let fresh = lib.build_index(&lib.load_book(id).unwrap());
+        assert_eq!(on_disk.v, fresh.v);
+        assert_eq!(on_disk.stamp, lib.book_stamp(id).unwrap(), "dấu vân tay phải khớp book.json");
+        assert_eq!(on_disk.lang, fresh.lang);
+        assert_eq!(on_disk.web_keys, fresh.web_keys);
+        assert_eq!(serde_json::to_value(&on_disk.meta).unwrap(), serde_json::to_value(&fresh.meta).unwrap());
+    }
+
+    fn translation(b: &Book, done: usize) -> Translation {
+        let mut t = Translation::empty_for(b, "en");
+        let mut n = 0;
+        for ch in t.chapters.iter_mut() {
+            for p in ch.iter_mut() {
+                if n < done {
+                    *p = Some("x".into());
+                    n += 1;
+                }
+            }
+        }
+        t
+    }
+
+    #[test]
+    fn save_book_writes_index_and_list_uses_it() {
+        let d = tempfile::tempdir().unwrap();
+        let lib = Library::open(d.path()).unwrap();
+        let b = book("a", 3);
+        lib.save_book(&b).unwrap();
+        assert!(d.path().join("books/a/meta.json").is_file());
+        assert_index_matches_data(&lib, "a");
+        let m = lib.list().unwrap();
+        assert_eq!((m[0].chapters, m[0].paragraphs, m[0].chapter_paragraphs.clone()), (3, 12, vec![4, 4, 4]));
+        // list() đọc chỉ mục: sửa meta.json (giữ dấu vân tay) thì list phản ánh → chứng tỏ không đọc book.json
+        let mut ix: MetaFile = read_json(&d.path().join("books/a/meta.json")).unwrap();
+        ix.meta.title = "từ chỉ mục".into();
+        write_json(&d.path().join("books/a/meta.json"), &ix).unwrap();
+        assert_eq!(lib.list().unwrap()[0].title, "từ chỉ mục");
+        // lưu lại sách → chỉ mục dựng lại đúng
+        lib.save_book(&b).unwrap();
+        assert_eq!(lib.list().unwrap()[0].title, "a");
+    }
+
+    #[test]
+    fn save_translation_updates_percent_and_matches_data() {
+        let d = tempfile::tempdir().unwrap();
+        let lib = Library::open(d.path()).unwrap();
+        let b = book("a", 2); // 8 đoạn
+        lib.save_book(&b).unwrap();
+        assert!(lib.list().unwrap()[0].translations.is_empty());
+        lib.save_translation("a", &translation(&b, 2)).unwrap();
+        assert_eq!(lib.list().unwrap()[0].translations, vec![("en".to_string(), 25)]);
+        assert_index_matches_data(&lib, "a");
+        lib.save_translation("a", &translation(&b, 8)).unwrap();
+        assert_eq!(lib.list().unwrap()[0].translations, vec![("en".to_string(), 100)]);
+        assert_index_matches_data(&lib, "a");
+        // ngôn ngữ thứ hai
+        let mut t2 = translation(&b, 4);
+        t2.lang = "fr".into();
+        lib.save_translation("a", &t2).unwrap();
+        assert_eq!(lib.list().unwrap()[0].translations, vec![("en".to_string(), 100), ("fr".to_string(), 50)]);
+        assert_index_matches_data(&lib, "a");
+        // bản dịch dài hơn sách (sách bị nhập lại ngắn đi): % tính như fit_to, không vượt 100
+        let mut long = translation(&b, 8);
+        long.chapters.push(vec![Some("thừa".into()); 50]);
+        lib.save_translation("a", &long).unwrap();
+        assert_eq!(lib.list().unwrap()[0].translations[0], ("en".to_string(), 100));
+        assert_index_matches_data(&lib, "a");
+    }
+
+    #[test]
+    fn resaving_longer_book_recomputes_translation_percent() {
+        let d = tempfile::tempdir().unwrap();
+        let lib = Library::open(d.path()).unwrap();
+        lib.save_book(&book("a", 2)).unwrap();
+        lib.save_translation("a", &translation(&book("a", 2), 8)).unwrap();
+        assert_eq!(lib.list().unwrap()[0].translations[0].1, 100);
+        lib.save_book(&book("a", 4)).unwrap(); // truyện web thêm chương
+        assert_eq!(lib.list().unwrap()[0].translations[0].1, 50);
+        assert_eq!(lib.list().unwrap()[0].chapters, 4);
+        assert_index_matches_data(&lib, "a");
+    }
+
+    #[test]
+    fn delete_removes_index_and_web_lookup() {
+        let d = tempfile::tempdir().unwrap();
+        let lib = Library::open(d.path()).unwrap();
+        lib.save_book(&web_book("w", &["https://a.example/t/", "https://a.example/t/c1", "https://a.example/t/c2"])).unwrap();
+        assert_eq!(lib.find_web_book("https://a.example/t/c2").as_deref(), Some("w"));
+        assert_eq!(lib.find_web_book("https://a.example/t/").as_deref(), Some("w"));
+        assert!(lib.find_web_book("https://a.example/khac").is_none());
+        lib.delete_book("w").unwrap();
+        assert!(!d.path().join("books/w/meta.json").exists());
+        assert!(lib.find_web_book("https://a.example/t/c2").is_none());
+        assert!(lib.list().unwrap().is_empty());
+    }
+
+    #[test]
+    fn missing_or_stale_index_is_rebuilt_lazily() {
+        let d = tempfile::tempdir().unwrap();
+        let lib = Library::open(d.path()).unwrap();
+        let b = book("old", 2);
+        lib.save_book(&b).unwrap();
+        lib.save_translation("old", &translation(&b, 4)).unwrap();
+        // sách của bản cũ: chưa có meta.json
+        std::fs::remove_file(d.path().join("books/old/meta.json")).unwrap();
+        let m = lib.list().unwrap();
+        assert_eq!(m[0].translations, vec![("en".to_string(), 50)]);
+        assert_index_matches_data(&lib, "old");
+        // book.json bị sửa ngoài luồng → chỉ mục tự dựng lại
+        let mut b2 = book("old", 3);
+        b2.title = "đổi tên".into();
+        write_json(&d.path().join("books/old/book.json"), &b2).unwrap();
+        let m = lib.list().unwrap();
+        assert_eq!((m[0].title.as_str(), m[0].chapters), ("đổi tên", 3));
+        assert_index_matches_data(&lib, "old");
+        // meta.json hỏng → dựng lại
+        std::fs::write(d.path().join("books/old/meta.json"), b"{hong").unwrap();
+        assert_eq!(lib.list().unwrap()[0].chapters, 3);
+        assert_index_matches_data(&lib, "old");
+        // thư mục không có book.json bị bỏ qua
+        std::fs::create_dir_all(d.path().join("books/rac")).unwrap();
+        assert_eq!(lib.list().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn live_fields_follow_progress_target_and_cover() {
+        let d = tempfile::tempdir().unwrap();
+        let lib = Library::open(d.path()).unwrap();
+        lib.save_book(&book("a", 2)).unwrap();
+        assert_eq!(lib.list().unwrap()[0].target_lang, "en");
+        lib.set_book_target("a", Some("fr")).unwrap();
+        assert_eq!(lib.list().unwrap()[0].target_lang, "fr");
+        assert!(lib.list().unwrap()[0].progress.is_none());
+        lib.save_progress("a", 1, 2).unwrap();
+        let p = lib.list().unwrap()[0].progress.clone().unwrap();
+        assert_eq!((p.chapter, p.paragraph), (1, 2));
+        assert_eq!(lib.list().unwrap()[0].cover, Some(false)); // txt không có bìa
+        lib.save_cover("a", &[0xFF, 0xD8, 1]).unwrap();
+        assert_eq!(lib.list().unwrap()[0].cover, Some(true));
+        assert_eq!(lib.meta_of("a").unwrap().cover, Some(true));
+        assert!(lib.meta_of("khong-co").is_err());
+    }
+
+    #[test]
+    fn move_library_carries_index() {
+        let d = tempfile::tempdir().unwrap();
+        let lib = Library::open(d.path().join("lib")).unwrap();
+        let b = book("a", 2);
+        lib.save_book(&b).unwrap();
+        lib.save_translation("a", &translation(&b, 6)).unwrap();
+        lib.save_book(&book("b", 1)).unwrap();
+        std::fs::remove_file(d.path().join("lib/books/b/meta.json")).unwrap(); // sách cũ chưa có chỉ mục
+        let to = d.path().join("moved");
+        move_library(&d.path().join("lib"), &to, &d.path().join("default"), &|_| {}, &std::sync::atomic::AtomicBool::new(false)).unwrap();
+        assert!(to.join("books/a/meta.json").is_file());
+        let moved = Library::open(&to).unwrap();
+        let m = moved.list().unwrap();
+        assert_eq!(m.len(), 2);
+        assert_eq!(m.iter().find(|x| x.id == "a").unwrap().translations, vec![("en".to_string(), 75)]);
+        assert_index_matches_data(&moved, "a");
+        assert_index_matches_data(&moved, "b"); // tạo lười ở thư viện mới
     }
 }

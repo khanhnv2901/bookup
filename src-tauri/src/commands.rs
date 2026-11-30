@@ -47,6 +47,49 @@ struct TranslateProgress {
     done: usize,
     total: usize,
     message: String,
+    /// Các đoạn vừa dịch xong ở lô này: `[chỉ số đoạn, bản dịch]`; tiêu đề chương là chỉ số `-1`. UI tự vá vào bản dịch đang mở.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    items: Vec<(i64, String)>,
+}
+
+/// Gom delta của lô vừa dịch để gửi kèm sự kiện tiến độ ngay sau đó.
+#[derive(Default)]
+struct DeltaBuf(std::sync::Mutex<Vec<(i64, String)>>);
+impl DeltaBuf {
+    fn push(&self, d: Vec<(Option<usize>, String)>) {
+        let mut v = self.0.lock().unwrap_or_else(|p| p.into_inner());
+        v.extend(d.into_iter().map(|(i, t)| (i.map_or(-1, |i| i as i64), t)));
+    }
+    fn take(&self) -> Vec<(i64, String)> {
+        std::mem::take(&mut *self.0.lock().unwrap_or_else(|p| p.into_inner()))
+    }
+}
+
+/// Ghi gộp bản dịch: tối đa vài giây một lần (cộng thêm lần cuối khi hết chương / hủy / lỗi).
+const TRANSLATION_SAVE_EVERY: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// Chạy việc nặng (đọc/ghi đĩa, parse JSON) ngoài luồng IPC.
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Res<T> {
+    tokio::task::spawn_blocking(f).await.map_err(join_err)
+}
+
+/// `Arc<Book>` từ bộ nhớ đệm, chuyển thẳng ra JSON mà không nhân bản.
+pub struct ArcBook(std::sync::Arc<Book>);
+impl Serialize for ArcBook {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        (*self.0).serialize(s)
+    }
+}
+
+/// Mọi thứ trình đọc cần để mở một cuốn, trong một lần gọi.
+#[derive(Serialize)]
+pub struct BookBundle {
+    book: ArcBook,
+    meta: BookMeta,
+    target: String,
+    translation: Translation,
+    bookmarks: Vec<bookup_core::model::Bookmark>,
+    annotations: Vec<bookup_core::model::Annotation>,
 }
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -603,8 +646,38 @@ pub fn restart_app(app: AppHandle) {
 // ---------- thư viện ----------
 
 #[tauri::command]
-pub fn list_books(state: State<'_, AppState>) -> Res<Vec<BookMeta>> {
-    state.library.list().map_err(aerr)
+pub async fn list_books(state: State<'_, AppState>) -> Res<Vec<BookMeta>> {
+    let lib = state.library.clone();
+    blocking(move || lib.list()).await?.map_err(aerr)
+}
+
+/// Thông tin một cuốn (từ chỉ mục `meta.json`) — hộp Xuất dùng thay vì liệt kê cả thư viện.
+#[tauri::command]
+pub async fn get_book_meta(state: State<'_, AppState>, id: String) -> Res<BookMeta> {
+    let lib = state.library.clone();
+    blocking(move || lib.meta_of(&id)).await?.map_err(aerr)
+}
+
+/// Mở sách trong một lần gọi: nội dung, thông tin + tiến độ, ngôn ngữ đích, bản dịch, đánh dấu và ghi chú.
+#[tauri::command]
+pub async fn open_book_bundle(state: State<'_, AppState>, id: String) -> Res<BookBundle> {
+    let (lib, cache) = (state.library.clone(), state.books.clone());
+    blocking(move || -> anyhow::Result<BookBundle> {
+        let book = cache.get(&lib, &id)?;
+        let meta = lib.meta_of(&id)?;
+        let target = meta.target_lang.clone();
+        let translation = lib.load_translation(&book, &target);
+        Ok(BookBundle {
+            bookmarks: lib.load_bookmarks(&id),
+            annotations: lib.load_annotations(&id),
+            book: ArcBook(book),
+            meta,
+            target,
+            translation,
+        })
+    })
+    .await?
+    .map_err(aerr)
 }
 
 #[tauri::command]
@@ -684,34 +757,48 @@ fn data_url(jpeg: &[u8]) -> String {
 }
 
 /// Ảnh bìa đã lưu (data URL JPEG), `None` nếu chưa có.
+/// (Còn giữ cho tương thích) UI nay nạp bìa qua giao thức `bookup://localhost/cover/<id>`, xem `serve_cover`.
 #[tauri::command]
-pub fn get_cover(state: State<'_, AppState>, id: String) -> Option<String> {
-    state.library.load_cover(&id).map(|j| data_url(&j))
-}
-
-/// Sách cũ chưa có bìa: tạo từ file gốc (EPUB/PDF/ảnh) rồi trả về. Chạy nền, UI gọi lần lượt để không treo máy.
-#[tauri::command]
-pub async fn ensure_cover(state: State<'_, AppState>, id: String) -> Res<Option<String>> {
+pub async fn get_cover(state: State<'_, AppState>, id: String) -> Res<Option<String>> {
     let lib = state.library.clone();
-    tokio::task::spawn_blocking(move || lib.ensure_cover(&id).map(|o| o.map(|j| data_url(&j))))
-        .await
-        .map_err(join_err)?
-        .map_err(aerr)
+    blocking(move || lib.load_cover(&id).map(|j| data_url(&j))).await
+}
+
+/// Nội dung ảnh bìa cho giao thức `bookup://` (đường dẫn `/cover/<id>`); `None` nếu chưa có / không hợp lệ.
+pub fn serve_cover(lib: &Library, path: &str) -> Option<Vec<u8>> {
+    let id = path.trim_start_matches('/').strip_prefix("cover/")?;
+    lib.load_cover(id.split(['?', '#']).next().unwrap_or(id))
+}
+
+/// Sách cũ chưa có bìa: tạo từ file gốc (EPUB/PDF/ảnh). Trả `true` nếu có bìa (UI nạp qua `bookup://`).
+/// Chạy nền, UI gọi lần lượt để không treo máy.
+#[tauri::command]
+pub async fn ensure_cover(state: State<'_, AppState>, id: String) -> Res<bool> {
+    let lib = state.library.clone();
+    blocking(move || lib.ensure_cover(&id).map(|o| o.is_some())).await?.map_err(aerr)
 }
 
 #[tauri::command]
-pub fn get_book(state: State<'_, AppState>, id: String) -> Res<Book> {
-    state.library.load_book(&id).map_err(aerr)
+pub async fn get_book(state: State<'_, AppState>, id: String) -> Res<ArcBook> {
+    let (lib, cache) = (state.library.clone(), state.books.clone());
+    blocking(move || cache.get(&lib, &id).map(ArcBook)).await?.map_err(aerr)
 }
 
 #[tauri::command]
-pub fn delete_book(state: State<'_, AppState>, id: String) -> Res<()> {
-    state.library.delete_book(&id).map_err(aerr)
+pub async fn delete_book(state: State<'_, AppState>, id: String) -> Res<()> {
+    let (lib, cache) = (state.library.clone(), state.books.clone());
+    blocking(move || {
+        cache.invalidate(&id);
+        lib.delete_book(&id)
+    })
+    .await?
+    .map_err(aerr)
 }
 
 #[tauri::command]
-pub fn save_progress(state: State<'_, AppState>, id: String, chapter: usize, paragraph: usize) -> Res<()> {
-    state.library.save_progress(&id, chapter, paragraph).map_err(aerr)
+pub async fn save_progress(state: State<'_, AppState>, id: String, chapter: usize, paragraph: usize) -> Res<()> {
+    let lib = state.library.clone();
+    blocking(move || lib.save_progress(&id, chapter, paragraph)).await?.map_err(aerr)
 }
 
 // ---------- đánh dấu trang ----------
@@ -794,31 +881,39 @@ fn translator_for(settings: &Settings, book: &Book, target: &str) -> Result<Tran
 }
 
 #[tauri::command]
-pub fn get_translation(state: State<'_, AppState>, id: String, lang: Option<String>) -> Res<Translation> {
-    let book = state.library.load_book(&id).map_err(aerr)?;
-    let lang = resolve_lang(&state, &book, lang);
-    Ok(state.library.load_translation(&book, &lang))
+pub async fn get_translation(state: State<'_, AppState>, id: String, lang: Option<String>) -> Res<Translation> {
+    let (lib, cache, settings) = (state.library.clone(), state.books.clone(), state.settings());
+    blocking(move || -> anyhow::Result<Translation> {
+        let book = cache.get(&lib, &id)?;
+        let lang = match lang.map(|l| bookup_core::text::lang_base(&l)).filter(|l| !l.is_empty()) {
+            Some(l) => l,
+            None => lib.target_for(&book, &settings),
+        };
+        Ok(lib.load_translation(&book, &lang))
+    })
+    .await?
+    .map_err(aerr)
 }
 
 /// Ngôn ngữ đích hiện hành của sách (riêng hoặc theo quy tắc) và các ngôn ngữ đã có bản dịch.
 #[tauri::command]
 pub fn get_book_target(state: State<'_, AppState>, id: String) -> Res<String> {
-    let book = state.library.load_book(&id).map_err(aerr)?;
-    Ok(state.library.target_for(&book, &state.settings()))
+    // Đọc từ chỉ mục, không đọc cả sách (lệnh đồng bộ chạy trên luồng chính).
+    state.library.languages_of(&id, &state.settings()).map(|(_, t)| t).ok_or_else(|| format!("không tìm thấy sách {id}"))
 }
 
 /// Đặt ngôn ngữ đích riêng cho một cuốn (`None`/rỗng = quay về quy tắc mặc định). Trả về ngôn ngữ đích hiện hành.
 #[tauri::command]
 pub fn set_book_target(state: State<'_, AppState>, id: String, lang: Option<String>) -> Res<String> {
-    let book = state.library.load_book(&id).map_err(aerr)?;
+    let (book_lang, _) = state.library.languages_of(&id, &state.settings()).ok_or_else(|| format!("không tìm thấy sách {id}"))?;
     let lang = lang.filter(|l| !l.trim().is_empty());
-    if let (Some(l), Some(b)) = (lang.as_deref(), book.detect_language()) {
+    if let (Some(l), Some(b)) = (lang.as_deref(), book_lang) {
         if bookup_core::text::lang_base(l) == b {
             return Err(format!("Sách này đã là tiếng {}; hãy chọn ngôn ngữ đích khác.", translate::language_name(&b)));
         }
     }
     state.library.set_book_target(&id, lang.as_deref()).map_err(aerr)?;
-    Ok(state.library.target_for(&book, &state.settings()))
+    state.library.languages_of(&id, &state.settings()).map(|(_, t)| t).ok_or_else(|| format!("không tìm thấy sách {id}"))
 }
 
 #[tauri::command]
@@ -830,22 +925,30 @@ pub async fn translate_chapter(
     lang: Option<String>,
 ) -> Res<Translation> {
     let settings = state.settings();
-    let book = state.library.load_book(&id).map_err(aerr)?;
+    let (lib, cache) = (state.library.clone(), state.books.clone());
+    let book = {
+        let id = id.clone();
+        blocking(move || cache.get(&lib, &id)).await?.map_err(aerr)?
+    };
     let lang = resolve_lang(&state, &book, lang);
     let translator = translator_for(&settings, &book, &lang)?;
-    let mut tr = state.library.load_translation(&book, &lang);
+    let mut tr = {
+        let (lib, book, lang) = (state.library.clone(), book.clone(), lang.clone());
+        blocking(move || lib.load_translation(&book, &lang)).await?
+    };
     state.cancel_translate.store(false, Ordering::Relaxed);
     bookup_core::cli_ai::reset_cancel();
     let book_id = id.clone();
     let handle = app.clone();
-    translate::translate_chapter(
+    let buf = DeltaBuf::default();
+    translate::translate_chapter_stream(
         &state.library,
         &book,
         &mut tr,
         chapter,
         &translator,
         &state.cancel_translate,
-        &move |done, total| {
+        &|done, total| {
             let _ = handle.emit(
                 "translate-progress",
                 TranslateProgress {
@@ -854,9 +957,12 @@ pub async fn translate_chapter(
                     done,
                     total,
                     message: format!("Đang dịch chương {}", chapter + 1),
+                    items: buf.take(),
                 },
             );
         },
+        &|d| buf.push(d),
+        TRANSLATION_SAVE_EVERY,
     )
     .await
     .map_err(aerr)?;
@@ -864,9 +970,13 @@ pub async fn translate_chapter(
 }
 
 #[tauri::command]
-pub fn translate_book(app: AppHandle, state: State<'_, AppState>, id: String, lang: Option<String>) -> Res<()> {
+pub async fn translate_book(app: AppHandle, state: State<'_, AppState>, id: String, lang: Option<String>) -> Res<()> {
     let settings = state.settings();
-    let book = state.library.load_book(&id).map_err(aerr)?;
+    let (lib, cache) = (state.library.clone(), state.books.clone());
+    let book = {
+        let id = id.clone();
+        blocking(move || cache.get(&lib, &id)).await?.map_err(aerr)?
+    };
     let lang = resolve_lang(&state, &book, lang);
     let translator = translator_for(&settings, &book, &lang)?;
     state.cancel_translate.store(false, Ordering::Relaxed);
@@ -886,11 +996,14 @@ pub fn translate_book(app: AppHandle, state: State<'_, AppState>, id: String, la
 async fn run_translate_book(
     app: &AppHandle,
     state: &AppState,
-    book: &Book,
+    book: &std::sync::Arc<Book>,
     lang: &str,
     translator: &Translator,
 ) -> anyhow::Result<()> {
-    let mut tr = state.library.load_translation(book, lang);
+    let mut tr = {
+        let (lib, book, lang) = (state.library.clone(), book.clone(), lang.to_string());
+        blocking(move || lib.load_translation(&book, &lang)).await.map_err(|e| anyhow::anyhow!(e))?
+    };
     tr.fit_to(book);
     // Tổng số đoạn cần dịch cho cả phiên (tính theo đoạn, gồm tiêu đề chương).
     let pending = |tr: &Translation, c: usize| -> usize {
@@ -909,18 +1022,30 @@ async fn run_translate_book(
         let handle = app.clone();
         let book_id = book.id.clone();
         let title = book.chapters[c].title.clone();
-        translate::translate_chapter(&state.library, book, &mut tr, c, translator, &state.cancel_translate, &move |d, _| {
-            let _ = handle.emit(
-                "translate-progress",
-                TranslateProgress {
-                    book_id: book_id.clone(),
-                    chapter: c,
-                    done: base + d,
-                    total,
-                    message: format!("Chương {}: {}", c + 1, title),
-                },
-            );
-        })
+        let buf = DeltaBuf::default();
+        translate::translate_chapter_stream(
+            &state.library,
+            book,
+            &mut tr,
+            c,
+            translator,
+            &state.cancel_translate,
+            &|d, _| {
+                let _ = handle.emit(
+                    "translate-progress",
+                    TranslateProgress {
+                        book_id: book_id.clone(),
+                        chapter: c,
+                        done: base + d,
+                        total,
+                        message: format!("Chương {}: {}", c + 1, title),
+                        items: buf.take(),
+                    },
+                );
+            },
+            &|d| buf.push(d),
+            TRANSLATION_SAVE_EVERY,
+        )
         .await?;
         finished += chapter_total;
     }

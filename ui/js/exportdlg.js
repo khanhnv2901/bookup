@@ -11,7 +11,7 @@ export async function openExportDialog(bookId, title) {
   try { formats = await api.exportFormats(); } catch (e) { toastError('Không tải được danh sách định dạng', e); return; }
 
   // Bản dịch nào xuất: các ngôn ngữ đã có bản dịch của cuốn này (mặc định: đích hiện hành).
-  const meta = (await api.listBooks().catch(() => state.books)).find((b) => b.id === bookId);
+  const meta = await api.getBookMeta(bookId).catch(() => state.books.find((b) => b.id === bookId));
   const opened = state.book?.id === bookId;
   const target = (opened && state.target) || meta?.target_lang || 'vi';
   const have = (meta?.translations || []).filter(([, p]) => p > 0);

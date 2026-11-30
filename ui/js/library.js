@@ -1,5 +1,5 @@
 // Màn hình Thư viện + hộp tiến độ nhập + hộp thoại Xuất.
-import { api } from './api.js';
+import { api, isMock } from './api.js';
 import { state, emit, on, langVi } from './state.js';
 import { h, clear, icon, toast, toastError, errMsg, splitError, copyText, confirmBox, fmtNum, hash, store, debounce, isTyping, $ } from './util.js';
 import { topbar } from './chrome.js';
@@ -306,7 +306,7 @@ export function monogram(title) {
 }
 
 // Bìa ảnh thật: nạp khi thẻ lọt vào màn hình; sách cũ chưa có bìa thì tạo dần, từng cuốn một.
-const coverCache = new Map();   // id -> data URL | null
+const coverCache = new Map();   // id -> có bìa không (ảnh nạp qua bookup://, không giữ dữ liệu ảnh)
 const ensureQ = [];
 let ensuring = false;
 const io = typeof IntersectionObserver === 'function'
@@ -319,26 +319,26 @@ const io = typeof IntersectionObserver === 'function'
   }, { rootMargin: '300px' })
   : null;
 
-function setCoverImg(el, url) {
+function setCoverImg(el, id) {
   if (el.querySelector('img')) return;
   el.classList.add('has-img');
-  el.prepend(h('img', { class: 'cover-img', src: url, alt: '', decoding: 'async', draggable: 'false' }));
+  let alt = false;
+  const img = h('img', { class: 'cover-img', src: api.coverUrl(id), alt: '', loading: 'lazy', decoding: 'async', draggable: 'false' });
+  img.addEventListener('error', () => {
+    // Thử dạng địa chỉ của nền tảng khác một lần rồi mới bỏ (giữ monogram).
+    if (!alt && !isMock) { alt = true; img.src = api.coverUrl(id, true); return; }
+    img.remove(); el.classList.remove('has-img');
+  });
+  el.prepend(img);
 }
 
-async function loadCover(el) {
+function loadCover(el) {
   const b = el._book;
   if (!b) return;
   const hit = coverCache.get(b.id);
-  if (hit !== undefined) { if (hit) setCoverImg(el, hit); return; }
-  if (b.cover === false) { coverCache.set(b.id, null); return; }
-  if (b.cover === true) {
-    try {
-      const url = await api.getCover(b.id);
-      coverCache.set(b.id, url || null);
-      if (url) setCoverImg(el, url);
-    } catch { /* giữ monogram */ }
-    return;
-  }
+  if (hit !== undefined) { if (hit) setCoverImg(el, b.id); return; }
+  if (b.cover === false) { coverCache.set(b.id, false); return; }
+  if (b.cover === true) { coverCache.set(b.id, true); setCoverImg(el, b.id); return; }
   ensureQ.push(el);
   pumpEnsure();
 }
@@ -350,13 +350,13 @@ async function pumpEnsure() {
     const el = ensureQ.shift();
     const b = el._book;
     if (state.view !== 'library') { ensureQ.length = 0; break; }   // rời thư viện: bỏ hàng đợi, vào lại sẽ tự nạp
-    if (!el.isConnected || coverCache.has(b.id)) { if (coverCache.get(b.id)) setCoverImg(el, coverCache.get(b.id)); continue; }
+    if (!el.isConnected || coverCache.has(b.id)) { if (el.isConnected && coverCache.get(b.id)) setCoverImg(el, b.id); continue; }
     try {
-      const url = await api.ensureCover(b.id);
-      coverCache.set(b.id, url || null);
-      b.cover = !!url;
-      if (url) setCoverImg(el, url);
-    } catch { coverCache.set(b.id, null); }
+      const ok = !!(await api.ensureCover(b.id));
+      coverCache.set(b.id, ok);
+      b.cover = ok;
+      if (ok) setCoverImg(el, b.id);
+    } catch { coverCache.set(b.id, false); }
     await new Promise((r) => setTimeout(r, 150));   // nghỉ giữa các cuốn để máy không bị treo
   }
   ensuring = false;
