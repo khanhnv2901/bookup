@@ -49,24 +49,45 @@ function wireMenus() {
 }
 
 /**
- * Gắn hành vi menu thả xuống: aria-haspopup/expanded, đóng khi bấm ngoài hoặc Esc (trả focus về nút).
- * Trả { toggle, close }.
+ * Gắn hành vi menu/popover thả xuống: aria-haspopup/expanded, đóng khi bấm ngoài hoặc Esc (trả focus về nút).
+ * opts.kind: 'menu' (mặc định; ↑/↓ chọn mục role=menuitem) | 'dialog' (popover có điều khiển bên trong).
+ * opts.onToggle(open): gọi mỗi khi mở/đóng. Trả { toggle, close, open, isOpen }.
  */
-export function dropdown(btn, menu, wrap) {
+export function dropdown(btn, menu, wrap, opts = {}) {
   wireMenus();
-  btn.setAttribute('aria-haspopup', 'menu');
+  const kind = opts.kind || 'menu';
+  btn.setAttribute('aria-haspopup', kind);
   btn.setAttribute('aria-expanded', 'false');
+  const items = () => [...menu.querySelectorAll('[role=menuitem]:not([disabled])')].filter((el) => !el.closest('[hidden]'));
   const entry = {
     menu, wrap,
-    close: (focusBtn) => { menu.hidden = true; btn.setAttribute('aria-expanded', 'false'); if (focusBtn) btn.focus(); },
+    isOpen: () => !menu.hidden,
+    close: (focusBtn) => {
+      const was = !menu.hidden;
+      menu.hidden = true; btn.setAttribute('aria-expanded', 'false');
+      if (focusBtn) btn.focus();
+      if (was) opts.onToggle?.(false);
+    },
+    open: (focusFirst = false) => {
+      for (const m of openMenus) if (m !== entry && !m.menu.hidden) m.close();
+      menu.hidden = false; btn.setAttribute('aria-expanded', 'true');
+      opts.onToggle?.(true);
+      if (focusFirst) (kind === 'menu' ? items()[0] : menu.querySelector('button, select, input'))?.focus();
+    },
+    toggle: () => (menu.hidden ? entry.open() : entry.close()),
   };
   openMenus.add(entry);
-  btn.addEventListener('click', (e) => {
-    e.stopPropagation();
-    for (const m of openMenus) if (m !== entry && !m.menu.hidden) m.close();
-    menu.hidden = !menu.hidden;
-    btn.setAttribute('aria-expanded', String(!menu.hidden));
-  });
+  btn.addEventListener('click', (e) => { e.stopPropagation(); entry.toggle(); });
+  if (kind === 'menu') {
+    btn.addEventListener('keydown', (e) => { if (e.key === 'ArrowDown') { e.preventDefault(); entry.open(true); } });
+    menu.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      const l = items(); if (!l.length) return;
+      e.preventDefault();
+      const i = l.indexOf(document.activeElement);
+      l[(i + (e.key === 'ArrowDown' ? 1 : -1) + l.length) % l.length].focus();
+    });
+  }
   return entry;
 }
 

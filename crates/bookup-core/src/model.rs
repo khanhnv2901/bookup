@@ -103,6 +103,17 @@ pub struct BookPrefs {
     pub target_lang: Option<String>,
 }
 
+/// Một đánh dấu trang (lưu ở `bookmarks.json`): đoạn `paragraph` của chương `chapter`, kèm trích đoạn ngắn để hiện trong danh sách.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Bookmark {
+    pub chapter: usize,
+    pub paragraph: usize,
+    #[serde(default)]
+    pub snippet: String,
+    #[serde(default)]
+    pub created_at: String,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Progress {

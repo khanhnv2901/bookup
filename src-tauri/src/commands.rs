@@ -714,6 +714,49 @@ pub fn save_progress(state: State<'_, AppState>, id: String, chapter: usize, par
     state.library.save_progress(&id, chapter, paragraph).map_err(aerr)
 }
 
+// ---------- đánh dấu trang ----------
+
+#[tauri::command]
+pub fn list_bookmarks(state: State<'_, AppState>, id: String) -> Vec<bookup_core::model::Bookmark> {
+    state.library.load_bookmarks(&id)
+}
+
+/// Bật/tắt đánh dấu ở đoạn; trả danh sách đánh dấu mới của sách.
+#[tauri::command]
+pub fn toggle_bookmark(
+    state: State<'_, AppState>,
+    id: String,
+    chapter: usize,
+    paragraph: usize,
+    snippet: String,
+) -> Res<Vec<bookup_core::model::Bookmark>> {
+    state.library.toggle_bookmark(&id, chapter, paragraph, &snippet).map_err(aerr)
+}
+
+/// Xuất danh sách đánh dấu ra file Markdown (hộp thoại lưu). Trả đường dẫn, hoặc None nếu người dùng bỏ qua.
+#[tauri::command]
+pub async fn export_bookmarks(app: AppHandle, state: State<'_, AppState>, id: String) -> Res<Option<String>> {
+    let book = state.library.load_book(&id).map_err(aerr)?;
+    if state.library.load_bookmarks(&id).is_empty() {
+        return Err("Sách này chưa có đánh dấu nào.".into());
+    }
+    let md = state.library.bookmarks_markdown(&book);
+    let name = format!("{} - danh dau.md", safe_name(&book.title));
+    let picked = tokio::task::spawn_blocking(move || {
+        app.dialog()
+            .file()
+            .set_file_name(name)
+            .add_filter("Markdown", &["md"])
+            .blocking_save_file()
+            .and_then(|f| f.into_path().ok())
+    })
+    .await
+    .map_err(join_err)?;
+    let Some(path) = picked else { return Ok(None) };
+    std::fs::write(&path, md).map_err(|e| format!("Không ghi được file: {e}"))?;
+    Ok(Some(path.to_string_lossy().into_owned()))
+}
+
 // ---------- dịch ----------
 
 /// Ngôn ngữ đích cần dùng: tham số do UI truyền (nếu có) > lựa chọn riêng của sách > quy tắc mặc định.
@@ -1124,4 +1167,43 @@ pub fn reveal_path(path: String) -> Res<()> {
 #[tauri::command]
 pub fn set_window_title(window: WebviewWindow, title: String) -> Res<()> {
     window.set_title(&title).map_err(|e| format!("{e:#}"))
+}
+
+/// Bật/tắt toàn màn hình (ngụy trang). Trả về trạng thái toàn màn hình TRƯỚC khi đổi để UI khôi phục khi thoát skin.
+#[tauri::command]
+pub fn set_window_fullscreen(window: WebviewWindow, on: bool) -> Res<bool> {
+    let was = window.is_fullscreen().map_err(|e| format!("{e:#}"))?;
+    if was != on {
+        window.set_fullscreen(on).map_err(|e| format!("{e:#}"))?;
+    }
+    Ok(was)
+}
+
+/// Icon cửa sổ trung tính khi ngụy trang (tự vẽ: tờ giấy xám, không logo của hãng nào); `on = false` trả icon BookUp.
+#[tauri::command]
+pub fn set_window_disguise_icon(app: AppHandle, window: WebviewWindow, on: bool) -> Res<()> {
+    if on {
+        const N: u32 = 32;
+        let mut rgba = Vec::with_capacity((N * N * 4) as usize);
+        for y in 0..N {
+            for x in 0..N {
+                let in_page = (7..25).contains(&x) && (4..28).contains(&y);
+                let fold = x >= 19 && y <= 10 && (x - 19) + (10 - y) >= 6; // góc gập
+                let line = in_page && (14..24).contains(&y) && (y % 4 == 2) && (10..22).contains(&x);
+                let px: [u8; 4] = if !in_page || fold {
+                    [0, 0, 0, 0]
+                } else if line {
+                    [150, 156, 166, 255]
+                } else {
+                    [226, 229, 234, 255]
+                };
+                rgba.extend_from_slice(&px);
+            }
+        }
+        window.set_icon(tauri::image::Image::new_owned(rgba, N, N)).map_err(|e| format!("{e:#}"))
+    } else if let Some(icon) = app.default_window_icon() {
+        window.set_icon(icon.clone()).map_err(|e| format!("{e:#}"))
+    } else {
+        Ok(())
+    }
 }

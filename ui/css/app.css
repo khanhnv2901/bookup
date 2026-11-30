@@ -151,8 +151,6 @@ a { color: var(--accent); }
 .dz-box small { display: block; font-size: 14px; opacity: .8; margin-top: 8px; }
 
 /* ---------- đọc ---------- */
-.reader-tools { display: flex; align-items: center; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--surface); flex-wrap: wrap; flex: none; row-gap: 6px; }
-.reader-tools .title { font-weight: 600; max-width: 22ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin: 0 6px; }
 .tool-group { display: flex; align-items: center; gap: 4px; }
 .reader-main { flex: 1; min-height: 0; display: flex; }
 .toc { width: 270px; flex: none; border-right: 1px solid var(--line); background: var(--surface); overflow: auto; padding: 10px 8px; }
@@ -264,7 +262,6 @@ a { color: var(--accent); }
 
 @media (max-width: 1100px) {
   .toc { width: 220px; }
-  .reader-tools .title { max-width: 14ch; }
   .field { grid-template-columns: 150px 1fr; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -272,11 +269,6 @@ a { color: var(--accent); }
   .bar.indet > i { margin-left: 0; opacity: .6; } /* không còn chạy qua lại: thanh đầy mờ báo "đang xử lý" */
 }
 
-/* thanh công cụ đọc gọn hơn để vừa một hàng ở 1280px */
-.reader-tools .btn { padding: 0 10px; gap: 6px; }
-.reader-tools .btn-icon { width: 34px; padding: 0; }
-.reader-tools .seg button { padding: 0 10px; }
-@media (max-width: 1400px) { .reader-tools .title { display: none; } }
 
 /* ---- Thành phần tải thêm + wizard (DISTRIBUTION §5–6) ---- */
 .comp-list { display: grid; gap: 12px; }

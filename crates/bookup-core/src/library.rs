@@ -5,9 +5,10 @@
 //! <root>/books/<id>/book.json
 //! <root>/books/<id>/translation.<lang>.json
 //! <root>/books/<id>/progress.json
+//! <root>/books/<id>/bookmarks.json
 //! ```
 
-use crate::model::{Book, BookMeta, BookPrefs, Progress, Translation};
+use crate::model::{Book, BookMeta, BookPrefs, Bookmark, Progress, Translation};
 use crate::settings::Settings;
 use anyhow::{Context, Result};
 use serde::{de::DeserializeOwned, Serialize};
@@ -234,6 +235,49 @@ impl Library {
         } else {
             None
         }
+    }
+
+    /// Đánh dấu trang của sách, sắp theo chương rồi đoạn. Chưa có file hoặc file hỏng → danh sách rỗng.
+    pub fn load_bookmarks(&self, id: &str) -> Vec<Bookmark> {
+        if validate_id(id).is_err() {
+            return Vec::new();
+        }
+        let mut v: Vec<Bookmark> = read_json(&self.book_dir(id).join("bookmarks.json")).unwrap_or_default();
+        v.sort_by_key(|b| (b.chapter, b.paragraph));
+        v
+    }
+
+    /// Bật/tắt đánh dấu ở (chương, đoạn): chưa có thì thêm, có rồi thì bỏ. Trả danh sách mới. `snippet` được cắt còn 160 ký tự.
+    pub fn toggle_bookmark(&self, id: &str, chapter: usize, paragraph: usize, snippet: &str) -> Result<Vec<Bookmark>> {
+        validate_id(id)?;
+        if !self.book_dir(id).join("book.json").exists() {
+            anyhow::bail!("không tìm thấy sách {id}");
+        }
+        let mut v = self.load_bookmarks(id);
+        if let Some(pos) = v.iter().position(|b| b.chapter == chapter && b.paragraph == paragraph) {
+            v.remove(pos);
+        } else {
+            let snippet: String = snippet.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(160).collect();
+            v.push(Bookmark { chapter, paragraph, snippet, created_at: chrono::Local::now().to_rfc3339() });
+            v.sort_by_key(|b| (b.chapter, b.paragraph));
+        }
+        let path = self.book_dir(id).join("bookmarks.json");
+        if v.is_empty() {
+            let _ = std::fs::remove_file(&path);
+        } else {
+            write_json(&path, &v)?;
+        }
+        Ok(v)
+    }
+
+    /// Danh sách đánh dấu dạng Markdown (để xuất kèm sách).
+    pub fn bookmarks_markdown(&self, book: &Book) -> String {
+        let mut out = format!("# Đánh dấu — {}\n\n", book.title);
+        for b in self.load_bookmarks(&book.id) {
+            let ch = book.chapters.get(b.chapter).map(|c| c.title.as_str()).unwrap_or("");
+            out.push_str(&format!("- Chương {} ({}), đoạn {}: {}\n", b.chapter + 1, ch, b.paragraph + 1, b.snippet));
+        }
+        out
     }
 
     pub fn list(&self) -> Result<Vec<BookMeta>> {
@@ -633,6 +677,23 @@ mod library_ux_tests {
         assert_eq!((p.paragraph, p.mode.as_deref()), (6, Some("listen")));
         assert!(!p.opened_at.is_empty());
         assert!(lib.touch_book("khong-co", None).is_err());
+    }
+
+    #[test]
+    fn delete_and_move_carry_cover_and_bookmarks() {
+        let d = tempfile::tempdir().unwrap();
+        let lib = Library::open(d.path().join("lib")).unwrap();
+        lib.save_book(&book("a", "txt", "")).unwrap();
+        lib.save_cover("a", &[0xFF, 0xD8, 1, 2]).unwrap();
+        lib.toggle_bookmark("a", 0, 1, "đoạn").unwrap();
+        let (to, def) = (d.path().join("moved"), d.path().join("default"));
+        move_library(&d.path().join("lib"), &to, &def, &|_| {}, &std::sync::atomic::AtomicBool::new(false)).unwrap();
+        assert!(to.join("books/a/cover.jpg").is_file() && to.join("books/a/bookmarks.json").is_file());
+        let moved = Library::open(&to).unwrap();
+        assert_eq!(moved.load_bookmarks("a").len(), 1);
+        assert!(moved.load_cover("a").is_some());
+        moved.delete_book("a").unwrap();
+        assert!(!to.join("books/a").exists());
     }
 
     #[test]

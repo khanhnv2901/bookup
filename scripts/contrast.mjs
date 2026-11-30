@@ -5,14 +5,19 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
-const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'ui', 'css', 'app.css'), 'utf8');
+const dir = join(dirname(fileURLToPath(import.meta.url)), '..', 'ui', 'css');
+// Token màu nằm ở app.css và reader.css (màn Đọc v2); gộp mọi khối cùng selector, khối sau đè khối trước.
+const css = ['app.css', 'reader.css'].map((f) => readFileSync(join(dir, f), 'utf8'));
 
 function block(selector) {
-  const i = css.indexOf(selector + ' {');
-  if (i < 0) return {};
-  const body = css.slice(css.indexOf('{', i) + 1, css.indexOf('}', i));
   const out = {};
-  for (const m of body.matchAll(/--([\w-]+)\s*:\s*(#[0-9a-fA-F]{3,8})\s*;/g)) out[m[1]] = m[2];
+  for (const src of css) {
+    let i = -1;
+    while ((i = src.indexOf(selector + ' {', i + 1)) >= 0) {
+      const body = src.slice(src.indexOf('{', i) + 1, src.indexOf('}', i));
+      for (const m of body.matchAll(/--([\w-]+)\s*:\s*(#[0-9a-fA-F]{3,8})\s*;/g)) out[m[1]] = m[2];
+    }
+  }
   return out;
 }
 const root = block(':root');
@@ -45,6 +50,8 @@ const PAIRS = [
   ['danger-ink', 'danger', '.btn-danger'],
   ['ok', 'surface', '.result.ok / panel'], ['ok', 'bg', 'chữ OK / nền app'], ['ok', 'surface2', 'chữ OK / nền phụ'],
   ['read-ink', 'read-bg', 'chữ sách / nền đọc'], ['ink', 'hl', 'chữ / đoạn đang đọc'],
+  ['read-ink', 'hit', 'chữ khớp khi tìm (mark.hit)'], ['read-ink', 'hit-cur', 'chữ khớp đang chọn (mark.hit.cur)'],
+  ['ink2', 'read-bg', 'nhãn chương / nền đọc'], ['accent', 'read-bg', 'chữ bản dịch, 🔖 / nền đọc'], ['ink2', 'surface', 'ô tìm, thanh tiến độ / nền thanh'],
 ];
 const MIN = 4.5;
 const md = process.argv.includes('--md');

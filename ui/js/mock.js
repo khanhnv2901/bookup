@@ -34,6 +34,7 @@ const bookTarget = new Map();   // id -> ngôn ngữ đích riêng của sách
 const tkey = (id, l) => `${id}|${l}`;
 const sampleVi = new Map();     // id -> bản dịch "chuẩn" dùng khi giả lập dịch
 const progress = new Map();     // id -> Progress
+const bookmarks = new Map();    // id -> [{ chapter, paragraph, snippet, created_at }]
 
 for (const s of SAMPLE_BOOKS) {
   books.set(s.id, {
@@ -417,7 +418,7 @@ export async function invoke(cmd, args = {}) {
       if (!b) throw new Error('Không tìm thấy sách.');
       return clone(b);
     }
-    case 'delete_book': for (const k of [...translations.keys()]) if (k.startsWith(args.id + '|')) translations.delete(k); books.delete(args.id); bookTarget.delete(args.id); progress.delete(args.id); return null;
+    case 'delete_book': for (const k of [...translations.keys()]) if (k.startsWith(args.id + '|')) translations.delete(k); books.delete(args.id); bookTarget.delete(args.id); progress.delete(args.id); bookmarks.delete(args.id); return null;
     case 'get_translation': {
       if (!books.has(args.id)) throw new Error('Không tìm thấy sách.');
       return clone(trOf(args.id, args.lang || targetOf(args.id)));
@@ -456,7 +457,7 @@ export async function invoke(cmd, args = {}) {
       return null;
     }
     case 'cancel_translation': cancelTr = true; return null;
-    case 'translate_text': await sleep(500); return '(Bản dịch thử) Xin chào, đây là câu dịch mẫu.';
+    case 'translate_text': await sleep(500); return String(args.text || '').length > 40 || !args.text ? '(Bản dịch thử) Xin chào, đây là câu dịch mẫu.' : `(Bản dịch thử) ${args.text}`;
     case 'tts_speak': {
       // Chưa cài VieNeu: bản thật rơi về giọng Windows; mock bắt chước bằng speechSynthesis.
       const lang = args.lang || 'vi';
@@ -469,6 +470,22 @@ export async function invoke(cmd, args = {}) {
       const bytes = new TextEncoder().encode(json);
       let bin = ''; bytes.forEach((b) => { bin += String.fromCharCode(b); });
       return { mime: 'application/x-mock-speech', base64: btoa(bin) };
+    }
+    case 'list_bookmarks': return clone(bookmarks.get(args.id) || []);
+    case 'toggle_bookmark': {
+      if (!books.has(args.id)) throw new Error('Không tìm thấy sách.');
+      const v = bookmarks.get(args.id) || [];
+      const i = v.findIndex((b) => b.chapter === args.chapter && b.paragraph === args.paragraph);
+      if (i >= 0) v.splice(i, 1);
+      else v.push({ chapter: args.chapter, paragraph: args.paragraph, snippet: String(args.snippet || '').replace(/\s+/g, ' ').slice(0, 160), created_at: now() });
+      v.sort((a, b) => a.chapter - b.chapter || a.paragraph - b.paragraph);
+      if (v.length) bookmarks.set(args.id, v); else bookmarks.delete(args.id);
+      return clone(v);
+    }
+    case 'export_bookmarks': {
+      if (!(bookmarks.get(args.id) || []).length) throw new Error('Sách này chưa có đánh dấu nào.');
+      await sleep(300);
+      return `C:\Users\Ban\Documents\${books.get(args.id).title.replace(/\s+/g, '_')}_danh_dau.md`;
     }
     case 'save_progress': progress.set(args.id, { ...(progress.get(args.id) || {}), chapter: args.chapter, paragraph: args.paragraph, updated_at: now() }); return null;
     case 'export_formats': return clone(FORMATS);
@@ -496,6 +513,8 @@ export async function invoke(cmd, args = {}) {
     }
     case 'cancel_audiobook': cancelAb = true; return null;
     case 'reveal_path': console.info('[mock] reveal_path', args.path); return null;
+    case 'set_window_fullscreen': console.info('[mock] set_window_fullscreen', args.on); return false;
+    case 'set_window_disguise_icon': console.info('[mock] set_window_disguise_icon', args.on); return null;
     case 'set_window_title': console.info('[mock] set_window_title', args.title); return null;
     default: throw new Error(`Lệnh chưa được hỗ trợ trong chế độ mô phỏng: ${cmd}`);
   }

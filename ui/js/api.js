@@ -57,6 +57,11 @@ export const api = {
   getBook: (id) => call('get_book', { id }),
   deleteBook: (id) => call('delete_book', { id }),
   saveProgress: (id, chapter, paragraph) => call('save_progress', { id, chapter, paragraph }),
+  // ---- đánh dấu trang (lưu theo sách: bookmarks.json) ----
+  listBookmarks: (id) => call('list_bookmarks', { id }),
+  /** Bật/tắt đánh dấu ở đoạn; trả danh sách mới [{ chapter, paragraph, snippet, created_at }]. */
+  toggleBookmark: (id, chapter, paragraph, snippet) => call('toggle_bookmark', { id, chapter, paragraph, snippet }),
+  exportBookmarks: (id) => call('export_bookmarks', { id }),
   // ---- đọc từ link (docs/WEB-IMPORT.md §5) ----
   /** Xem trước một link: { kind, title, site, author, first_chapter_title, paragraphs_preview, has_next, toc_count, toc_more, is_toc, epub, blocked, can_open_in_app, existing_id, url }. */
   webPreview: (url) => call('web_preview', { url }),
@@ -113,6 +118,9 @@ export const api = {
   // ---- hệ thống ----
   revealPath: (path) => call('reveal_path', { path }),
   setWindowTitle: (title) => call('set_window_title', { title }),
+  /** Trả về trạng thái toàn màn hình trước khi đổi. */
+  setWindowFullscreen: (on) => call('set_window_fullscreen', { on }),
+  setWindowDisguiseIcon: (on) => call('set_window_disguise_icon', { on }),
 
   // ---- sự kiện ----
   onImportProgress: (cb) => on('import-progress', cb),

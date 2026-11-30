@@ -30,5 +30,5 @@ pub mod web;
 #[cfg(windows)]
 pub(crate) mod winrt;
 
-pub use model::{Book, BookMeta, Chapter, ContentMode, Progress, Translation, WebSource};
+pub use model::{Book, BookMeta, Bookmark, Chapter, ContentMode, Progress, Translation, WebSource};
 pub use settings::Settings;

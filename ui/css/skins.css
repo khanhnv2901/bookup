@@ -7,6 +7,7 @@
 #skin-layer .sp { flex: 1; }
 #skin-layer .wc { display: flex; margin-left: auto; align-self: stretch; }
 #skin-layer .wc i { width: 46px; display: grid; place-items: center; font-style: normal; font-size: 12px; }
+#skin-layer.no-wc .wc { display: none; }
 #skin-layer .wc i:last-child:hover { background: #e81123; }
 .skin-layer .hl { background: #fff3a8 !important; }
 #skin-layer .av { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; color: #fff; font: 600 12px var(--font-ui); font-style: normal; flex: none; }

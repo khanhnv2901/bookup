@@ -333,6 +333,38 @@ fn library_roundtrip_and_path_traversal() {
 }
 
 #[test]
+fn bookmarks_toggle_persist_export_and_delete() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = Library::open(dir.path()).unwrap();
+    let book = sample_book();
+    lib.save_book(&book).unwrap();
+    assert!(lib.load_bookmarks(&book.id).is_empty());
+    lib.toggle_bookmark(&book.id, 2, 1, "đoạn   sau").unwrap();
+    let v = lib.toggle_bookmark(&book.id, 0, 3, &"x".repeat(500)).unwrap();
+    assert_eq!(v.len(), 2);
+    assert_eq!((v[0].chapter, v[0].paragraph), (0, 3), "sắp theo chương rồi đoạn");
+    assert_eq!(v[0].snippet.chars().count(), 160);
+    assert_eq!(v[1].snippet, "đoạn sau");
+    // Mở lại từ đĩa vẫn còn.
+    let lib2 = Library::open(dir.path()).unwrap();
+    assert_eq!(lib2.load_bookmarks(&book.id).len(), 2);
+    let md = lib2.bookmarks_markdown(&book);
+    assert!(md.contains("Chương 3") && md.contains("đoạn sau"), "{md}");
+    // Bấm lần nữa thì bỏ; hết thì xóa file.
+    lib.toggle_bookmark(&book.id, 2, 1, "").unwrap();
+    let v = lib.toggle_bookmark(&book.id, 0, 3, "").unwrap();
+    assert!(v.is_empty());
+    assert!(!dir.path().join("books").join(&book.id).join("bookmarks.json").exists());
+    // Sách không tồn tại / id xấu: lỗi; xóa sách kéo theo file đánh dấu.
+    assert!(lib.toggle_bookmark("khong-co", 0, 0, "").is_err());
+    assert!(lib.toggle_bookmark("../evil", 0, 0, "").is_err());
+    lib.toggle_bookmark(&book.id, 1, 1, "a").unwrap();
+    lib.delete_book(&book.id).unwrap();
+    assert!(lib.load_bookmarks(&book.id).is_empty());
+    assert!(!dir.path().join("books").join(&book.id).exists());
+}
+
+#[test]
 fn resolve_content_modes() {
     let book = sample_book();
     let tr = sample_translation(&book);
