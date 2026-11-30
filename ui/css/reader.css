@@ -79,3 +79,19 @@ mark.hit.cur { background: var(--hit-cur); outline: 2px solid var(--accent); out
 :root { --hit: #ffe27a; --hit-cur: #ffb84d; }
 html[data-theme="sepia"] { --hit: #f0cf6e; --hit-cur: #e8a24a; }
 html[data-theme="dark"] { --hit: #5c4b14; --hit-cur: #6b4c0f; }
+
+/* ---------- tiến độ đọc ---------- */
+.rd-meter { flex: none; display: flex; flex-direction: column; background: var(--surface); border-top: 1px solid var(--line); }
+.rd-meter-bar { height: 3px; background: var(--surface2); }
+.rd-meter-bar > i { display: block; height: 100%; width: 0; background: var(--accent); }
+.rd-meter-txt { align-self: flex-end; padding: 2px 16px 3px; font-size: 12px; line-height: 1.4; color: var(--ink2); font-variant-numeric: tabular-nums; }
+
+/* ---------- chế độ tập trung ---------- */
+#app { position: relative; }
+.zen-hot { display: none; }
+#app.rd-zen .toc { display: none; }
+#app.rd-zen #rd-tools { position: absolute; top: 0; left: 0; right: 0; transform: translateY(-105%); transition: transform .16s ease; box-shadow: var(--shadow); }
+#app.rd-zen.rd-peek #rd-tools, #app.rd-zen #rd-tools:focus-within { transform: none; }
+#app.rd-zen .zen-hot { display: block; position: absolute; top: 0; left: 0; right: 0; height: 10px; z-index: 29; }
+#app.rd-zen.rd-peek .zen-hot { pointer-events: none; }
+#app.rd-zen .rd-meter-txt { opacity: .75; }

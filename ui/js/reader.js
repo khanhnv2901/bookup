@@ -4,7 +4,7 @@ import {
   state, emit, on, chapterOriginal, chapterTranslated, chapterTitle, isChapterTranslated, hasAnyTranslation,
   targetLang, originalLang, LANGS, langNative, langVi,
 } from './state.js';
-import { h, clear, icon, toast, toastError, errMsg, splitError, debounce, store, $ } from './util.js';
+import { h, clear, icon, toast, toastError, errMsg, splitError, debounce, store, isTyping, $ } from './util.js';
 import { THEMES, applyTheme, dropdown, skinList } from './chrome.js';
 import { openExportDialog } from './exportdlg.js';
 import { togglePlayer, isPlayerOpen, closePlayer, listenParagraph, listenState } from './player.js';
@@ -18,6 +18,9 @@ let chapterBusy = false;       // đang "Dịch chương này"
 let lastRefetch = 0;
 let renderedTr = [];           // đoạn nào của chương đang vẽ ra bản dịch (để cập nhật tại chỗ khi dịch cả sách)
 let renderedAny = false;       // lúc vẽ chương đã có ít nhất một đoạn dịch (bố cục song ngữ / không banner)
+let bookStarts = [];             // số đoạn trước mỗi chương (để tính % cả sách)
+let bookTotal = 1;
+let meterRaf = 0;
 let detached = false;          // người dùng đang tự cuộn: không kéo về đoạn đang đọc, hiện nút "Về đoạn đang đọc"
 
 const saveProgress = debounce(() => {
@@ -93,7 +96,19 @@ export function renderReader(el, opts = {}) {
     h('div', { class: 'reader-main' },
       h('nav', { class: 'toc' + (state.tocOpen ? '' : ' collapsed'), id: 'rd-toc', 'aria-label': 'Mục lục' }),
       h('div', { class: 'read-scroll', id: 'rd-scroll' }, h('div', { class: 'read-col', id: 'rd-col' }),
-        h('div', { class: 'follow-wrap' }, h('button', { id: 'rd-follow', class: 'follow-btn', type: 'button', hidden: true, onclick: () => { detached = false; markActive(state.activePara, true); } }, icon('headphones', 15), 'Về đoạn đang đọc')))));
+        h('div', { class: 'follow-wrap' }, h('button', { id: 'rd-follow', class: 'follow-btn', type: 'button', hidden: true, onclick: () => { detached = false; markActive(state.activePara, true); } }, icon('headphones', 15), 'Về đoạn đang đọc')))),
+    h('div', { class: 'rd-meter', id: 'rd-meter' },
+      h('div', { class: 'rd-meter-bar', role: 'progressbar', 'aria-label': 'Tiến độ đọc cả sách', 'aria-valuemin': '0', 'aria-valuemax': '100' }, h('i')),
+      h('span', { class: 'rd-meter-txt' })),
+    h('div', { class: 'zen-hot', 'aria-hidden': 'true', onpointerenter: () => setPeek(true) }));
+  el.classList.remove('rd-zen', 'rd-peek'); state.zen = false;
+  const quiet = () => !T.bar.contains(document.activeElement) && !document.querySelector('.reader-tools .menu:not([hidden])');
+  T.bar.addEventListener('pointerleave', () => { if (quiet()) setPeek(false); });
+  el.addEventListener('pointermove', (e) => { if (state.zen && el.classList.contains('rd-peek') && e.clientY > T.bar.getBoundingClientRect().bottom + 6 && quiet()) setPeek(false); });
+  T.bar.addEventListener('focusin', () => setPeek(true));
+  T.bar.addEventListener('focusout', (e) => { if (!T.bar.contains(e.relatedTarget)) setPeek(false); });
+  bookStarts = []; let acc = 0; for (const c of state.book.chapters) { bookStarts.push(acc); acc += c.paragraphs.length; } bookTotal = Math.max(1, acc);
+  $('#rd-scroll').addEventListener('scroll', updateMeter, { passive: true });
   paintToc();
   detached = false;
   bindUserScroll($('#rd-scroll'));
@@ -169,6 +184,7 @@ function buildTools() {
   });
   T.moreMenu.append(
     item('search', 'Tìm trong sách', openSearch, 'Ctrl+F'),
+    item('eye', 'Chế độ tập trung', () => toggleZen(true), 'Z'),
     item('download', 'Xuất…', () => openExportDialog(b.id, b.title)),
     T.skinBtn, T.skinSub,
     h('hr'),
@@ -283,6 +299,37 @@ function paintToc() {
   el.querySelector('a.cur')?.scrollIntoView({ block: 'nearest' });
 }
 
+// ---------- tiến độ đang đọc (cả sách) ----------
+function updateMeter() {
+  if (meterRaf) return;
+  meterRaf = requestAnimationFrame(() => {
+    meterRaf = 0;
+    const sc = $('#rd-scroll'); const m = $('#rd-meter');
+    if (!sc || !m || !state.book) return;
+    const ci = state.chapter; const n = state.book.chapters.length;
+    const frac = sc.scrollHeight > 0 ? Math.min(1, (sc.scrollTop + sc.clientHeight) / sc.scrollHeight) : 1;   // phần chương đã lướt qua (tới đáy = 1)
+    const cnt = state.book.chapters[ci]?.paragraphs.length || 0;
+    const pct = Math.max(0, Math.min(100, Math.round(((bookStarts[ci] + frac * cnt) / bookTotal) * 100)));
+    const text = `Chương ${ci + 1}/${n} · ${pct}%`;
+    const bar = m.querySelector('.rd-meter-bar');
+    bar.firstChild.style.width = pct + '%';
+    bar.setAttribute('aria-valuenow', String(pct)); bar.setAttribute('aria-valuetext', text);
+    m.querySelector('.rd-meter-txt').textContent = text;
+  });
+}
+
+// ---------- chế độ tập trung (Zen) ----------
+function setPeek(on) { if (state.zen) host?.classList.toggle('rd-peek', on); }
+export function toggleZen(force) {
+  if (!host || state.view !== 'reader') return;
+  state.zen = typeof force === 'boolean' ? force : !state.zen;
+  host.classList.toggle('rd-zen', state.zen);
+  host.classList.remove('rd-peek');
+  if (state.zen) toast('Chế độ tập trung: rê chuột lên mép trên để hiện thanh công cụ. Bấm Z hoặc Esc để thoát.', { ms: 4500 });
+  else $('#rd-scroll')?.focus({ preventScroll: true });
+  updateMeter();
+}
+
 function toggleToc() {
   state.tocOpen = !state.tocOpen;
   store.set('tocOpen', state.tocOpen);
@@ -338,6 +385,7 @@ function paintChapter(scrollTo = 0, toTop = false, instant = false) {
   }
   setupObserver();
   if (state.activePara >= 0) markActive(state.activePara, false);
+  updateMeter();
   emit('chapter-painted', { chapter: ci });
 }
 
@@ -469,7 +517,11 @@ function onReaderKey(e) {
   if (state.view !== 'reader' || !state.book || state.skin || state.panic || document.querySelector('#modals .modal')) return;
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.key === 'f' || e.key === 'F')) { e.preventDefault(); openSearch(); return; }
   if (isSearchOpen() && e.key === 'F3') { e.preventDefault(); searchStep(e.shiftKey ? -1 : 1); return; }
-  if (e.key === 'Escape' && !document.querySelector('.menu:not([hidden])')) { if (isSearchOpen()) { e.preventDefault(); closeSearch(true); } }
+  if (e.key === 'Escape' && !document.querySelector('.menu:not([hidden])')) {
+    if (isSearchOpen()) { e.preventDefault(); closeSearch(true); } else if (state.zen) { e.preventDefault(); toggleZen(false); }
+    return;
+  }
+  if ((e.key === 'z' || e.key === 'Z') && !e.ctrlKey && !e.metaKey && !e.altKey && !isTyping(e)) { e.preventDefault(); toggleZen(); }
 }
 
 export function setupTranslateEvents() {
@@ -492,6 +544,7 @@ export function setupTranslateEvents() {
 
 export function leaveReader() {
   resetSearch();
+  state.zen = false; host?.classList.remove('rd-zen', 'rd-peek');
   flushProgress();
   observer?.disconnect();
 }
