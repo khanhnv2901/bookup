@@ -36,6 +36,9 @@ enum Cmd {
         /// google | claude | gemini | openai (mặc định theo cài đặt)
         #[arg(long)]
         provider: Option<String>,
+        /// Ngôn ngữ đích (en | vi | ...); mặc định: sách tiếng Việt → en, sách khác → vi (hoặc lựa chọn riêng của sách)
+        #[arg(long)]
+        to: Option<String>,
     },
     /// Quản lý khóa API trong kho mật khẩu hệ điều hành: status | set <tên> (đọc khóa từ stdin) | clear <tên>; tên: claude | gemini | openai
     Key { action: String, name: Option<String> },
@@ -44,8 +47,12 @@ enum Cmd {
         id: String,
         #[arg(long)]
         format: String,
+        /// original | translated | bilingual
         #[arg(long, default_value = "original")]
         mode: String,
+        /// Bản dịch nào dùng cho translated/bilingual (en | vi | ...); mặc định theo ngôn ngữ đích của sách
+        #[arg(long)]
+        lang: Option<String>,
         #[arg(short, long)]
         output: PathBuf,
     },
@@ -56,9 +63,12 @@ enum Cmd {
         chapter: usize,
         #[arg(long)]
         voice: Option<String>,
-        /// original | translated
+        /// original | translated | bilingual
         #[arg(long, default_value = "original")]
         mode: String,
+        /// Bản dịch nào dùng cho translated/bilingual; mặc định theo ngôn ngữ đích của sách
+        #[arg(long)]
+        lang: Option<String>,
         #[arg(short, long)]
         output: PathBuf,
     },
@@ -126,19 +136,25 @@ async fn run(cli: Cli) -> Result<()> {
                 }
             }
         }
-        Cmd::Translate { id, chapter, provider } => {
+        Cmd::Translate { id, chapter, provider, to } => {
             if let Some(p) = provider {
                 settings.translator = p;
             }
             let book = lib.load_book(&id)?;
-            let translator = translate::Translator::from_settings(&settings)?;
-            let mut tr = lib.load_translation(&book, &settings.target_lang);
+            let book_lang = book.detect_language();
+            let target = to.map(|l| bookup_core::text::lang_base(&l)).unwrap_or_else(|| lib.target_for(&book, &settings));
+            anyhow::ensure!(
+                book_lang.as_deref() != Some(target.as_str()),
+                "sách đã là tiếng {target}; hãy chọn ngôn ngữ đích khác bằng --to"
+            );
+            let translator = translate::Translator::from_settings(&settings)?.with_langs(book_lang.as_deref(), &target);
+            let mut tr = lib.load_translation(&book, &target);
             let cancel = AtomicBool::new(false);
             let chapters: Vec<usize> = match chapter {
                 Some(n) => vec![n],
                 None => (0..book.chapters.len()).collect(),
             };
-            eprintln!("Dịch bằng {}", translator.provider_name());
+            eprintln!("Dịch {} → {target} bằng {}", book_lang.as_deref().unwrap_or("?"), translator.provider_name());
             for c in chapters {
                 translate::translate_chapter(&lib, &book, &mut tr, c, &translator, &cancel, &|d, t| {
                     eprintln!("chương {c}: {d}/{t} đoạn");
@@ -147,21 +163,23 @@ async fn run(cli: Cli) -> Result<()> {
             }
             println!("Đã dịch {} đoạn; lưu tại {}", tr.translated_count(), lib.root().display());
         }
-        Cmd::Export { id, format, mode, output } => {
+        Cmd::Export { id, format, mode, lang, output } => {
             let mode: ContentMode = mode.parse()?;
             let book = lib.load_book(&id)?;
-            let tr = lib.load_translation(&book, &settings.target_lang);
+            let lang = lang.map(|l| bookup_core::text::lang_base(&l)).unwrap_or_else(|| lib.target_for(&book, &settings));
+            let tr = lib.load_translation(&book, &lang);
             export::export(&book, Some(&tr), mode, &format, &output)?;
             println!("{}", output.display());
         }
-        Cmd::Speak { id, chapter, voice, mode, output } => {
+        Cmd::Speak { id, chapter, voice, mode, lang, output } => {
             let mode: ContentMode = mode.parse()?;
             let book = lib.load_book(&id)?;
-            let tr = lib.load_translation(&book, &settings.target_lang);
+            let lang = lang.map(|l| bookup_core::text::lang_base(&l)).unwrap_or_else(|| lib.target_for(&book, &settings));
+            let tr = lib.load_translation(&book, &lang);
             let all = bookup_core::model::resolve_content(&book, Some(&tr), mode);
             let c = all.get(chapter).with_context(|| format!("không có chương {chapter}"))?;
             let book_lang = book.detect_language();
-            let langs = tts::chapter_langs(book_lang.as_deref(), &settings.target_lang, mode, &c.paragraphs);
+            let langs = tts::chapter_langs(book_lang.as_deref(), &lang, mode, &c.paragraphs);
             let voice = voice.unwrap_or_default();
             let svc = tts::VieneuService::new(lib.root(), &settings);
             let started = std::time::Instant::now();

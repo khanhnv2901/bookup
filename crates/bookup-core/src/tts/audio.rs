@@ -32,12 +32,25 @@ pub fn pcm_seconds(pcm: &[u8], sample_rate: u32) -> f64 {
 
 /// Đọc WAV 16-bit mono do `pcm_to_wav` tạo ra: (sample_rate, dữ liệu PCM). Dùng cho test và kiểm tra.
 pub fn parse_wav(wav: &[u8]) -> Option<(u32, &[u8])> {
-    if wav.len() < 44 || &wav[0..4] != b"RIFF" || &wav[8..16] != b"WAVEfmt " {
+    if wav.len() < 12 || &wav[0..4] != b"RIFF" || &wav[8..12] != b"WAVE" {
         return None;
     }
-    let rate = u32::from_le_bytes(wav[24..28].try_into().ok()?);
-    let data_len = u32::from_le_bytes(wav[40..44].try_into().ok()?) as usize;
-    wav.get(44..44 + data_len).map(|d| (rate, d))
+    // Duyệt các chunk (giọng hệ thống có thể chèn `fmt ` dài 18 byte hoặc chunk LIST/fact trước `data`).
+    let (mut rate, mut pos) = (None, 12usize);
+    while pos + 8 <= wav.len() {
+        let id = &wav[pos..pos + 4];
+        let len = u32::from_le_bytes(wav[pos + 4..pos + 8].try_into().ok()?) as usize;
+        let body = pos + 8;
+        if id == b"fmt " {
+            rate = Some(u32::from_le_bytes(wav.get(body + 4..body + 8)?.try_into().ok()?));
+        } else if id == b"data" {
+            // Luồng có thể ghi độ dài 0 hoặc quá lớn: lấy tới hết file.
+            let end = if len == 0 || body + len > wav.len() { wav.len() } else { body + len };
+            return rate.map(|r| (r, &wav[body..end]));
+        }
+        pos = body + len + (len & 1);
+    }
+    None
 }
 
 /// Mã hóa PCM s16le mono thành MP3 64 kbps (mono, tiếng nói; nhỏ hơn WAV ~6 lần).

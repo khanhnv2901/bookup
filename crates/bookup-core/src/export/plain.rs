@@ -1,4 +1,4 @@
-use crate::model::{Book, ContentMode, ResolvedChapter};
+use crate::model::{Book, ResolvedChapter};
 use anyhow::Result;
 use std::io::Write;
 use std::path::Path;
@@ -31,12 +31,12 @@ pub fn txt(book: &Book, chapters: &[ResolvedChapter], out: &Path) -> Result<()> 
     Ok(())
 }
 
-pub fn markdown(book: &Book, chapters: &[ResolvedChapter], out: &Path) -> Result<()> {
+pub fn markdown(book: &Book, chapters: &[ResolvedChapter], lang: &str, out: &Path) -> Result<()> {
     let mut s = format!("# {}\n\n", book.title);
     if let Some(a) = &book.author {
         s.push_str(&format!("*{a}*\n\n"));
     }
-    s.push_str("## Mục lục\n\n");
+    s.push_str(&format!("## {}\n\n", toc_label(lang)));
     for (i, c) in chapters.iter().enumerate() {
         s.push_str(&format!("{}. {}\n", i + 1, c.title));
     }
@@ -51,20 +51,30 @@ pub fn markdown(book: &Book, chapters: &[ResolvedChapter], out: &Path) -> Result
     Ok(())
 }
 
-pub fn html(book: &Book, chapters: &[ResolvedChapter], out: &Path) -> Result<()> {
+/// Nhãn "Mục lục" theo ngôn ngữ bản xuất.
+fn toc_label(lang: &str) -> &'static str {
+    if crate::text::lang_base(lang) == "vi" {
+        "Mục lục"
+    } else {
+        "Contents"
+    }
+}
+
+pub fn html(book: &Book, chapters: &[ResolvedChapter], lang: &str, out: &Path) -> Result<()> {
     let mut s = String::new();
     s.push_str(&format!(
-        "<!doctype html><html lang=\"vi\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{}</title>\
+        "<!doctype html><html lang=\"{}\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{}</title>\
 <style>body{{max-width:42em;margin:2em auto;padding:0 1em;font:18px/1.7 Georgia,'Times New Roman',serif;color:#222;background:#fbf8f1}}\
 h1{{text-align:center}}h2{{margin-top:3em;border-bottom:1px solid #ddd}}nav a{{display:block;padding:2px 0}}p{{text-align:justify}}\
 @media(prefers-color-scheme:dark){{body{{background:#1b1b1b;color:#ddd}}a{{color:#8ab4f8}}}}</style></head><body>",
+        esc(lang),
         esc(&book.title)
     ));
     s.push_str(&format!("<h1>{}</h1>", esc(&book.title)));
     if let Some(a) = &book.author {
         s.push_str(&format!("<p style=\"text-align:center\"><em>{}</em></p>", esc(a)));
     }
-    s.push_str("<nav><h2>Mục lục</h2>");
+    s.push_str(&format!("<nav><h2>{}</h2>", toc_label(lang)));
     for (i, c) in chapters.iter().enumerate() {
         s.push_str(&format!("<a href=\"#c{i}\">{}</a>", esc(&c.title)));
     }
@@ -80,7 +90,7 @@ h1{{text-align:center}}h2{{margin-top:3em;border-bottom:1px solid #ddd}}nav a{{d
     Ok(())
 }
 
-pub fn epub(book: &Book, chapters: &[ResolvedChapter], mode: ContentMode, out: &Path) -> Result<()> {
+pub fn epub(book: &Book, chapters: &[ResolvedChapter], lang: &str, out: &Path) -> Result<()> {
     use zip::write::SimpleFileOptions;
     let file = std::fs::File::create(out)?;
     let mut zip = zip::ZipWriter::new(file);
@@ -99,7 +109,7 @@ pub fn epub(book: &Book, chapters: &[ResolvedChapter], mode: ContentMode, out: &
 </container>"#,
     )?;
 
-    let lang = if mode == ContentMode::Original { "und" } else { "vi" };
+    let toc = toc_label(lang);
     let uid = format!("urn:uuid:{}", uuid::Uuid::new_v4());
     let mut manifest = String::new();
     let mut spine = String::new();
@@ -127,8 +137,8 @@ pub fn epub(book: &Book, chapters: &[ResolvedChapter], mode: ContentMode, out: &
     zip.start_file("OEBPS/nav.xhtml", deflated)?;
     zip.write_all(
         format!(
-            "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!DOCTYPE html>\n<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\"><head><title>Mục lục</title></head>\
-<body><nav epub:type=\"toc\" id=\"toc\"><h1>Mục lục</h1><ol>\n{nav}</ol></nav></body></html>"
+            "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!DOCTYPE html>\n<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\"><head><title>{toc}</title></head>\
+<body><nav epub:type=\"toc\" id=\"toc\"><h1>{toc}</h1><ol>\n{nav}</ol></nav></body></html>"
         )
         .as_bytes(),
     )?;

@@ -12,8 +12,13 @@ pub const DEFAULT_GEMINI_MODEL: &str = "gemini-3.8-flash";
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
-    /// Ngôn ngữ đích (hiện tại "vi").
-    pub target_lang: String,
+    /// Quy tắc ngôn ngữ đích mặc định: sách tiếng Việt → dịch sang ngôn ngữ này (mặc định "en").
+    pub target_for_vi: String,
+    /// Sách ngôn ngữ khác (hoặc chưa nhận diện được) → dịch sang ngôn ngữ này (mặc định "vi").
+    pub target_for_other: String,
+    /// Trường cũ (một ngôn ngữ đích cố định cho mọi sách): chỉ đọc để di trú, không ghi lại.
+    #[serde(skip_serializing)]
+    pub target_lang: Option<String>,
     /// "google" | "claude" | "gemini" | "openai" | "claude-cli" | "gemini-cli"
     pub translator: String,
     /// Các trường `*_api_key`: khóa thật nằm trong kho mật khẩu của hệ điều hành (secrets.rs). Trường chỉ có giá trị
@@ -91,7 +96,9 @@ impl Default for OcrSettings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            target_lang: "vi".into(),
+            target_for_vi: "en".into(),
+            target_for_other: "vi".into(),
+            target_lang: None,
             translator: "google".into(),
             claude_api_key: String::new(),
             claude_model: "claude-opus-5-5".into(),
@@ -165,6 +172,22 @@ impl Settings {
         s
     }
 
+    /// Ngôn ngữ đích cho một cuốn: lựa chọn riêng của cuốn đó (nếu có) > quy tắc mặc định theo ngôn ngữ sách.
+    /// Không bao giờ trùng ngôn ngữ sách (trùng thì lùi về "vi", hoặc "en" nếu sách là tiếng Việt).
+    pub fn target_for(&self, book_lang: Option<&str>, book_pref: Option<&str>) -> String {
+        let book = book_lang.map(crate::text::lang_base);
+        let valid = |l: &str| !l.trim().is_empty();
+        let chosen = match book_pref.filter(|l| valid(l)) {
+            Some(l) => crate::text::lang_base(l),
+            None if book.as_deref() == Some("vi") => crate::text::lang_base(&self.target_for_vi),
+            None => crate::text::lang_base(&self.target_for_other),
+        };
+        if book.as_deref() == Some(chosen.as_str()) || !valid(&chosen) {
+            return if book.as_deref() == Some("vi") { "en".into() } else { "vi".into() };
+        }
+        chosen
+    }
+
     /// Giọng cho một ngôn ngữ (mã ISO 639-1 hoặc thẻ như "en-US"). `None` nếu chưa đặt.
     pub fn voice_for(&self, lang: &str) -> Option<&str> {
         self.tts_voices.get(&crate::text::lang_base(lang)).map(|s| s.as_str()).filter(|v| !v.is_empty())
@@ -173,6 +196,18 @@ impl Settings {
     /// Đưa settings cũ về dạng hiện tại: Edge → VieNeu; `tts_voice`/`tts_voice_original` → `tts_voices`;
     /// id VieNeu không tiền tố → `vieneu:<tên>`. Gọi sau khi đọc từ đĩa.
     pub fn normalize(&mut self) {
+        // Di trú `target_lang` cố định: chỉ ngôn ngữ khác "vi" mới đáng giữ (nó thay quy tắc cho sách không phải tiếng Việt).
+        if let Some(l) = self.target_lang.take() {
+            if !l.trim().is_empty() && l != "vi" {
+                self.target_for_other = l;
+            }
+        }
+        if self.target_for_vi.trim().is_empty() {
+            self.target_for_vi = "en".into();
+        }
+        if self.target_for_other.trim().is_empty() {
+            self.target_for_other = "vi".into();
+        }
         if self.tts_engine != "windows" {
             self.tts_engine = "vieneu".into();
         }
@@ -260,6 +295,42 @@ mod tests {
         let mut s2: Settings = serde_json::from_str(&json).unwrap();
         s2.normalize();
         assert_eq!(s2.voice_for("vi"), Some("vieneu:Ngọc Lan"));
+    }
+
+    #[test]
+    fn quy_tac_chon_dich() {
+        let s = Settings::default();
+        assert_eq!(s.target_for(Some("vi"), None), "en");
+        assert_eq!(s.target_for(Some("en"), None), "vi");
+        assert_eq!(s.target_for(Some("fr"), None), "vi");
+        assert_eq!(s.target_for(None, None), "vi");
+        // Lựa chọn riêng của sách thắng quy tắc.
+        assert_eq!(s.target_for(Some("vi"), Some("fr")), "fr");
+        assert_eq!(s.target_for(Some("en"), Some("ja")), "ja");
+        // Không bao giờ dịch sang chính ngôn ngữ sách.
+        assert_eq!(s.target_for(Some("en"), Some("en")), "vi");
+        assert_eq!(s.target_for(Some("vi"), Some("vi")), "en");
+        let s2 = Settings { target_for_other: "en".into(), ..Settings::default() };
+        assert_eq!(s2.target_for(Some("en"), None), "vi");
+        assert_eq!(s2.target_for(Some("de"), None), "en");
+    }
+
+    #[test]
+    fn di_tru_target_lang_cu() {
+        let mut s: Settings = serde_json::from_str(r#"{"target_lang":"vi"}"#).unwrap();
+        s.normalize();
+        assert_eq!((s.target_for_vi.as_str(), s.target_for_other.as_str()), ("en", "vi"));
+        let mut s: Settings = serde_json::from_str(r#"{"target_lang":"fr"}"#).unwrap();
+        s.normalize();
+        assert_eq!(s.target_for_other, "fr");
+        let json = serde_json::to_string(&s).unwrap();
+        assert!(!json.contains("target_lang"), "{json}");
+        let mut s2: Settings = serde_json::from_str(&json).unwrap();
+        s2.normalize();
+        assert_eq!(s2.target_for_other, "fr");
+        // File settings không có trường nào → mặc định mới.
+        let s3: Settings = serde_json::from_str("{}").unwrap();
+        assert_eq!(s3.target_for_vi, "en");
     }
 
     #[test]

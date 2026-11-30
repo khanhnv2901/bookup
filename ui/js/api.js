@@ -51,11 +51,15 @@ export const api = {
   saveProgress: (id, chapter, paragraph) => call('save_progress', { id, chapter, paragraph }),
   // ---- dịch ----
   getTranslation: (id, lang) => call('get_translation', lang ? { id, lang } : { id }),
-  translateChapter: (id, chapter) => call('translate_chapter', { id, chapter }),
-  translateBook: (id) => call('translate_book', { id }),
+  translateChapter: (id, chapter, lang) => call('translate_chapter', lang ? { id, chapter, lang } : { id, chapter }),
+  translateBook: (id, lang) => call('translate_book', lang ? { id, lang } : { id }),
+  /** Ngôn ngữ đích hiện hành của một cuốn (riêng hoặc theo quy tắc mặc định trong Cài đặt). */
+  getBookTarget: (id) => call('get_book_target', { id }),
+  /** Đặt ngôn ngữ đích riêng cho một cuốn (lang rỗng = theo quy tắc mặc định). Trả về đích hiện hành. */
+  setBookTarget: (id, lang) => call('set_book_target', lang ? { id, lang } : { id }),
   cancelTranslation: () => call('cancel_translation'),
   // GIẢ ĐỊNH NGOÀI HỢP ĐỒNG §7.3 (cho nút "Thử dịch" ở Cài đặt): translate_text { text } -> string
-  translateText: (text) => call('translate_text', { text }),
+  translateText: (text, source, lang) => call('translate_text', { text, ...(source ? { source } : {}), ...(lang ? { lang } : {}) }),
   // ---- sách nói ----
   // VieNeu (docs/TTS-VieNeu.md §4)
   vieneuStatus: () => call('vieneu_status'),
@@ -84,8 +88,8 @@ export const api = {
   libraryMoveCancel: () => call('library_move_cancel'),
   restartApp: () => call('restart_app'),
   exportFormats: () => call('export_formats'),
-  exportBook: (id, format, mode) => call('export_book', { id, format, mode }),
-  exportAudiobook: (id, mode, voice) => call('export_audiobook', voice ? { id, mode, voice } : { id, mode }),
+  exportBook: (id, format, mode, lang) => call('export_book', lang ? { id, format, mode, lang } : { id, format, mode }),
+  exportAudiobook: (id, mode, voice, lang) => call('export_audiobook', { id, mode, ...(voice ? { voice } : {}), ...(lang ? { lang } : {}) }),
   cancelAudiobook: () => call('cancel_audiobook'),
   // ---- hệ thống ----
   revealPath: (path) => call('reveal_path', { path }),

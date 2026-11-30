@@ -1,7 +1,8 @@
-// Màn hình Đọc: mục lục, vùng đọc, chế độ Gốc/Tiếng Việt/Song ngữ, dịch, lưu vị trí.
+// Màn hình Đọc: mục lục, vùng đọc, chế độ Gốc/<ngôn ngữ đích>/Song ngữ, ô chọn ngôn ngữ đích, dịch, lưu vị trí.
 import { api } from './api.js';
 import {
   state, emit, on, chapterOriginal, chapterTranslated, chapterTitle, isChapterTranslated, hasAnyTranslation,
+  targetLang, originalLang, LANGS, langNative, langVi,
 } from './state.js';
 import { h, clear, icon, toast, toastError, errMsg, splitError, debounce, store, $ } from './util.js';
 import { themeButton, disguiseMenu, skinList } from './chrome.js';
@@ -27,7 +28,8 @@ export async function openBook(id, chapter, paragraph) {
   try {
     const [book, meta] = await Promise.all([api.getBook(id), api.listBooks().catch(() => [])]);
     state.book = book;
-    try { state.translation = await api.getTranslation(id); } catch { state.translation = null; }
+    try { state.target = await api.getBookTarget(id); } catch { state.target = book.language === 'vi' ? 'en' : 'vi'; }
+    try { state.translation = await api.getTranslation(id, state.target); } catch { state.translation = null; }
     const prog = meta.find((m) => m.id === id)?.progress;
     state.chapter = clamp(chapter ?? prog?.chapter ?? 0);
     visiblePara = paragraph ?? (chapter == null ? prog?.paragraph : 0) ?? 0;
@@ -52,6 +54,18 @@ export async function goChapter(ci, opts = {}) {
 }
 
 export function stepChapter(d) { return goChapter(state.chapter + d); }
+
+/** Đổi ngôn ngữ đích của cuốn đang đọc (lưu riêng theo sách) và nạp bản dịch tương ứng (có thể chưa có). */
+export async function changeTarget(lang) {
+  if (!state.book || lang === state.target || busyTranslating()) return;
+  const id = state.book.id;
+  try {
+    state.target = await api.setBookTarget(id, lang);
+    try { state.translation = await api.getTranslation(id, state.target); } catch { state.translation = null; }
+  } catch (e) { toastError('Không đổi được ngôn ngữ đích', e); }
+  if (state.view === 'reader' && state.book?.id === id) { paintTools(); paintToc(); paintChapter(visiblePara); }
+  emit('translation-updated', {});
+}
 
 export function setMode(m) {
   state.mode = m;
@@ -80,20 +94,23 @@ function paintTools() {
   if (!t) return;
   const b = state.book;
   const modeSeg = h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Chế độ xem' },
-    [['original', 'Gốc'], ['translated', 'Tiếng Việt'], ['bilingual', 'Song ngữ']].map(([k, l]) =>
+    [['original', 'Gốc'], ['translated', langNative(targetLang())], ['bilingual', 'Song ngữ']].map(([k, l]) =>
       h('button', { class: state.mode === k ? 'on' : '', role: 'radio', 'aria-checked': String(state.mode === k), onclick: () => setMode(k) }, l)));
   const busy = busyTranslating();
-  const trChap = h('button', { class: 'btn', disabled: busy, title: 'Dịch các đoạn còn thiếu của chương đang đọc', onclick: translateCurrent },
-    chapterBusy ? h('span', { class: 'spinner' }) : icon('globe'), 'Dịch chương này');
+  const tl = langVi(targetLang());
+  const langSel = h('select', { class: 'lang-sel', 'aria-label': 'Ngôn ngữ đích', title: 'Dịch sang ngôn ngữ nào (nhớ riêng cho cuốn này)', disabled: busy, onchange: (e) => changeTarget(e.target.value) },
+    LANGS.filter(([k]) => k !== originalLang()).map(([k, , vi]) => h('option', { value: k, selected: k === targetLang() }, `Đích: ${vi}`)));
+  const trChap = h('button', { class: 'btn', disabled: busy, title: `Dịch các đoạn còn thiếu của chương đang đọc sang ${tl}`, onclick: translateCurrent },
+    chapterBusy ? h('span', { class: 'spinner' }) : icon('globe'), `Dịch chương này sang ${tl}`);
   const trBook = h('button', { class: 'btn', disabled: busy, onclick: translateAll },
-    state.translating ? h('span', { class: 'spinner' }) : icon('globe'), 'Dịch cả sách');
+    state.translating ? h('span', { class: 'spinner' }) : icon('globe'), `Dịch cả sách sang ${tl}`);
   const dm = h('span');
   skinList().then((l) => dm.replaceWith(disguiseMenu(l)));
   t.replaceChildren(h('div', { class: 'reader-tools' },
     h('button', { class: 'btn', onclick: () => { flushProgress(); emit('goto', { view: 'library' }); } }, icon('back'), 'Thư viện'),
     h('button', { class: 'btn btn-icon' + (state.tocOpen ? ' on' : ''), title: 'Mục lục', 'aria-label': 'Bật/tắt mục lục', onclick: toggleToc }, icon('list')),
     h('div', { class: 'title', title: b.title }, b.title),
-    modeSeg, trChap, trBook,
+    modeSeg, langSel, trChap, trBook,
     h('div', { class: 'spacer' }),
     h('div', { class: 'tool-group' },
       h('button', { class: 'btn btn-icon', title: 'Giảm cỡ chữ', 'aria-label': 'Giảm cỡ chữ', onclick: () => fontStep(-1) }, h('span', { style: { fontSize: '13px', fontWeight: 600 } }, 'A-')),
@@ -156,17 +173,17 @@ function paintChapter(scrollTo = 0, toTop = false, instant = false) {
   const kids = [h('h1', null, h('small', null, `Chương ${ci + 1} / ${total}`), chapterTitle(ci))];
   if (wantTr && !anyTr) {
     kids.push(h('div', { class: 'banner', role: 'status' },
-      h('span', null, 'Chương này chưa dịch — đang hiển thị bản gốc.'),
-      h('button', { class: 'btn btn-sm btn-primary', disabled: busyTranslating(), onclick: translateCurrent }, 'Dịch ngay')));
+      h('span', null, `Chương này chưa dịch sang ${langVi(targetLang())} — đang hiển thị bản gốc.`),
+      h('button', { class: 'btn btn-sm btn-primary', disabled: busyTranslating(), onclick: translateCurrent }, `Dịch sang ${langVi(targetLang())}`)));
   }
   orig.forEach((p, i) => {
     if (state.mode === 'bilingual' && anyTr) {
       kids.push(h('div', { class: 'bi' },
-        h('p', { class: 'para', dataset: { i } }, p),
-        tr[i] ? h('p', { class: 'para trans', dataset: { i } }, tr[i]) : null));
+        h('p', { class: 'para', dataset: { i }, lang: originalLang() }, p),
+        tr[i] ? h('p', { class: 'para trans', dataset: { i }, lang: targetLang() }, tr[i]) : null));
     } else {
       const text = wantTr && tr[i] ? tr[i] : p;
-      kids.push(h('p', { class: 'para', dataset: { i }, lang: wantTr && tr[i] ? 'vi' : undefined }, text));
+      kids.push(h('p', { class: 'para', dataset: { i }, lang: wantTr && tr[i] ? targetLang() : originalLang() }, text));
     }
   });
   kids.push(h('div', { class: 'chapter-nav' },
@@ -221,11 +238,12 @@ export async function translateCurrent() {
     paintProgress();
   });
   try {
-    const t = await api.translateChapter(id, ci);
-    if (state.book?.id === id) {
+    const lang = targetLang();
+    const t = await api.translateChapter(id, ci, lang);
+    if (state.book?.id === id && state.target === lang) {
       state.translation = t;
       toast(`Đã dịch xong chương ${ci + 1}.`, { kind: 'ok' });
-      if (state.mode === 'original') toast('Chuyển sang "Tiếng Việt" hoặc "Song ngữ" để xem bản dịch.');
+      if (state.mode === 'original') toast(`Chuyển sang "${langNative(targetLang())}" hoặc "Song ngữ" để xem bản dịch.`);
     }
   } catch (e) { toastError('Dịch thất bại', e); }
   finally {
@@ -241,13 +259,13 @@ export async function translateAll() {
   const id = state.book.id;
   state.translating = { bookId: id, done: 0, total: 0, message: 'Đang bắt đầu…' };
   paintTools(); paintProgress();
-  try { await api.translateBook(id); } catch (e) { state.translating = null; paintTools(); paintProgress(); toastError('Không bắt đầu dịch được', e); }
+  try { await api.translateBook(id, targetLang()); } catch (e) { state.translating = null; paintTools(); paintProgress(); toastError('Không bắt đầu dịch được', e); }
 }
 
 async function refetchTranslation() {
   if (!state.book) return;
   try {
-    state.translation = await api.getTranslation(state.book.id);
+    state.translation = await api.getTranslation(state.book.id, state.target);
     lastRefetch = Date.now();
     if (state.view === 'reader') { paintToc(); paintChapter(visiblePara); }
     emit('translation-updated', {});

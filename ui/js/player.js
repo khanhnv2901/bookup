@@ -273,7 +273,7 @@ async function exportMp3() {
   if (!state.book) return;
   const mode = state.mode; // original | translated | bilingual
   try {
-    const dir = await api.exportAudiobook(state.book.id, mode);
+    const dir = await api.exportAudiobook(state.book.id, mode, undefined, targetLang());
     if (dir) { abJob = { chapter: 0, total: state.book.chapters.length, message: 'Đang bắt đầu…' }; paint(); }
   } catch (e) { toastError('Không xuất được sách nói', e); }
 }
