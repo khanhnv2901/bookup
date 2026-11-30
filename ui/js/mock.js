@@ -52,7 +52,42 @@ for (const s of SAMPLE_BOOKS) {
   }
   translations.set(tkey(s.id, 'vi'), tr);
 }
-progress.set(SAMPLE_BOOKS[0].id, { chapter: 1, paragraph: 1, updated_at: '2026-11-28T21:10:00+07:00' });
+progress.set(SAMPLE_BOOKS[0].id, { chapter: 1, paragraph: 1, updated_at: '2026-11-28T21:10:00+07:00', opened_at: '2026-11-28T21:10:00+07:00', mode: 'listen' });
+
+// Thêm nhiều sách giả để thử tìm/lọc/sắp xếp/hiệu năng: mở ui/index.html?books=30 (hoặc 200).
+function seedMany(n) {
+  const T1 = ['Sông', 'Núi', 'Biển', 'Thành phố', 'Vườn', 'Mùa', 'Đêm', 'Con đường', 'Ngôi nhà', 'Bầu trời', 'Cánh đồng', 'Hành trình'];
+  const T2 = ['Cũ', 'Xanh', 'Lặng Lẽ', 'Mất Tích', 'Của Mẹ', 'Phương Nam', 'Không Tên', 'Ngày Ấy', 'Đầu Tiên', 'Bất Tận', 'Quên Lãng', 'Sương Mù'];
+  const EN = ['The Silent River', 'A Brief History of Rain', 'Notes on Slow Travel', 'The Cartographer', 'Winter Garden', 'Letters to a Young Poet', 'Ocean at the End', 'The Clockmaker'];
+  const AU = ['Nguyễn Nhật Ánh', 'Tô Hoài', 'Nam Cao', 'Dương Thu Hương', 'Bảo Ninh', 'Haruki Murakami', 'Ursula K. Le Guin', null, 'Ernest Hemingway', null];
+  const FM = ['pdf', 'epub', 'txt', 'docx', 'md', 'html', 'pdf', 'epub', 'images'];
+  const P = ['Đoạn văn mẫu dùng để thử thư viện nhiều sách.', 'Một đoạn khác, ngắn hơn một chút.', 'Gió thổi qua cánh đồng và mọi thứ lặng đi.', 'Cô bé nhìn ra cửa sổ, chờ chuyến tàu cuối ngày.'];
+  for (let i = 0; i < n; i++) {
+    const en = i % 5 === 4;
+    const title = en ? `${EN[i % EN.length]}${i >= EN.length ? ` ${Math.floor(i / EN.length) + 1}` : ''}` : `${T1[i % T1.length]} ${T2[(i * 7 + 3) % T2.length]}${i >= 12 ? ` ${i}` : ''}`;
+    const id = `mau-${i}-${Math.random().toString(16).slice(2, 6)}`;
+    const web = i % 7 === 3;
+    const nCh = 3 + (i % 6);
+    const day = String(1 + (i % 27)).padStart(2, '0');
+    books.set(id, {
+      id, title, author: AU[i % AU.length], source_file: `C:\Sach\${title}`, format: web ? 'web' : FM[i % FM.length],
+      imported_at: `2026-10-${day}T09:00:00+07:00`, ocr_pages: i % 9 === 0 ? 40 + i : 0, language: en ? 'en' : 'vi',
+      web: web ? { url: `https://truyen.example/${i}`, kind: i % 2 ? 'serial' : 'article', site: 'truyen.example' } : undefined,
+      chapters: Array.from({ length: nCh }, (_, c) => ({ title: `Chương ${c + 1}`, paragraphs: Array.from({ length: 6 + ((i + c * 5) % 20) }, (_, k) => P[(i + c + k) % P.length]) })),
+    });
+    const b = books.get(id);
+    const tr = { lang: 'vi', chapter_titles: b.chapters.map(() => null), chapters: b.chapters.map((c) => c.paragraphs.map(() => null)) };
+    if (en && i % 2 === 0) { const upto = i % 3 === 0 ? b.chapters.length : 1; for (let c = 0; c < upto; c++) tr.chapters[c] = tr.chapters[c].map(() => 'Bản dịch'); }
+    translations.set(tkey(id, 'vi'), tr);
+    const st = i % 4; // 0 chưa đọc, 1 đang đọc, 2 đã xong, 3 mới mở chưa đọc
+    const last = b.chapters.length - 1;
+    const at = `2026-11-${String(1 + ((i * 3) % 28)).padStart(2, '0')}T${String(8 + (i % 12)).padStart(2, '0')}:30:00+07:00`;
+    if (st === 1) progress.set(id, { chapter: i % (last + 1), paragraph: i % 5, updated_at: at, opened_at: at, mode: i % 3 ? 'read' : 'listen' });
+    if (st === 2) progress.set(id, { chapter: last, paragraph: b.chapters[last].paragraphs.length - 1, updated_at: at, opened_at: at, mode: 'read' });
+    if (st === 3 && i % 8 === 3) progress.set(id, { chapter: 0, paragraph: 0, updated_at: '', opened_at: at, mode: 'read' });
+  }
+}
+try { const n = Number(new URLSearchParams(globalThis.location?.search || '').get('books') || 0); if (n > 0) seedMany(Math.min(n, 1000)); } catch { /* bỏ qua */ }
 
 // Khóa API giả lập (backend thật giữ trong kho mật khẩu hệ điều hành; UI chỉ thấy trạng thái).
 const mockKeys = {};
@@ -144,7 +179,7 @@ async function libraryMoveMock(path) {
   libRoot = path;
   emit('library-move-done', { ok: true, root: path, leftover: 0 });
 }
-let compBusy = null; let compCancel = false; let firstRunPending = true;
+let compBusy = null; let compCancel = false; let firstRunPending = !/[?&]wizard=0/.test(globalThis.location?.search || '');
 async function compInstallMock(id) {
   const c = comps.find((x) => x.id === id);
   const prog = (phase, percent, extra = {}) => emit('component-progress', { id, phase, downloaded: 0, total: c.size, percent, speedBps: 0, etaSecs: null, ...extra });
@@ -223,6 +258,9 @@ function meta(id) {
     target_lang: targetOf(id),
     translations: [...translations.keys()].filter((k) => k.startsWith(id + '|')).map((k) => [k.split('|')[1], pct(id, k.split('|')[1])]).filter(([, p]) => p > 0),
     progress: progress.get(id) || null,
+    chapter_paragraphs: b.chapters.map((c) => c.paragraphs.length),
+    cover: b.cover ?? (['pdf', 'epub', 'image', 'images'].includes(b.format) ? null : false),
+    language: b.language || null,
   };
 }
 function fakeTranslate(id, ci, pj, lang) {
@@ -347,9 +385,25 @@ export async function invoke(cmd, args = {}) {
       return clone([...VIENEU_VOICES, ...vieneu.customVoices]);
     }
     case 'list_books': {
-      return [...books.keys()].map(meta).sort((a, b) =>
-        (b.progress?.updated_at || '').localeCompare(a.progress?.updated_at || '') || b.imported_at.localeCompare(a.imported_at));
+      const used = (m) => [m.progress?.opened_at, m.progress?.updated_at, m.imported_at].filter(Boolean).sort().pop() || '';
+      return [...books.keys()].map(meta).sort((a, b) => used(b).localeCompare(used(a)));
     }
+    case 'touch_book': {
+      if (!books.has(args.id)) throw new Error('không tìm thấy sách ' + args.id);
+      const p = progress.get(args.id) || { chapter: 0, paragraph: 0, updated_at: '' };
+      progress.set(args.id, { ...p, opened_at: now(), ...(args.mode ? { mode: args.mode } : {}) });
+      return null;
+    }
+    case 'get_cover': return mockCovers.get(args.id) || null;
+    case 'ensure_cover': {
+      const b = books.get(args.id);
+      if (!b) throw new Error('không tìm thấy sách ' + args.id);
+      if (mockCovers.has(args.id)) return mockCovers.get(args.id);
+      await sleep(250);
+      if (b.cover === false || !['pdf', 'epub', 'image', 'images'].includes(b.format)) { b.cover = false; return null; }
+      const url = mockCoverImage(b); mockCovers.set(args.id, url); b.cover = true; return url;
+    }
+    case 'import_cancel': importCancelFlag = true; return null;
     case 'pick_book_file': return 'C:\\Users\\Ban\\Documents\\Tai_lieu_mau.txt';
     case 'pick_folder': return 'C:\\Users\\Ban\\Pictures\\Anh_scan_sach';
     case 'import_book': return importBook(args.path, args.skipPackPrompt);
@@ -433,7 +487,7 @@ export async function invoke(cmd, args = {}) {
       await sleep(300);
       return `C:\Users\Ban\Documents\${books.get(args.id).title.replace(/\s+/g, '_')}_danh_dau.md`;
     }
-    case 'save_progress': progress.set(args.id, { chapter: args.chapter, paragraph: args.paragraph, updated_at: now() }); return null;
+    case 'save_progress': progress.set(args.id, { ...(progress.get(args.id) || {}), chapter: args.chapter, paragraph: args.paragraph, updated_at: now() }); return null;
     case 'export_formats': return clone(FORMATS);
     case 'export_book': {
       if (args.mode !== 'original' && pct(args.id, args.lang || targetOf(args.id)) === 0) throw new Error('Sách chưa được dịch. Hãy dịch ít nhất một chương hoặc chọn nội dung "Bản gốc".');
@@ -480,12 +534,14 @@ async function importBook(path, skipPackPrompt) {
   if (ocr && !comps.find((c) => c.id === 'ocr-latin').installedVersion && !comps.find((c) => c.id === 'ocr-tesseract').installedVersion) {
     throw new Error('Chưa có mô hình nhận diện chữ. Hãy tải gói "Nhận diện chữ" (ocr-latin) trong Cài đặt > Nhận diện chữ (OCR), hoặc tải Tesseract ở đó.');
   }
+  importCancelFlag = false;
   const steps = ocr ? ['read', 'ocr', 'layout'] : ['read', 'extract', 'layout'];
   const labels = { read: 'Đang đọc file', extract: 'Đang trích xuất văn bản', ocr: 'Đang nhận diện chữ (OCR)', layout: 'Đang dựng chương và đoạn' };
   const pages = ocr ? 6 : 4;
   for (const st of steps) {
     for (let i = 1; i <= pages; i++) {
       await sleep(180);
+      if (importCancelFlag) { importCancelFlag = false; throw new Error('Đã hủy nhập sách.'); }
       emit('import-progress', { stage: st, current: i, total: pages, message: `${labels[st]} (${i}/${pages})` });
     }
   }
@@ -501,6 +557,14 @@ async function importBook(path, skipPackPrompt) {
 
 // ---------------- đọc từ link (giả lập) ----------------
 let webCancelFlag = false;
+let importCancelFlag = false;
+const mockCovers = new Map();   // id -> data URL
+/** Ảnh bìa giả (SVG) cho sách mock có định dạng EPUB/PDF/ảnh. */
+function mockCoverImage(b) {
+  const hue = [...b.id].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 360, 7);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="360" height="540"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="hsl(${hue},45%,38%)"/><stop offset="1" stop-color="hsl(${(hue + 40) % 360},50%,22%)"/></linearGradient></defs><rect width="360" height="540" fill="url(#g)"/><circle cx="260" cy="130" r="90" fill="hsla(${hue},60%,80%,.25)"/><rect x="40" y="380" width="220" height="10" fill="hsla(0,0%,100%,.7)"/><rect x="40" y="410" width="160" height="10" fill="hsla(0,0%,100%,.5)"/></svg>`;
+  return 'data:image/svg+xml;base64,' + btoa(svg);
+}
 const WEB_PARAS = [
   'Buổi sáng hôm ấy, con phố nhỏ vẫn yên ắng như mọi ngày, chỉ có tiếng chổi tre quét lá xào xạc trước hiên nhà ông Tư.',
   'Cô bé đứng nép sau cánh cổng gỗ, hai tay ôm chặt chiếc cặp cũ, mắt dõi theo bóng người lạ đang đi dọc con ngõ hẹp.',

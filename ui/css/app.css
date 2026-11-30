@@ -325,3 +325,79 @@ details[open] > summary { margin-bottom: 6px; font-weight: 600; }
 .ocr-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-height: 32px; }
 .ocr-row .ocr-name { flex: 1 1 160px; }
 .ocr-row .ocr-badge { min-width: 110px; text-align: right; font-size: 12.5px; margin: 0; }
+
+/* ===== Thư viện v2 (docs/DESIGN.md §9.1): dải tiếp tục đọc, thanh công cụ, thẻ sách ===== */
+.resume { display: flex; align-items: center; gap: 18px; padding: 14px 18px; margin-bottom: 20px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
+.resume .cover { width: 56px; flex: none; }
+.resume-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.resume-kicker { font-size: 12px; letter-spacing: .6px; text-transform: uppercase; color: var(--ink2); font-weight: 600; }
+.resume-title { font-family: var(--font-read); font-size: 19px; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.resume-info .card-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.resume-prog { display: flex; align-items: center; gap: 10px; max-width: 360px; }
+.resume-prog .bar { flex: 1; }
+.resume-acts { display: flex; gap: 8px; flex: none; }
+@media (max-width: 760px) { .resume { flex-wrap: wrap; } .resume-acts { width: 100%; } }
+
+/* thanh công cụ thư viện */
+.lib-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-bottom: 14px; }
+.lib-search { position: relative; display: flex; align-items: center; flex: 1 1 260px; max-width: 380px; }
+.lib-search .ico { position: absolute; left: 11px; color: var(--ink2); pointer-events: none; }
+.lib-search-input { width: 100%; height: 36px; padding: 0 12px 0 34px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); }
+.lib-search-input::placeholder { color: var(--ink2); opacity: 1; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; flex: 1 1 360px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border: 1px solid var(--line); border-radius: 99px; background: var(--surface); cursor: pointer; font-size: 13px; }
+.chip:hover { background: var(--surface2); }
+.chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.chip .n { font-size: 11.5px; opacity: .85; font-variant-numeric: tabular-nums; }
+.lib-tools { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.lib-sort { height: 34px; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); }
+.lib-view .btn { border: 0; border-radius: 0; height: 32px; width: 34px; }
+.lib-view .btn[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+.lib-count { flex-basis: 100%; font-size: 12.5px; color: var(--ink2); }
+.empty.small { padding: 40px 20px; }
+
+/* thẻ sách: bìa dáng sách đứng 2:3, monogram theo hash; ảnh bìa thật phủ lên trên */
+.grid { grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 18px; }
+.cover { aspect-ratio: 2 / 3; align-items: center; justify-content: center; padding: 10px 12px; }
+.cover .cfmt { position: absolute; top: 9px; left: 11px; z-index: 1; opacity: 1; font-weight: 600; }
+.cover .mono { position: relative; z-index: 1; font-family: var(--font-read); font-weight: 700; font-size: 44px; line-height: 1; letter-spacing: 1px; text-shadow: 0 1px 2px rgba(0,0,0,.25); }
+.cover.pat-1::before, .cover.pat-2::before, .cover.pat-3::before { content: ""; position: absolute; inset: 0; }
+.cover.pat-1::before { background: repeating-linear-gradient(135deg, rgba(255,255,255,.07) 0 10px, transparent 10px 22px); }
+.cover.pat-2::before { background: radial-gradient(circle at 80% 18%, rgba(255,255,255,.2) 0 22%, transparent 23%); }
+.cover.pat-3::before { background: linear-gradient(to right, rgba(0,0,0,.28) 0 7%, rgba(255,255,255,.1) 7% 8%, transparent 8%); }
+.cover-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 2; }
+.cover.has-img::after { z-index: 3; }
+.cover.has-img .cfmt, .cover.has-img .mono { visibility: hidden; }
+.card { content-visibility: auto; contain-intrinsic-size: auto 420px; }
+.card-menu > .btn { background: rgba(0,0,0,.6); }
+.card-main { display: flex; flex-direction: column; gap: 4px; }
+.card-side { display: flex; flex-direction: column; gap: 6px; margin-top: auto; }
+.resume .cover { width: 60px; padding: 0; }
+.resume .cover .cfmt { display: none; }
+.resume .cover .mono { font-size: 22px; }
+
+/* xem dạng danh sách gọn */
+.grid.is-list { grid-template-columns: 1fr; gap: 8px; }
+.grid.is-list .card { flex-direction: row; align-items: center; contain-intrinsic-size: auto 84px; }
+.grid.is-list .card:hover { transform: none; }
+.grid.is-list .cover { width: 54px; flex: none; padding: 0; }
+.grid.is-list .cover .cfmt { display: none; }
+.grid.is-list .cover .mono { font-size: 20px; }
+.grid.is-list .card-body { flex-direction: row; align-items: center; gap: 18px; padding: 8px 56px 8px 14px; min-width: 0; }
+.grid.is-list .card-main { flex: 1; min-width: 0; }
+.grid.is-list .card-side { flex: 0 0 240px; margin-top: 0; }
+.grid.is-list .card-title { -webkit-line-clamp: 1; }
+.grid.is-list .card-upd { margin-top: 0; flex: none; }
+.grid.is-list .card-menu { top: 50%; transform: translateY(-50%); }
+@media (max-width: 900px) { .grid.is-list .card-side { flex-basis: 170px; } }
+
+/* nhập sách chạy nền: thanh tiến độ nhỏ khi không ở Thư viện */
+.import-mini { position: fixed; left: 18px; bottom: 18px; z-index: 250; width: min(340px, calc(100vw - 36px)); padding: 10px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 6px; }
+.import-mini .row { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 13px; }
+.import-mini .txt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.import-mini .msg { color: var(--ink2); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+body:has(#skin-layer:not([hidden])) .import-mini { display: none; }
+@media (max-width: 1000px) {
+  .lib-search { flex-basis: 100%; max-width: none; }
+  .chips { flex-basis: 0; flex-grow: 1; }
+}

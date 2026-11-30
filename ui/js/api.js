@@ -46,6 +46,14 @@ export const api = {
   pickBookFile: () => call('pick_book_file'),
   pickFolder: () => call('pick_folder'),
   importBook: (path, skipPackPrompt = false) => call('import_book', { path, skipPackPrompt }),
+  /** Hủy lần nhập đang chạy; `importBook` khi đó ném lỗi "Đã hủy nhập sách." và không tạo sách. */
+  importCancel: () => call('import_cancel'),
+  /** Ghi nhận mở/rời sách cho dải "Tiếp tục đọc". mode: 'read' | 'listen' (bỏ trống = giữ nguyên). */
+  touchBook: (id, mode) => call('touch_book', mode ? { id, mode } : { id }),
+  /** Ảnh bìa đã lưu (data URL JPEG) hoặc null. */
+  getCover: (id) => call('get_cover', { id }),
+  /** Sách cũ chưa có bìa: tạo từ file gốc (EPUB/PDF/ảnh) rồi trả data URL, hoặc null nếu không có. */
+  ensureCover: (id) => call('ensure_cover', { id }),
   getBook: (id) => call('get_book', { id }),
   deleteBook: (id) => call('delete_book', { id }),
   saveProgress: (id, chapter, paragraph) => call('save_progress', { id, chapter, paragraph }),

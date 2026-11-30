@@ -151,8 +151,90 @@ impl Library {
 
     pub fn save_progress(&self, id: &str, chapter: usize, paragraph: usize) -> Result<()> {
         validate_id(id)?;
-        let p = Progress { chapter, paragraph, updated_at: chrono::Local::now().to_rfc3339() };
+        // Giữ `opened_at` / `mode` đã ghi trước đó.
+        let old = self.load_progress(id).unwrap_or_default();
+        let p = Progress { chapter, paragraph, updated_at: chrono::Local::now().to_rfc3339(), ..old };
         write_json(&self.book_dir(id).join("progress.json"), &p)
+    }
+
+    /// Ghi nhận vừa mở/rời sách (và đọc hay nghe) để dải "Tiếp tục đọc" biết sách mở gần nhất.
+    /// Chưa có `progress.json` thì tạo mới ở đầu sách (chưa tính là đã đọc gì).
+    pub fn touch_book(&self, id: &str, mode: Option<&str>) -> Result<()> {
+        validate_id(id)?;
+        if !self.book_dir(id).join("book.json").is_file() {
+            anyhow::bail!("không tìm thấy sách {id}");
+        }
+        let mut p = self.load_progress(id).unwrap_or_default();
+        p.opened_at = chrono::Local::now().to_rfc3339();
+        if let Some(m) = mode.filter(|m| matches!(*m, "read" | "listen")) {
+            p.mode = Some(m.to_string());
+        }
+        write_json(&self.book_dir(id).join("progress.json"), &p)
+    }
+
+    // ---------- ảnh bìa ----------
+
+    fn cover_file(&self, id: &str) -> PathBuf {
+        self.book_dir(id).join("cover.jpg")
+    }
+    fn cover_none_file(&self, id: &str) -> PathBuf {
+        self.book_dir(id).join("cover.none")
+    }
+
+    pub fn save_cover(&self, id: &str, jpeg: &[u8]) -> Result<()> {
+        validate_id(id)?;
+        let path = self.cover_file(id);
+        let tmp = path.with_extension("jpg.tmp");
+        std::fs::write(&tmp, jpeg)?;
+        std::fs::rename(&tmp, &path)?;
+        let _ = std::fs::remove_file(self.cover_none_file(id));
+        Ok(())
+    }
+
+    pub fn load_cover(&self, id: &str) -> Option<Vec<u8>> {
+        validate_id(id).ok()?;
+        std::fs::read(self.cover_file(id)).ok()
+    }
+
+    /// Lấy bìa từ file gốc của sách và lưu lại (dùng lúc nhập). Lỗi/không có thì ghi dấu "không có bìa".
+    pub fn make_cover(&self, book: &Book) -> Option<Vec<u8>> {
+        if !crate::cover::can_have_cover(&book.format) {
+            return None;
+        }
+        let source = Path::new(&book.source_file);
+        if !source.exists() {
+            return None; // file gốc đã chuyển đi: không đánh dấu, thử lại được khi file quay lại
+        }
+        match crate::cover::extract(source, &book.format) {
+            Some(jpg) if self.save_cover(&book.id, &jpg).is_ok() => Some(jpg),
+            _ => {
+                let _ = std::fs::write(self.cover_none_file(&book.id), b"");
+                None
+            }
+        }
+    }
+
+    /// Sách cũ chưa có bìa: tạo khi cần. Trả ảnh JPEG nếu có.
+    pub fn ensure_cover(&self, id: &str) -> Result<Option<Vec<u8>>> {
+        validate_id(id)?;
+        if let Some(c) = self.load_cover(id) {
+            return Ok(Some(c));
+        }
+        if self.cover_none_file(id).exists() {
+            return Ok(None);
+        }
+        let book = self.load_book(id)?;
+        Ok(self.make_cover(&book))
+    }
+
+    fn cover_state(&self, book: &Book) -> Option<bool> {
+        if self.cover_file(&book.id).is_file() {
+            Some(true)
+        } else if !crate::cover::can_have_cover(&book.format) || self.cover_none_file(&book.id).exists() {
+            Some(false)
+        } else {
+            None
+        }
     }
 
     /// Đánh dấu trang của sách, sắp theo chương rồi đoạn. Chưa có file hoặc file hỏng → danh sách rỗng.
@@ -207,11 +289,7 @@ impl Library {
             let Ok(book) = self.load_book(&id) else { continue };
             out.push(self.meta_with(&book, &settings));
         }
-        out.sort_by(|a, b| {
-            let ka = a.progress.as_ref().map(|p| p.updated_at.clone()).unwrap_or_else(|| a.imported_at.clone());
-            let kb = b.progress.as_ref().map(|p| p.updated_at.clone()).unwrap_or_else(|| b.imported_at.clone());
-            kb.cmp(&ka)
-        });
+        out.sort_by_key(|m| std::cmp::Reverse(last_used(m)));
         Ok(out)
     }
 
@@ -252,8 +330,21 @@ impl Library {
             target_lang: self.target_for(book, settings),
             translations,
             progress: self.load_progress(&book.id),
+            chapter_paragraphs: book.chapters.iter().map(|c| c.paragraphs.len()).collect(),
+            cover: self.cover_state(book),
         }
     }
+}
+
+/// Thời điểm dùng sách gần nhất: mở/rời sách, đọc, hoặc lúc nhập (RFC 3339 cùng múi giờ nên so chuỗi được).
+pub fn last_used(m: &BookMeta) -> String {
+    let p = m.progress.as_ref();
+    [p.map(|p| p.opened_at.as_str()), p.map(|p| p.updated_at.as_str()), Some(m.imported_at.as_str())]
+        .into_iter()
+        .flatten()
+        .max()
+        .unwrap_or_default()
+        .to_string()
 }
 
 fn validate_id(id: &str) -> Result<()> {
@@ -536,5 +627,119 @@ mod move_tests {
         assert!(from.join("books/a/book.json").is_file());
         assert!(!to.join("books").exists());
         assert!(read_location(&def).is_none());
+    }
+}
+
+#[cfg(test)]
+mod library_ux_tests {
+    use super::*;
+    use crate::model::Chapter;
+
+    fn book(id: &str, format: &str, source: &str) -> Book {
+        Book {
+            id: id.into(),
+            title: id.into(),
+            author: None,
+            source_file: source.into(),
+            format: format.into(),
+            imported_at: "2026-01-01T00:00:00+07:00".into(),
+            ocr_pages: 0,
+            language: Some("vi".into()),
+            chapters: vec![
+                Chapter { title: "A".into(), paragraphs: vec!["x".into(); 3] },
+                Chapter { title: "B".into(), paragraphs: vec!["y".into(); 7] },
+            ],
+            web: None,
+        }
+    }
+
+    #[test]
+    fn old_progress_json_still_loads_and_touch_keeps_position() {
+        let d = tempfile::tempdir().unwrap();
+        let lib = Library::open(d.path()).unwrap();
+        lib.save_book(&book("a", "txt", "")).unwrap();
+        // progress.json bản 0.1.1: không có opened_at / mode
+        std::fs::write(
+            d.path().join("books/a/progress.json"),
+            br#"{"chapter":1,"paragraph":4,"updated_at":"2026-02-01T00:00:00+07:00"}"#,
+        )
+        .unwrap();
+        let p = lib.load_progress("a").unwrap();
+        assert_eq!((p.chapter, p.paragraph, p.opened_at.as_str(), p.mode.clone()), (1, 4, "", None));
+        lib.touch_book("a", Some("listen")).unwrap();
+        let p = lib.load_progress("a").unwrap();
+        assert_eq!((p.chapter, p.paragraph), (1, 4));
+        assert_eq!(p.mode.as_deref(), Some("listen"));
+        assert!(!p.opened_at.is_empty());
+        // lưu vị trí đọc không làm mất opened_at/mode
+        lib.save_progress("a", 1, 6).unwrap();
+        let p = lib.load_progress("a").unwrap();
+        assert_eq!((p.paragraph, p.mode.as_deref()), (6, Some("listen")));
+        assert!(!p.opened_at.is_empty());
+        assert!(lib.touch_book("khong-co", None).is_err());
+    }
+
+    #[test]
+    fn delete_and_move_carry_cover_and_bookmarks() {
+        let d = tempfile::tempdir().unwrap();
+        let lib = Library::open(d.path().join("lib")).unwrap();
+        lib.save_book(&book("a", "txt", "")).unwrap();
+        lib.save_cover("a", &[0xFF, 0xD8, 1, 2]).unwrap();
+        lib.toggle_bookmark("a", 0, 1, "đoạn").unwrap();
+        let (to, def) = (d.path().join("moved"), d.path().join("default"));
+        move_library(&d.path().join("lib"), &to, &def, &|_| {}, &std::sync::atomic::AtomicBool::new(false)).unwrap();
+        assert!(to.join("books/a/cover.jpg").is_file() && to.join("books/a/bookmarks.json").is_file());
+        let moved = Library::open(&to).unwrap();
+        assert_eq!(moved.load_bookmarks("a").len(), 1);
+        assert!(moved.load_cover("a").is_some());
+        moved.delete_book("a").unwrap();
+        assert!(!to.join("books/a").exists());
+    }
+
+    #[test]
+    fn touch_orders_list_and_meta_has_chapter_paragraphs() {
+        let d = tempfile::tempdir().unwrap();
+        let lib = Library::open(d.path()).unwrap();
+        lib.save_book(&book("a", "txt", "")).unwrap();
+        lib.save_book(&book("b", "txt", "")).unwrap();
+        lib.touch_book("b", Some("read")).unwrap();
+        let l = lib.list().unwrap();
+        assert_eq!(l[0].id, "b");
+        assert_eq!(l[0].chapter_paragraphs, vec![3, 7]);
+        assert_eq!(l[0].paragraphs, 10);
+        // JSON của BookMeta cũ (không có trường mới) vẫn đọc được
+        let old = r#"{"id":"x","title":"t","author":null,"format":"txt","imported_at":"","chapters":1,"paragraphs":1,"words":1,"ocr_pages":0,"translations":[],"progress":null}"#;
+        let m: BookMeta = serde_json::from_str(old).unwrap();
+        assert!(m.chapter_paragraphs.is_empty() && m.cover.is_none());
+    }
+
+    #[test]
+    fn ensure_cover_makes_once_and_marks_none() {
+        let d = tempfile::tempdir().unwrap();
+        let lib = Library::open(d.path().join("lib")).unwrap();
+        let img = d.path().join("c.png");
+        image::RgbImage::from_pixel(200, 300, image::Rgb([10, 90, 200])).save(&img).unwrap();
+        lib.save_book(&book("pic", "image", img.to_str().unwrap())).unwrap();
+        lib.save_book(&book("txt", "txt", "")).unwrap();
+        lib.save_book(&book("gone", "pdf", "/khong/co/file.pdf")).unwrap();
+
+        assert_eq!(lib.list().unwrap().iter().find(|m| m.id == "pic").unwrap().cover, None);
+        let jpg = lib.ensure_cover("pic").unwrap().unwrap();
+        assert_eq!(&jpg[..2], &[0xFF, 0xD8]);
+        assert!(d.path().join("lib/books/pic/cover.jpg").is_file());
+        let metas = lib.list().unwrap();
+        assert_eq!(metas.iter().find(|m| m.id == "pic").unwrap().cover, Some(true));
+        // định dạng không có bìa: biết ngay là không có, không tạo file
+        assert_eq!(metas.iter().find(|m| m.id == "txt").unwrap().cover, Some(false));
+        assert!(lib.ensure_cover("txt").unwrap().is_none());
+        // file gốc mất: không có bìa nhưng chưa đánh dấu vĩnh viễn
+        assert!(lib.ensure_cover("gone").unwrap().is_none());
+        assert_eq!(lib.list().unwrap().iter().find(|m| m.id == "gone").unwrap().cover, None);
+        // ảnh hỏng: đánh dấu không có bìa để khỏi thử lại
+        let bad = d.path().join("bad.png");
+        std::fs::write(&bad, b"hong").unwrap();
+        lib.save_book(&book("bad", "image", bad.to_str().unwrap())).unwrap();
+        assert!(lib.ensure_cover("bad").unwrap().is_none());
+        assert_eq!(lib.list().unwrap().iter().find(|m| m.id == "bad").unwrap().cover, Some(false));
     }
 }

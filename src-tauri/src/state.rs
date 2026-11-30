@@ -9,6 +9,8 @@ pub struct AppState {
     pub settings: Mutex<Settings>,
     pub cancel_translate: AtomicBool,
     pub cancel_audiobook: AtomicBool,
+    /// Hủy `import_book` đang chạy (kiểm tra giữa các trang OCR).
+    pub cancel_import: Arc<AtomicBool>,
     /// Dừng tác vụ "Đọc từ link" đang chạy.
     pub cancel_web: Arc<AtomicBool>,
     /// Đang có tác vụ "Đọc từ link" (chỉ một tại một thời điểm).
@@ -39,6 +41,7 @@ impl AppState {
             settings: Mutex::new(settings),
             cancel_translate: AtomicBool::new(false),
             cancel_audiobook: AtomicBool::new(false),
+            cancel_import: Arc::new(AtomicBool::new(false)),
             cancel_web: Arc::new(AtomicBool::new(false)),
             web_busy: AtomicBool::new(false),
             web_target: Mutex::new(None),

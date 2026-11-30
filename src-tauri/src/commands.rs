@@ -643,16 +643,60 @@ pub async fn import_book(
         PathBuf::from(&path).file_name().and_then(|n| n.to_str()).and_then(ocr_lang::guess_from_name).map(str::to_string);
     ocr_settings.skip_pack_prompt = skip_pack_prompt.unwrap_or(false);
     let handle = app.clone();
+    state.cancel_import.store(false, Ordering::SeqCst);
+    let cancel = state.cancel_import.clone();
     let book = tokio::task::spawn_blocking(move || {
-        import::import_file(&PathBuf::from(path), &ocr_settings, &|p| {
-            let _ = handle.emit("import-progress", p);
-        })
+        import::import_file_cancellable(
+            &PathBuf::from(path),
+            &ocr_settings,
+            &|p| {
+                let _ = handle.emit("import-progress", p);
+            },
+            &cancel,
+        )
     })
     .await
     .map_err(join_err)?
     .map_err(aerr)?;
+    // Bấm Hủy đúng lúc nhập vừa xong: vẫn không tạo sách.
+    if state.cancel_import.load(Ordering::SeqCst) {
+        return Err(import::CANCELLED.to_string());
+    }
     state.library.save_book(&book).map_err(aerr)?;
+    state.library.make_cover(&book);
     Ok(state.library.meta(&book))
+}
+
+/// Hủy lần nhập đang chạy. Lỗi trả về của `import_book` khi đó là `Đã hủy nhập sách.`
+#[tauri::command]
+pub fn import_cancel(state: State<'_, AppState>) {
+    state.cancel_import.store(true, Ordering::SeqCst);
+}
+
+/// Ghi nhận mở/rời sách (`mode`: "read" | "listen") cho dải "Tiếp tục đọc".
+#[tauri::command]
+pub fn touch_book(state: State<'_, AppState>, id: String, mode: Option<String>) -> Res<()> {
+    state.library.touch_book(&id, mode.as_deref()).map_err(aerr)
+}
+
+fn data_url(jpeg: &[u8]) -> String {
+    format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(jpeg))
+}
+
+/// Ảnh bìa đã lưu (data URL JPEG), `None` nếu chưa có.
+#[tauri::command]
+pub fn get_cover(state: State<'_, AppState>, id: String) -> Option<String> {
+    state.library.load_cover(&id).map(|j| data_url(&j))
+}
+
+/// Sách cũ chưa có bìa: tạo từ file gốc (EPUB/PDF/ảnh) rồi trả về. Chạy nền, UI gọi lần lượt để không treo máy.
+#[tauri::command]
+pub async fn ensure_cover(state: State<'_, AppState>, id: String) -> Res<Option<String>> {
+    let lib = state.library.clone();
+    tokio::task::spawn_blocking(move || lib.ensure_cover(&id).map(|o| o.map(|j| data_url(&j))))
+        .await
+        .map_err(join_err)?
+        .map_err(aerr)
 }
 
 #[tauri::command]

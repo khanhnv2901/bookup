@@ -1,14 +1,15 @@
 //! Nhập ảnh chụp/scan trang sách (một ảnh hoặc cả thư mục) bằng OCR.
 
-use super::{report, Imported, ProgressFn};
+use super::{check_cancel, report, Imported, ProgressFn};
 use crate::ocr::Ocr;
 use crate::settings::OcrSettings;
 use anyhow::{bail, Result};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 
 const IMAGE_EXT: &[&str] = &["png", "jpg", "jpeg", "tif", "tiff", "bmp", "webp", "gif"];
 
-pub fn import_dir(dir: &Path, ocr: &OcrSettings, progress: ProgressFn) -> Result<Imported> {
+pub fn import_dir(dir: &Path, ocr: &OcrSettings, progress: ProgressFn, cancel: &AtomicBool) -> Result<Imported> {
     let mut files: Vec<PathBuf> = std::fs::read_dir(dir)?
         .flatten()
         .map(|e| e.path())
@@ -19,15 +20,16 @@ pub fn import_dir(dir: &Path, ocr: &OcrSettings, progress: ProgressFn) -> Result
     if files.is_empty() {
         bail!("Thư mục không có ảnh nào ({})", IMAGE_EXT.join(", "));
     }
-    let mut imported = import_files(&files, ocr, progress)?;
+    let mut imported = import_files(&files, ocr, progress, cancel)?;
     imported.title = dir.file_name().map(|n| n.to_string_lossy().to_string());
     Ok(imported)
 }
 
-pub fn import_files(files: &[PathBuf], ocr: &OcrSettings, progress: ProgressFn) -> Result<Imported> {
+pub fn import_files(files: &[PathBuf], ocr: &OcrSettings, progress: ProgressFn, cancel: &AtomicBool) -> Result<Imported> {
     let engine = Ocr::from_settings(ocr)?;
     let mut pages = Vec::with_capacity(files.len());
     for (i, f) in files.iter().enumerate() {
+        check_cancel(cancel)?;
         report(progress, "ocr", i, files.len(), format!("OCR ảnh {}/{}", i + 1, files.len()));
         let png = to_png(f)?;
         pages.push(engine.recognize_layout_png(&png)?);
