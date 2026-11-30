@@ -309,7 +309,7 @@ const io = typeof IntersectionObserver === 'function'
   : null;
 
 function setCoverImg(el, url) {
-  if (!el.isConnected || el.querySelector('img')) return;
+  if (el.querySelector('img')) return;
   el.classList.add('has-img');
   el.prepend(h('img', { class: 'cover-img', src: url, alt: '', decoding: 'async', draggable: 'false' }));
 }
@@ -357,7 +357,7 @@ function cover(b, { eager = false } = {}) {
     h('span', { class: 'cfmt' }, b.web ? `🌐 ${b.web.site || 'Web'}` : (FMT_LABEL[b.format] || b.format)),
     h('span', { class: 'mono' }, monogram(b.title)));
   el._book = b;
-  if (eager || !io) loadCover(el); else io.observe(el);
+  if (eager || !io) setTimeout(() => loadCover(el), 0); else io.observe(el);   // trễ 1 nhịp để phần tử kịp gắn vào trang
   return el;
 }
 

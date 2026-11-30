@@ -178,7 +178,7 @@ async function libraryMoveMock(path) {
   libRoot = path;
   emit('library-move-done', { ok: true, root: path, leftover: 0 });
 }
-let compBusy = null; let compCancel = false; let firstRunPending = true;
+let compBusy = null; let compCancel = false; let firstRunPending = !/[?&]wizard=0/.test(globalThis.location?.search || '');
 async function compInstallMock(id) {
   const c = comps.find((x) => x.id === id);
   const prog = (phase, percent, extra = {}) => emit('component-progress', { id, phase, downloaded: 0, total: c.size, percent, speedBps: 0, etaSecs: null, ...extra });
@@ -538,6 +538,14 @@ async function importBook(path, skipPackPrompt) {
 
 // ---------------- đọc từ link (giả lập) ----------------
 let webCancelFlag = false;
+let importCancelFlag = false;
+const mockCovers = new Map();   // id -> data URL
+/** Ảnh bìa giả (SVG) cho sách mock có định dạng EPUB/PDF/ảnh. */
+function mockCoverImage(b) {
+  const hue = [...b.id].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 360, 7);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="360" height="540"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="hsl(${hue},45%,38%)"/><stop offset="1" stop-color="hsl(${(hue + 40) % 360},50%,22%)"/></linearGradient></defs><rect width="360" height="540" fill="url(#g)"/><circle cx="260" cy="130" r="90" fill="hsla(${hue},60%,80%,.25)"/><rect x="40" y="380" width="220" height="10" fill="hsla(0,0%,100%,.7)"/><rect x="40" y="410" width="160" height="10" fill="hsla(0,0%,100%,.5)"/></svg>`;
+  return 'data:image/svg+xml;base64,' + btoa(svg);
+}
 const WEB_PARAS = [
   'Buổi sáng hôm ấy, con phố nhỏ vẫn yên ắng như mọi ngày, chỉ có tiếng chổi tre quét lá xào xạc trước hiên nhà ông Tư.',
   'Cô bé đứng nép sau cánh cổng gỗ, hai tay ôm chặt chiếc cặp cũ, mắt dõi theo bóng người lạ đang đi dọc con ngõ hẹp.',
