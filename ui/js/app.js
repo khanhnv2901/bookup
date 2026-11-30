@@ -6,7 +6,7 @@ import { renderLibrary, setupDrop, addFile, importPaths } from './library.js';
 import { setupUpdates } from './updates.js';
 import { renderReader, openBook, leaveReader, setupTranslateEvents, stepChapter } from './reader.js';
 import { renderSettings } from './settings.js';
-import { setupPlayerEvents, paint as paintPlayer, playPause, isPlayerOpen, seekBy, skipNext, skipPrev } from './player.js';
+import { setupPlayerEvents, paint as paintPlayer, playPause, isPlayerOpen, isPlaying, seekBy, skipNext, skipPrev } from './player.js';
 import { setupDisguise, toggleBoss, cycleSkin, exitSkin, isSkinActive } from './disguise.js';
 import { toastError, isTyping, $ } from './util.js';
 import { initComponents } from './components.js';
@@ -14,7 +14,11 @@ import { runWizard } from './wizard.js';
 
 async function show(view, opts = {}) {
   const leaving = state.view;
-  if (leaving === 'reader' && view !== 'reader') leaveReader();
+  if (leaving === 'reader' && view !== 'reader') {
+    // Ghi lại lần mở gần nhất (và đang nghe hay đọc) cho dải "Tiếp tục đọc" ở Thư viện.
+    if (state.book) api.touchBook(state.book.id, isPlayerOpen() && isPlaying() ? 'listen' : 'read').catch(() => {});
+    leaveReader();
+  }
   if (view === 'settings' && leaving !== 'settings') state.prevView = leaving;
   state.view = view;
   const host = $('#app');
@@ -32,7 +36,7 @@ async function boot() {
   setupPlayerEvents();
   setupDisguise();
   on('goto', ({ view, ...opts }) => show(view, opts));
-  on('open-book', ({ id }) => openBook(id));
+  on('open-book', ({ id }) => { api.touchBook(id).catch(() => {}); openBook(id); });
   document.addEventListener('keydown', onKey, true);
   window.addEventListener('beforeunload', leaveReader);
   await show('library');

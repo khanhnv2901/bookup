@@ -6,6 +6,7 @@ import { topbar } from './chrome.js';
 import { openExportDialog } from './exportdlg.js';
 import { installDialog, installManyDialog, needOcrPack, OCR_ID } from './components.js';
 import { linkBar, setupLinkPaste, updateWebBook } from './weblink.js';
+import { listenParagraph } from './player.js';
 
 const FMT_LABEL = { pdf: 'PDF', epub: 'EPUB', docx: 'DOCX', txt: 'TXT', md: 'MD', html: 'HTML', image: 'Ảnh', images: 'Thư mục ảnh', web: 'Web' };
 const STAGE_LABEL = { read: 'Đọc file', extract: 'Trích xuất', ocr: 'Nhận diện chữ (OCR)', layout: 'Dựng chương' };
@@ -38,6 +39,8 @@ function paint() {
     h('span', { class: 'sub' }, n ? `${n} cuốn sách` : '')));
   body.append(importBox());
   body.append(linkBar({ refresh: async () => { await refreshBooks(); if (state.view === 'library') paint(); } }));
+  const resume = continueStrip();
+  if (resume) body.append(resume);
   if (!n) {
     body.append(h('div', { class: 'empty' },
       h('h2', null, 'Thư viện còn trống'),
@@ -50,6 +53,49 @@ function paint() {
   const grid = h('div', { class: 'grid' });
   state.books.forEach((b) => grid.append(card(b)));
   body.append(grid);
+}
+
+/** Sách mở gần nhất mà chưa đọc xong (cần có lịch sử mở/đọc). */
+function lastOpened() {
+  const when = (b) => Date.parse(b.progress?.opened_at || b.progress?.updated_at || '') || 0;
+  let best = null;
+  for (const b of state.books) {
+    if (!b.progress || !when(b) || readInfo(b).done) continue;
+    if (!best || when(b) > when(best)) best = b;
+  }
+  return best;
+}
+
+/** Dải "Tiếp tục đọc": sách mở gần nhất, chương đang đọc, %, nút Đọc tiếp / Nghe tiếp. */
+function continueStrip() {
+  const b = lastOpened();
+  if (!b) return null;
+  const { pct } = readInfo(b);
+  const ch = Math.min(b.progress.chapter, Math.max(0, b.chapters - 1));
+  const where = h('div', { class: 'card-meta' }, `Chương ${ch + 1}/${b.chapters}`);
+  // Tên chương không nằm trong danh sách sách (để nhẹ) → lấy riêng cho đúng một cuốn này.
+  api.getBook(b.id).then((full) => {
+    const t = full.chapters[ch]?.title;
+    if (t && where.isConnected) where.textContent = `Chương ${ch + 1}/${b.chapters} · ${t}`;
+  }).catch(() => {});
+  const resumeListen = async () => {
+    emit('open-book', { id: b.id });
+    // Đợi sách mở xong rồi phát từ đoạn đang đọc.
+    for (let i = 0; i < 40 && !(state.view === 'reader' && state.book?.id === b.id); i++) await new Promise((r) => setTimeout(r, 50));
+    if (state.book?.id === b.id) listenParagraph(state.visiblePara || b.progress.paragraph || 0);
+  };
+  return h('section', { class: 'resume', 'aria-label': 'Tiếp tục đọc' },
+    cover(b),
+    h('div', { class: 'resume-info' },
+      h('div', { class: 'resume-kicker' }, 'Tiếp tục đọc'),
+      h('h2', { class: 'resume-title' }, b.title),
+      where,
+      h('div', { class: 'resume-prog' },
+        h('div', { class: 'bar', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(pct), 'aria-label': `Đã đọc ${pct}%` }, h('i', { style: { width: pct + '%' } })),
+        h('span', { class: 'card-meta' }, pct ? `${pct}%` : 'Mới mở'))),
+    h('div', { class: 'resume-acts' },
+      h('button', { class: 'btn btn-primary', onclick: () => open(b) }, icon('book'), 'Đọc tiếp'),
+      b.progress.mode === 'listen' ? h('button', { class: 'btn', onclick: resumeListen }, icon('headphones'), 'Nghe tiếp') : null));
 }
 
 function importBox() {

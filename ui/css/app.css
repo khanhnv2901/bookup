@@ -333,3 +333,15 @@ details[open] > summary { margin-bottom: 6px; font-weight: 600; }
 .ocr-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-height: 32px; }
 .ocr-row .ocr-name { flex: 1 1 160px; }
 .ocr-row .ocr-badge { min-width: 110px; text-align: right; font-size: 12.5px; margin: 0; }
+
+/* ===== Thư viện v2 (docs/DESIGN.md §9.1): dải tiếp tục đọc, thanh công cụ, thẻ sách ===== */
+.resume { display: flex; align-items: center; gap: 18px; padding: 14px 18px; margin-bottom: 20px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
+.resume .cover { width: 56px; flex: none; }
+.resume-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.resume-kicker { font-size: 12px; letter-spacing: .6px; text-transform: uppercase; color: var(--ink2); font-weight: 600; }
+.resume-title { font-family: var(--font-read); font-size: 19px; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.resume-info .card-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.resume-prog { display: flex; align-items: center; gap: 10px; max-width: 360px; }
+.resume-prog .bar { flex: 1; }
+.resume-acts { display: flex; gap: 8px; flex: none; }
+@media (max-width: 760px) { .resume { flex-wrap: wrap; } .resume-acts { width: 100%; } }
