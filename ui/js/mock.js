@@ -484,8 +484,7 @@ export async function invoke(cmd, args = {}) {
       } else if (vieneuStatus().installed && !voice.startsWith('Microsoft')) await vieneuEnsure();
       const json = JSON.stringify({ text: args.text, voice, lang });
       const bytes = new TextEncoder().encode(json);
-      let bin = ''; bytes.forEach((b) => { bin += String.fromCharCode(b); });
-      return { mime: 'application/x-mock-speech', base64: btoa(bin) };
+      return { mime: 'application/x-mock-speech', bytes };
     }
     case 'list_bookmarks': return clone(bookmarks.get(args.id) || []);
     case 'toggle_bookmark': {
@@ -739,8 +738,6 @@ class MockAudio {
   }
 }
 
-export function createMockAudio(base64) {
-  const bin = atob(base64);
-  const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+export function createMockAudio(bytes) {
   return new MockAudio(JSON.parse(new TextDecoder().decode(bytes)));
 }

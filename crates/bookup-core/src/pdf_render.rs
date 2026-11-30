@@ -9,7 +9,7 @@
 //! 3. thư mục dữ liệu app: `<dữ liệu>/BookUp/pdfium/`
 //! 4. thư viện hệ thống (trình nạp động của hệ điều hành tự tìm)
 
-use anyhow::{anyhow, bail, Context, Result};
+use anyhow::{anyhow, bail, Result};
 use pdfium_render::prelude::*;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -98,8 +98,21 @@ pub enum PdfRenderer {
 impl PdfRenderer {
     /// Mở PDF để render. pdfium trước; Windows thì rơi về WinRT nếu pdfium lỗi.
     pub fn open(path: &Path) -> Result<Self> {
-        let bytes = std::fs::read(path).with_context(|| format!("không đọc được {}", path.display()))?;
-        Self::open_bytes(&bytes, Some(path))
+        // pdfium đọc thẳng từ file theo nhu cầu, không chép cả PDF vào RAM.
+        let first_err = match pdfium()
+            .and_then(|p| p.load_pdf_from_file(path, None).map_err(|e| anyhow!("pdfium không mở được PDF: {e}")))
+        {
+            Ok(doc) => return Ok(Self::Pdfium(Box::new(doc))),
+            Err(e) => e,
+        };
+        #[cfg(windows)]
+        if let Ok(r) = crate::winrt::PdfRenderer::open(path) {
+            return Ok(Self::WinRt(r));
+        }
+        if !path.is_file() {
+            return Err(anyhow!("không đọc được {}", path.display()));
+        }
+        Err(first_err)
     }
 
     /// `path` chỉ dùng cho đường dự phòng WinRT (cần file trên đĩa).

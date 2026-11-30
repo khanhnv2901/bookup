@@ -53,25 +53,53 @@ pub fn parse_wav(wav: &[u8]) -> Option<(u32, &[u8])> {
     None
 }
 
+/// Bộ mã hóa MP3 64 kbps mono theo luồng: đưa từng đoạn PCM s16le vào, nhận ngay phần MP3 tương ứng
+/// (không phải giữ cả chương ở dạng PCM trong RAM).
+pub struct Mp3Stream {
+    enc: mp3lame_encoder::Encoder,
+}
+
+impl Mp3Stream {
+    pub fn new(sample_rate: u32) -> anyhow::Result<Self> {
+        use anyhow::anyhow;
+        use mp3lame_encoder::Builder;
+        let mut b = Builder::new().ok_or_else(|| anyhow!("không khởi tạo được bộ mã hóa MP3"))?;
+        b.set_num_channels(1).map_err(|e| anyhow!("MP3: {e:?}"))?;
+        b.set_sample_rate(sample_rate).map_err(|e| anyhow!("MP3: {e:?}"))?;
+        b.set_brate(mp3lame_encoder::Bitrate::Kbps64).map_err(|e| anyhow!("MP3: {e:?}"))?;
+        b.set_quality(mp3lame_encoder::Quality::Good).map_err(|e| anyhow!("MP3: {e:?}"))?;
+        Ok(Self { enc: b.build().map_err(|e| anyhow!("MP3: {e:?}"))? })
+    }
+
+    /// Mã hóa một đoạn PCM, trả về các byte MP3 đã sẵn sàng.
+    pub fn push(&mut self, pcm: &[u8]) -> anyhow::Result<Vec<u8>> {
+        use anyhow::anyhow;
+        use mp3lame_encoder::MonoPcm;
+        let samples: Vec<i16> = pcm.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes(*b)).collect();
+        let mut out: Vec<u8> = Vec::with_capacity(mp3lame_encoder::max_required_buffer_size(samples.len()));
+        let n = self.enc.encode(MonoPcm(&samples), out.spare_capacity_mut()).map_err(|e| anyhow!("MP3: {e:?}"))?;
+        // SAFETY: bộ mã hóa đã ghi `n` byte vào vùng dự phòng.
+        unsafe { out.set_len(out.len() + n) };
+        Ok(out)
+    }
+
+    /// Xả nốt phần còn lại.
+    pub fn finish(mut self) -> anyhow::Result<Vec<u8>> {
+        use anyhow::anyhow;
+        use mp3lame_encoder::FlushNoGap;
+        let mut out: Vec<u8> = Vec::with_capacity(7200);
+        let n = self.enc.flush::<FlushNoGap>(out.spare_capacity_mut()).map_err(|e| anyhow!("MP3: {e:?}"))?;
+        // SAFETY: như trên.
+        unsafe { out.set_len(out.len() + n) };
+        Ok(out)
+    }
+}
+
 /// Mã hóa PCM s16le mono thành MP3 64 kbps (mono, tiếng nói; nhỏ hơn WAV ~6 lần).
 pub fn pcm_to_mp3(pcm: &[u8], sample_rate: u32) -> anyhow::Result<Vec<u8>> {
-    use anyhow::anyhow;
-    use mp3lame_encoder::{Builder, FlushNoGap, MonoPcm};
-    let samples: Vec<i16> = pcm.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes(*b)).collect();
-    let mut b = Builder::new().ok_or_else(|| anyhow!("không khởi tạo được bộ mã hóa MP3"))?;
-    b.set_num_channels(1).map_err(|e| anyhow!("MP3: {e:?}"))?;
-    b.set_sample_rate(sample_rate).map_err(|e| anyhow!("MP3: {e:?}"))?;
-    b.set_brate(mp3lame_encoder::Bitrate::Kbps64).map_err(|e| anyhow!("MP3: {e:?}"))?;
-    b.set_quality(mp3lame_encoder::Quality::Good).map_err(|e| anyhow!("MP3: {e:?}"))?;
-    let mut enc = b.build().map_err(|e| anyhow!("MP3: {e:?}"))?;
-    let mut out: Vec<u8> = Vec::with_capacity(mp3lame_encoder::max_required_buffer_size(samples.len()));
-    let n = enc.encode(MonoPcm(&samples), out.spare_capacity_mut()).map_err(|e| anyhow!("MP3: {e:?}"))?;
-    // SAFETY: bộ mã hóa đã ghi `n` byte vào vùng dự phòng.
-    unsafe { out.set_len(out.len() + n) };
-    out.reserve(7200);
-    let n = enc.flush::<FlushNoGap>(out.spare_capacity_mut()).map_err(|e| anyhow!("MP3: {e:?}"))?;
-    // SAFETY: như trên.
-    unsafe { out.set_len(out.len() + n) };
+    let mut s = Mp3Stream::new(sample_rate)?;
+    let mut out = s.push(pcm)?;
+    out.extend(s.finish()?);
     Ok(out)
 }
 

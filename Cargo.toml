@@ -16,6 +16,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"
 [profile.release]
 opt-level = 3
 lto = "thin"
+codegen-units = 1
 strip = true
 
 # ocrs/rten rất chậm ở debug; tối ưu riêng cho chúng để test/dev chạy được.
