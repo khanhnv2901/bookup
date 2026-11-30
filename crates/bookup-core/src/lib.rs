@@ -17,6 +17,7 @@ pub mod library;
 pub(crate) mod macos;
 pub mod model;
 pub mod ocr;
+pub mod ocr_lang;
 pub mod pdf_render;
 pub mod secrets;
 pub mod settings;

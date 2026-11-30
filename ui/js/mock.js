@@ -120,6 +120,12 @@ const comps = [
     size: 192000000, extraDownloadMb: 0, installedBytes: 0 },
   { id: 'ocr-latin', title: 'Nhận diện chữ (Anh, Pháp, Đức…)', description: 'Đọc chữ trong sách scan và ảnh (chữ Latin), chạy ngoại tuyến.',
     license: 'MIT/Apache-2.0 (ocrs)', version: '1', installedVersion: null, state: 'absent', available: true, size: 12300000, extraDownloadMb: 0, installedBytes: 0 },
+  { id: 'ocr-tesseract', title: 'Tesseract (nhận diện chữ nhiều ngôn ngữ)', description: 'Chương trình Tesseract chạy ngoại tuyến, đọc sách scan và ảnh. Cần thêm gói ngôn ngữ bên dưới.',
+    license: 'Apache-2.0 (Tesseract); thư viện đi kèm có giấy phép riêng', version: '5.4.0-1', installedVersion: null, state: 'absent', available: true, size: 42500000, extraDownloadMb: 0, installedBytes: 0 },
+  ...[['eng', 'tiếng Anh', 1.8], ['vie', 'tiếng Việt', 0.4], ['chi_sim', 'tiếng Trung giản thể', 1.7], ['chi_tra', 'tiếng Trung phồn thể', 1.6], ['jpn', 'tiếng Nhật', 1.5],
+    ['kor', 'tiếng Hàn', 1.1], ['fra', 'tiếng Pháp', 0.6], ['deu', 'tiếng Đức', 0.8], ['spa', 'tiếng Tây Ban Nha', 1.1], ['rus', 'tiếng Nga', 1.4]].map(([c, n, mb]) => ({
+    id: 'tessdata-' + c, title: 'Nhận diện ' + n, description: `Dữ liệu ngôn ngữ cho Tesseract (${c}, bản fast).`, license: 'Apache-2.0 (tessdata_fast)',
+    version: 'fast-20240801', installedVersion: null, state: 'absent', available: true, size: Math.round(mb * 1e6), extraDownloadMb: 0, installedBytes: 0 })),
 ];
 const MOCK_DEFAULT_ROOT = String.raw`C:\Users\Ban\AppData\Roaming\BookUp`;
 let libRoot = MOCK_DEFAULT_ROOT; let libCancel = false;
@@ -265,7 +271,14 @@ export async function invoke(cmd, args = {}) {
     }
     case 'open_url': window.open(args.url, '_blank', 'noopener'); return null;
     case 'save_settings': settings = clone(args.settings); return null;
-    case 'ocr_status': return { tesseract_path: null, tesseract_langs: [], windows_available: true, windows_langs: ['vi-VN', 'en-US'], active: 'windows' };
+    case 'ocr_status': {
+      const tess = comps.find((c) => c.id === 'ocr-tesseract').installedVersion;
+      const langs = comps.filter((c) => c.id.startsWith('tessdata-') && c.installedVersion).map((c) => c.id.slice(9));
+      return { tesseract_path: tess ? 'C:/Users/Ban/AppData/Roaming/BookUp/components/ocr-tesseract/tesseract.exe' : null, tesseract_source: tess ? 'component' : null,
+        tesseract_langs: tess ? langs : [], tessdata_installed: langs, tesseract_downloadable: true, ocrs_available: !!comps.find((c) => c.id === 'ocr-latin').installedVersion,
+        windows_available: true, windows_langs: ['vi-VN', 'en-US'], needs_component: null,
+        active: tess ? (langs.length ? `Tesseract (${langs.join('+')})` : 'Tesseract (chưa có gói ngôn ngữ)') : 'Windows OCR (mặc định)' };
+    }
     case 'tts_voices': return {
       vieneu: vieneu.installed ? clone([...VIENEU_VOICES, ...vieneu.customVoices]) : [],
       kokoro: clone(KOKORO_VOICES),
@@ -322,7 +335,7 @@ export async function invoke(cmd, args = {}) {
     }
     case 'pick_book_file': return 'C:\\Users\\Ban\\Documents\\Tai_lieu_mau.txt';
     case 'pick_folder': return 'C:\\Users\\Ban\\Pictures\\Anh_scan_sach';
-    case 'import_book': return importBook(args.path);
+    case 'import_book': return importBook(args.path, args.skipPackPrompt);
     case 'get_book': {
       const b = books.get(args.id);
       if (!b) throw new Error('Không tìm thấy sách.');
@@ -403,14 +416,19 @@ export async function invoke(cmd, args = {}) {
   }
 }
 
-async function importBook(path) {
+async function importBook(path, skipPackPrompt) {
   const lower = String(path).toLowerCase();
+  // Tên file có chữ Hán / "tiếng trung" → mô phỏng gợi ý tải Tesseract + gói tiếng Trung.
+  if (!skipPackPrompt && /[\u4e00-\u9fff]|tieng[ _-]?trung|chinese/.test(lower)) {
+    const need = ['ocr-tesseract', 'tessdata-chi_sim'].filter((id) => !comps.find((c) => c.id === id).installedVersion);
+    if (need.length) throw new Error(`need-ocr-pack:chi_sim:${need.join(',')}:Sách này có vẻ là tiếng trung giản thể — cần gói nhận diện tiếng trung giản thể để đọc chữ trong sách scan.`);
+  }
   if (/\.(mobi|azw3?|doc)$/.test(lower)) {
     throw new Error('Định dạng này chưa được hỗ trợ.\nHãy chuyển sang EPUB bằng Calibre (hoặc DOCX bằng Word) rồi nhập lại.');
   }
   const ocr = /\.(png|jpe?g|tiff?|bmp|webp|gif)$/.test(lower) || !/\.[a-z0-9]+$/.test(lower);
-  if (ocr && !comps[1].installedVersion) {
-    throw new Error('Chưa có mô hình nhận diện chữ. Hãy tải gói "Nhận diện chữ" (ocr-latin) trong Cài đặt > Thành phần, hoặc cài Tesseract.');
+  if (ocr && !comps.find((c) => c.id === 'ocr-latin').installedVersion && !comps.find((c) => c.id === 'ocr-tesseract').installedVersion) {
+    throw new Error('Chưa có mô hình nhận diện chữ. Hãy tải gói "Nhận diện chữ" (ocr-latin) trong Cài đặt > Nhận diện chữ (OCR), hoặc tải Tesseract ở đó.');
   }
   const steps = ocr ? ['read', 'ocr', 'layout'] : ['read', 'extract', 'layout'];
   const labels = { read: 'Đang đọc file', extract: 'Đang trích xuất văn bản', ocr: 'Đang nhận diện chữ (OCR)', layout: 'Đang dựng chương và đoạn' };

@@ -11,6 +11,14 @@ export function needComponent(e) {
   return m ? { id: m[1], message: m[2] } : null;
 }
 export const OCR_ID = 'ocr-latin';
+export const TESSERACT_ID = 'ocr-tesseract';
+const isOcrId = (id) => id === OCR_ID || id === TESSERACT_ID || id.startsWith('tessdata-');
+
+/** Lỗi "sách cần gói OCR" (tiền tố `need-ocr-pack:<mã>:<id,id>:`) → { lang, ids, message } | null. */
+export function needOcrPack(e) {
+  const m = /^need-ocr-pack:([\w]+):([\w,-]+):([\s\S]*)$/.exec(String((e && e.message) || e || ''));
+  return m ? { lang: m[1], ids: m[2].split(','), message: m[3] } : null;
+}
 
 /** Trạng thái dùng chung giữa wizard, hộp thoại và màn hình Thành phần. */
 export const comp = { list: [], installing: null, progress: null, error: null, noRelease: false, platform: '', loaded: false };
@@ -164,6 +172,60 @@ export function installDialog(id, { title, intro, okLabel = 'Tải ngay', altLab
     if (comp.installing === id) { state = 'run'; paint(); waitExisting(id).then((d) => { if (d.ok) close('done'); else if (d.cancelled) close('cancel'); else { errText = d.error || ''; state = 'err'; paint(); } }); }
   });
 }
+/**
+ * Gợi ý tải một nhóm thành phần (vd Tesseract + gói tiếng Trung) trong một hộp thoại: [Tải] [Bỏ qua].
+ * Trả Promise: 'done' | 'skip' | 'cancel'.
+ */
+export async function installManyDialog(ids, { title, message, skipLabel = 'Bỏ qua' } = {}) {
+  if (!comp.loaded) await refreshComponents();
+  return new Promise((resolve) => {
+    const todo = ids.filter((id) => !isInstalled(id));
+    const total = () => todo.reduce((n, id) => n + (find(id)?.size || 0), 0);
+    const blocked = todo.some((id) => { const c = find(id); return !c || !c.available; });
+    let state = 'ask'; let errText = ''; let current = null; let off = () => {};
+    const body = h('div');
+    const back = h('div', { class: 'modal-back' }, h('div', { class: 'modal modal-sm', role: 'dialog', 'aria-modal': 'true' }, body));
+    const close = (v) => { off(); back.remove(); resolve(v); };
+    const start = async () => {
+      state = 'run'; errText = ''; paint();
+      try {
+        for (const id of todo) {
+          if (isInstalled(id)) continue;
+          current = id; paint();
+          const d = await install(id);
+          if (d.cancelled) { close('cancel'); return; }
+          if (!d.ok) { errText = d.error || 'Không rõ lỗi'; state = 'err'; paint(); return; }
+        }
+        close('done');
+      } catch (e) { errText = errMsg(e); state = 'err'; paint(); }
+    };
+    const paint = () => {
+      clear(body);
+      if (state === 'ask') {
+        body.append(h('h2', null, title || 'Cần tải thêm để đọc sách này'), h('p', null, message || ''),
+          h('ul', { class: 'hint', style: { margin: '6px 0 10px 18px' } },
+            ...todo.map((id) => h('li', null, `${find(id)?.title || id}${find(id)?.size ? ` (${fmtBytes(find(id).size)})` : ''}`))),
+          blocked ? h('p', { class: 'result err' }, 'Chưa có bản cho hệ điều hành này hoặc máy chủ chưa phát hành gói.') : null,
+          h('div', { class: 'modal-actions' },
+            h('button', { class: 'btn', onclick: () => close('skip') }, skipLabel),
+            h('button', { class: 'btn btn-primary', disabled: blocked, onclick: start }, icon('download'), `Tải (${fmtBytes(total())})`)));
+      } else if (state === 'run') {
+        body.append(h('h2', null, `Đang tải ${find(current)?.title || ''}`), progressView(current),
+          h('div', { class: 'modal-actions' }, h('button', { class: 'btn', onclick: () => api.componentCancel() }, 'Hủy tải')));
+      } else {
+        body.append(h('h2', null, 'Chưa tải được'),
+          h('p', { class: 'result err', style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } }, friendly(errText)),
+          h('div', { class: 'modal-actions' },
+            h('button', { class: 'btn', onclick: () => close('skip') }, skipLabel),
+            h('button', { class: 'btn btn-primary', onclick: start }, 'Thử lại')));
+      }
+    };
+    off = onChange(() => { if (state === 'run') paint(); });
+    $('#modals').append(back);
+    paint();
+  });
+}
+
 function waitExisting(id) {
   return new Promise((resolve) => { if (!waiters.has(id)) waiters.set(id, []); waiters.get(id).push({ resolve }); });
 }
@@ -200,7 +262,8 @@ export function componentsPanel() {
       return;
     }
     let used = 0;
-    comp.list.forEach((c) => { used += c.installedBytes || 0; list.append(card(c)); });
+    comp.list.forEach((c) => { used += c.installedBytes || 0; if (!isOcrId(c.id)) list.append(card(c)); });
+    // Tesseract, ocrs và gói ngôn ngữ có mục riêng ở Cài đặt › Nhận diện chữ (OCR).
     list.append(h('div', { class: 'hint', style: { marginTop: '10px' } }, `Đang dùng ${fmtBytes(used)} cho các thành phần đã cài.`));
   };
   const off = onChange(draw);

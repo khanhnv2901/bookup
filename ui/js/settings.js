@@ -5,6 +5,7 @@ import { h, clear, icon, toastError, toast, errMsg, splitError, store } from './
 import { topbar } from './chrome.js';
 import { groupVoices, groupKokoro, systemFor } from './voices.js';
 import { componentsPanel } from './components.js';
+import { ocrPanel } from './ocrpanel.js';
 import { libraryPanel } from './libloc.js';
 import { checkUpdateManually } from './updates.js';
 
@@ -329,22 +330,8 @@ function paint(inner, s, ocr, voices) {
     field('Tốc độ nghe', h('div', { class: 'row-inline' }, rate, rateOut),
       'Nghe trong app: đổi tốc độ phát, giữ nguyên cao độ. Xuất sách nói: Kokoro đọc đúng tốc độ này (chất lượng tốt hơn kéo giãn), VieNeu giữ tốc độ gốc.'));
 
-  // ---- OCR ----
-  const o = s.ocr;
-  const statusBox = h('div', { class: 'status-box' });
-  if (ocr) statusBox.append(
-    h('div', null, h('b', null, 'Engine đang dùng: '), ocr.active || '—'),
-    h('div', null, h('b', null, 'Tesseract: '), ocr.tesseract_path ? `${ocr.tesseract_path} (${(ocr.tesseract_langs || []).join(', ') || 'chưa có gói ngôn ngữ'})` : 'chưa cài'),
-    h('div', null, h('b', null, 'Windows OCR: '), ocr.windows_available ? `có sẵn (${(ocr.windows_langs || []).join(', ') || 'chưa có gói ngôn ngữ'})` : 'không khả dụng'));
-  else statusBox.append('Không đọc được trạng thái OCR.');
-  const pOcr = h('section', { class: 'panel' }, h('h2', null, 'Nhận diện chữ (OCR)'),
-    h('p', { class: 'desc' }, 'Dùng cho PDF scan và ảnh. Mặc định thử Tesseract trước, nếu không có thì dùng Windows OCR.'),
-    field('Engine', sel(o, 'engine', [['auto', 'Tự chọn'], ['tesseract', 'Tesseract'], ['windows', 'Windows OCR'], ['off', 'Tắt OCR']])),
-    field('Đường dẫn Tesseract', text(o, 'tesseract_path', 'text', 'Để trống để tự tìm'), 'Ví dụ: C:\\Program Files\\Tesseract-OCR\\tesseract.exe'),
-    field('Ngôn ngữ Tesseract', text(o, 'tesseract_langs', 'text', 'eng+vie'), 'Nối bằng dấu +, ví dụ eng+vie.'),
-    field('Ngôn ngữ Windows OCR', text(o, 'windows_lang', 'text', 'Để trống = theo hệ thống')),
-    statusBox,
-    h('div', { class: 'note' }, 'Cài Tesseract: ', h('span', { class: 'code' }, 'winget install UB-Mannheim.TesseractOCR'), ' (nhớ chọn thêm gói ngôn ngữ Vietnamese khi cài).'));
+  // ---- OCR ---- (ui/js/ocrpanel.js)
+  const pOcr = ocrPanel(s, dirty);
 
   // ---- Ngụy trang ----
   const skinSel = h('select', { onchange: (e) => store.set('panicSkin', e.target.value) });

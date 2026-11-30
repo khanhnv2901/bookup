@@ -4,7 +4,7 @@ import { state, emit } from './state.js';
 import { h, clear, icon, toast, toastError, errMsg, splitError, copyText, confirmBox, fmtNum, hash, $ } from './util.js';
 import { topbar } from './chrome.js';
 import { openExportDialog } from './exportdlg.js';
-import { installDialog, OCR_ID } from './components.js';
+import { installDialog, installManyDialog, needOcrPack, OCR_ID } from './components.js';
 
 const FMT_LABEL = { pdf: 'PDF', epub: 'EPUB', docx: 'DOCX', txt: 'TXT', md: 'MD', html: 'HTML', image: 'Ảnh', images: 'Thư mục ảnh' };
 const STAGE_LABEL = { read: 'Đọc file', extract: 'Trích xuất', ocr: 'Nhận diện chữ (OCR)', layout: 'Dựng chương' };
@@ -68,7 +68,7 @@ function importBox() {
 }
 
 function hintFor(msg) {
-  if (/tesseract|ocr/i.test(msg)) return 'Gợi ý: cài Tesseract bằng lệnh  winget install UB-Mannheim.TesseractOCR  hoặc xem mục OCR trong Cài đặt.';
+  if (/tesseract|ocr/i.test(msg)) return 'Gợi ý: mở Cài đặt › Nhận diện chữ (OCR) và bấm Tải Tesseract cùng gói ngôn ngữ của sách.';
   if (/mobi|azw|\.doc\b|chưa được hỗ trợ/i.test(msg)) return 'Gợi ý: chuyển sách sang EPUB (Calibre) hoặc DOCX (Word) rồi nhập lại.';
   return 'Kiểm tra file còn nguyên vẹn, không bị khóa mật khẩu, rồi thử lại.';
 }
@@ -144,13 +144,22 @@ export async function importPaths(paths, { openAfter = false } = {}) {
       let m;
       try { m = await api.importBook(p); }
       catch (e) {
-        // Sách scan mà chưa có gói nhận diện chữ → gợi ý tải rồi nhập lại ngay.
-        if (!/ocr-latin|mô hình nhận diện chữ/i.test(errMsg(e))) throw e;
-        imp = null; paint();
-        const r = await installDialog(OCR_ID, { intro: 'Sách này là bản scan nên BookUp cần gói nhận diện chữ (khoảng vài chục MB) để đọc được chữ. Tải xong BookUp sẽ nhập sách luôn.' });
-        if (r !== 'done') throw e;
-        imp = { stage: 'ocr', current: 0, total: 1, message: 'Đang nhập lại…' }; paint();
-        m = await api.importBook(p);
+        const need = needOcrPack(e);
+        if (need) {
+          // Sách scan mà thiếu Tesseract / gói ngôn ngữ → gợi ý tải đúng lúc, tải xong nhập lại ngay.
+          imp = null; paint();
+          const r = await installManyDialog(need.ids, { message: need.message });
+          if (r === 'cancel') throw new Error('Đã hủy tải. Sách chưa được nhập.');
+          imp = { stage: 'ocr', current: 0, total: 1, message: r === 'done' ? 'Đang nhập lại…' : 'Đang nhập bằng engine có sẵn…' }; paint();
+          m = await api.importBook(p, r !== 'done');
+        } else if (/ocr-latin|mô hình nhận diện chữ/i.test(errMsg(e))) {
+          // Sách scan mà chưa có gói nhận diện chữ → gợi ý tải rồi nhập lại ngay.
+          imp = null; paint();
+          const r = await installDialog(OCR_ID, { intro: 'Sách này là bản scan nên BookUp cần gói nhận diện chữ (khoảng vài chục MB) để đọc được chữ. Tải xong BookUp sẽ nhập sách luôn.' });
+          if (r !== 'done') throw e;
+          imp = { stage: 'ocr', current: 0, total: 1, message: 'Đang nhập lại…' }; paint();
+          m = await api.importBook(p);
+        } else throw e;
       }
       imp = null;
       await refreshBooks();

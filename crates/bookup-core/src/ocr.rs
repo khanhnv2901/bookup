@@ -1,5 +1,5 @@
 //! OCR (docs/DISTRIBUTION.md §4.5). Thứ tự engine khi `auto`:
-//! 1. Tesseract do người dùng cài (nhiều ngôn ngữ, chính xác)
+//! 1. Tesseract: bản tải trong app (thành phần `ocr-tesseract` + gói `tessdata-<mã>`), rồi bản người dùng tự cài (nhiều ngôn ngữ, chính xác)
 //! 2. `ocrs` — thuần Rust, mô hình `.rten` từ gói tải thêm "Nhận diện chữ" (`ocr-latin`), mọi OS, chữ Latin
 //! 3. OCR của hệ điều hành: Windows.Media.Ocr, macOS Vision (không cần tải)
 
@@ -13,27 +13,35 @@ use std::sync::{Arc, Mutex};
 
 /// Id thành phần tải thêm chứa mô hình `ocrs` (docs/DISTRIBUTION.md §4.1).
 pub const OCRS_COMPONENT_ID: &str = "ocr-latin";
+/// Thành phần chương trình Tesseract (gói theo nền tảng) và tiền tố id gói ngôn ngữ `tessdata-<mã>`.
+pub const TESSERACT_COMPONENT_ID: &str = "ocr-tesseract";
+const TESSDATA_PREFIX_ID: &str = "tessdata-";
 /// Tên file mô hình (không đuôi). Chấp nhận `.rten` (định dạng riêng của rten, nhỏ/nhanh hơn) hoặc `.onnx`
 /// (định dạng ocrs hiện phát hành: ~2,5 MB + ~9,7 MB).
 pub const OCRS_DETECTION_MODEL: &str = "text-detection";
 pub const OCRS_RECOGNITION_MODEL: &str = "text-recognition";
 const MODEL_EXTS: [&str; 2] = ["onnx", "rten"];
 
+/// Cách chọn ngôn ngữ của Tesseract.
+pub enum LangState {
+    /// Đã biết: truyền thẳng vào `-l`.
+    Fixed(String),
+    /// Tự chọn: OCR trang đầu với các gói đã có, đoán ngôn ngữ từ chữ nhận được rồi khóa lại.
+    Detect(Vec<String>),
+}
+
 pub enum Engine {
     Tesseract {
         exe: PathBuf,
-        langs: String,
+        /// Thư mục tessdata dùng cho bản trong app (gộp các gói ngôn ngữ đã tải); `None` = để Tesseract tự tìm.
+        tessdata: Option<PathBuf>,
+        lang: Mutex<LangState>,
     },
     /// `ocrs` thuần Rust, mô hình đọc từ `model_dir`.
-    Ocrs {
-        engine: Arc<ocrs::OcrEngine>,
-        model_dir: PathBuf,
-    },
+    Ocrs { engine: Arc<ocrs::OcrEngine>, model_dir: PathBuf },
     /// OCR của hệ điều hành: Windows.Media.Ocr hoặc macOS Vision.
     #[cfg(any(windows, target_os = "macos"))]
-    System {
-        lang: String,
-    },
+    System { lang: String },
 }
 
 pub struct Ocr {
@@ -44,6 +52,12 @@ pub struct Ocr {
 pub struct OcrStatus {
     pub tesseract_path: Option<String>,
     pub tesseract_langs: Vec<String>,
+    /// Tesseract đang dùng từ đâu: `component` (tải trong app) | `custom` (đường dẫn người dùng nhập) | `system` (máy tự cài).
+    pub tesseract_source: Option<String>,
+    /// Mã các gói ngôn ngữ đã tải trong app (`tessdata-<mã>`).
+    pub tessdata_installed: Vec<String>,
+    /// Hệ điều hành này có gói Tesseract để tải không (Windows/Linux x86_64); macOS dùng Vision.
+    pub tesseract_downloadable: bool,
     /// OCR hệ điều hành dùng được (Windows OCR / macOS Vision).
     pub windows_available: bool,
     pub windows_langs: Vec<String>,
@@ -80,7 +94,7 @@ pub fn ocrs_models_present(dir: &Path) -> bool {
 }
 
 const MISSING_MODEL_MSG: &str =
-    "Chưa có mô hình nhận diện chữ. Hãy tải gói \"Nhận diện chữ\" (ocr-latin) trong Cài đặt > Thành phần, hoặc cài Tesseract.";
+    "Chưa có mô hình nhận diện chữ. Hãy tải gói \"Nhận diện chữ\" (ocr-latin) trong Cài đặt > Nhận diện chữ (OCR), hoặc tải Tesseract ở đó.";
 
 type CachedEngine = Option<(PathBuf, Arc<ocrs::OcrEngine>)>;
 static OCRS_CACHE: Mutex<CachedEngine> = Mutex::new(None);
@@ -109,10 +123,160 @@ fn load_ocrs(dir: &Path) -> Result<Arc<ocrs::OcrEngine>> {
     Ok(engine)
 }
 
+/// Tesseract tìm được kèm nguồn.
+struct FoundTess {
+    exe: PathBuf,
+    source: &'static str,
+}
+
+/// Cần tải thêm thành phần OCR (chương trình Tesseract và/hoặc gói ngôn ngữ) để đọc sách này.
+/// Hiện ra dưới dạng chuỗi `need-ocr-pack:<mã>:<id1,id2>:<thông báo>` để UI gợi ý tải đúng lúc.
+#[derive(Debug, Clone)]
+pub struct NeedsOcrPack {
+    pub lang: String,
+    pub ids: Vec<String>,
+    pub message: String,
+}
+
+impl std::fmt::Display for NeedsOcrPack {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "need-ocr-pack:{}:{}:{}", self.lang, self.ids.join(","), self.message)
+    }
+}
+impl std::error::Error for NeedsOcrPack {}
+
+fn need_pack(lang: &str, has_exe: bool) -> anyhow::Error {
+    let mut ids = Vec::new();
+    if !has_exe {
+        ids.push(TESSERACT_COMPONENT_ID.to_string());
+    }
+    ids.push(tessdata_component_id(lang));
+    // "Tiếng Việt" → "tiếng Việt" (giữ nguyên hoa/thường của tên ngôn ngữ).
+    let full = crate::ocr_lang::lang_name(lang);
+    let name = full.strip_prefix("Tiếng ").map(|r| format!("tiếng {r}")).unwrap_or_else(|| full.to_string());
+    anyhow::Error::new(NeedsOcrPack {
+        lang: lang.to_string(),
+        ids,
+        message: format!("Sách này có vẻ là {name} — cần gói nhận diện {name} để đọc chữ trong sách scan."),
+    })
+}
+
+/// Thư mục thành phần: `<dữ liệu app>/components`.
+pub fn components_dir() -> PathBuf {
+    crate::library::Library::configured_root().join("components")
+}
+
+pub fn tessdata_component_id(lang: &str) -> String {
+    format!("{TESSDATA_PREFIX_ID}{lang}")
+}
+
+/// `tesseract` trong thành phần `ocr-tesseract` (nếu đã cài).
+pub fn bundled_tesseract(comp: &Path) -> Option<PathBuf> {
+    let exe = comp.join(TESSERACT_COMPONENT_ID).join(if cfg!(windows) { "tesseract.exe" } else { "tesseract" });
+    exe.is_file().then_some(exe)
+}
+
+/// Mã các gói `tessdata-<mã>` đã cài (có file `<mã>.traineddata`), theo thứ tự `LANGS` rồi bảng chữ cái.
+pub fn installed_tessdata(comp: &Path) -> Vec<String> {
+    let mut v: Vec<String> = std::fs::read_dir(comp)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let lang = name.strip_prefix(TESSDATA_PREFIX_ID)?.to_string();
+            comp.join(&name).join(format!("{lang}.traineddata")).is_file().then_some(lang)
+        })
+        .collect();
+    let rank = |l: &String| crate::ocr_lang::LANGS.iter().position(|(c, _)| c == l).unwrap_or(usize::MAX);
+    v.sort_by(|a, b| rank(a).cmp(&rank(b)).then_with(|| a.cmp(b)));
+    v
+}
+
+/// Gộp cấu hình (`configs/tsv`…) của `ocr-tesseract` và mọi gói ngôn ngữ đã tải vào một thư mục tessdata
+/// (`<components>/.tessdata`) — Tesseract chỉ nhận một thư mục tessdata.
+pub fn tessdata_view(comp: &Path) -> Result<PathBuf> {
+    let view = comp.join(".tessdata");
+    std::fs::create_dir_all(&view)?;
+    let cfg_src = comp.join(TESSERACT_COMPONENT_ID).join("tessdata").join("configs");
+    let cfg_dst = view.join("configs");
+    if cfg_src.is_dir() && !cfg_dst.join("tsv").is_file() {
+        std::fs::create_dir_all(&cfg_dst)?;
+        for e in std::fs::read_dir(&cfg_src)?.flatten() {
+            if e.path().is_file() {
+                std::fs::copy(e.path(), cfg_dst.join(e.file_name()))?;
+            }
+        }
+    }
+    let langs = installed_tessdata(comp);
+    for lang in &langs {
+        let src = comp.join(tessdata_component_id(lang)).join(format!("{lang}.traineddata"));
+        let dst = view.join(format!("{lang}.traineddata"));
+        let want = std::fs::metadata(&src)?.len();
+        if std::fs::metadata(&dst).map(|m| m.len()).ok() != Some(want) {
+            let _ = std::fs::remove_file(&dst);
+            if std::fs::hard_link(&src, &dst).is_err() {
+                std::fs::copy(&src, &dst)?;
+            }
+        }
+    }
+    // Gói đã gỡ thì dọn bản gộp.
+    for e in std::fs::read_dir(&view)?.flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        if let Some(l) = name.strip_suffix(".traineddata") {
+            if !langs.iter().any(|x| x == l) {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+    }
+    Ok(view)
+}
+
+/// Hệ điều hành này có gói Tesseract tải được không (khớp `build_pack.py tesseract`).
+pub fn tesseract_downloadable() -> bool {
+    matches!(crate::components::platform_key().as_str(), "windows-x86_64" | "linux-x86_64")
+}
+
+fn find_tesseract_any(s: &OcrSettings, comp: &Path) -> Option<FoundTess> {
+    if !s.tesseract_path.trim().is_empty() {
+        return find_tesseract(&s.tesseract_path).map(|exe| FoundTess { exe, source: "custom" });
+    }
+    if let Some(exe) = bundled_tesseract(comp) {
+        return Some(FoundTess { exe, source: "component" });
+    }
+    find_tesseract("").map(|exe| FoundTess { exe, source: "system" })
+}
+
+fn is_explicit_langs(l: &str) -> bool {
+    let l = l.trim();
+    !l.is_empty() && !l.eq_ignore_ascii_case("auto")
+}
+
+/// Chọn ngôn ngữ cho Tesseract trong thành phần: cài đặt cụ thể > gợi ý theo tên sách > tự đoán trên trang đầu.
+fn plan_langs(s: &OcrSettings, installed: &[String]) -> Result<LangState> {
+    if is_explicit_langs(&s.tesseract_langs) {
+        return Ok(LangState::Fixed(s.tesseract_langs.trim().to_string()));
+    }
+    let hint = s.lang_hint.as_deref().filter(|h| crate::ocr_lang::LANGS.iter().any(|(c, _)| c == h));
+    if let Some(h) = hint {
+        if installed.iter().any(|l| l == h) {
+            return Ok(LangState::Fixed(h.to_string()));
+        }
+        if !s.skip_pack_prompt {
+            return Err(need_pack(h, true));
+        }
+    }
+    match installed.len() {
+        0 => Err(need_pack("eng", true)),
+        1 => Ok(LangState::Fixed(installed[0].clone())),
+        _ => Ok(LangState::Detect(installed.iter().take(6).cloned().collect())),
+    }
+}
+
 impl Ocr {
     pub fn from_settings(s: &OcrSettings) -> Result<Self> {
-        let tess = find_tesseract(&s.tesseract_path);
-        let langs = if s.tesseract_langs.trim().is_empty() { "eng".to_string() } else { s.tesseract_langs.trim().to_string() };
+        let comp = components_dir();
+        let tess = find_tesseract_any(s, &comp);
         let model_dir = ocrs_model_dir(s);
         let ocrs = |dir: &Path| -> Result<Self> {
             Ok(Self { engine: Engine::Ocrs { engine: load_ocrs(dir)?, model_dir: dir.to_path_buf() } })
@@ -120,18 +284,36 @@ impl Ocr {
         match s.engine.as_str() {
             "off" => bail!("OCR đang tắt trong Cài đặt nên không đọc được trang scan/ảnh."),
             "tesseract" => {
-                let exe = tess.ok_or_else(|| {
-                    anyhow!("Không tìm thấy Tesseract. Hãy cài Tesseract, hoặc chọn engine khác trong Cài đặt.")
+                let t = tess.ok_or_else(|| {
+                    anyhow!("Chưa có Tesseract. Hãy bấm Tải ở mục Nhận diện chữ (OCR) trong Cài đặt, hoặc chọn engine khác.")
                 })?;
-                Ok(Self { engine: Engine::Tesseract { exe, langs } })
+                Self::tesseract_engine(s, &comp, t)
             }
             "ocrs" => ocrs(&model_dir),
             // "windows" giữ lại để tương thích cài đặt cũ.
             "system" | "windows" => system_engine(s),
             // auto: Tesseract → ocrs (nếu đã có mô hình) → OCR hệ điều hành.
             _ => {
-                if let Some(exe) = tess {
-                    return Ok(Self { engine: Engine::Tesseract { exe, langs } });
+                let mut pack: Option<NeedsOcrPack> = None;
+                match tess {
+                    Some(t) => match Self::tesseract_engine(s, &comp, t) {
+                        Ok(o) => return Ok(o),
+                        // Lỗi khác "thiếu gói" thì trả nguyên lỗi; thiếu gói thì thử tiếp engine khác / gợi ý tải.
+                        Err(e) => pack = Some(e.downcast::<NeedsOcrPack>()?),
+                    },
+                    // Chưa có Tesseract: chỉ gợi ý tải khi biết sách không phải tiếng Anh (OCR hệ điều hành/ocrs đọc tiếng Anh được).
+                    None => {
+                        let hint =
+                            s.lang_hint.as_deref().filter(|h| *h != "eng" && crate::ocr_lang::LANGS.iter().any(|(c, _)| c == h));
+                        if let Some(h) = hint {
+                            if !s.skip_pack_prompt && !is_explicit_langs(&s.tesseract_langs) && tesseract_downloadable() {
+                                pack = need_pack(h, false).downcast::<NeedsOcrPack>().ok();
+                            }
+                        }
+                    }
+                }
+                if let Some(n) = pack {
+                    return Err(anyhow::Error::new(n));
                 }
                 let mut ocrs_err = None;
                 if ocrs_models_present(&model_dir) {
@@ -145,9 +327,32 @@ impl Ocr {
         }
     }
 
+    fn tesseract_engine(s: &OcrSettings, comp: &Path, t: FoundTess) -> Result<Self> {
+        if t.source == "component" {
+            let lang = plan_langs(s, &installed_tessdata(comp))?;
+            let tessdata = tessdata_view(comp).context("không dựng được thư mục dữ liệu ngôn ngữ")?;
+            return Ok(Self { engine: Engine::Tesseract { exe: t.exe, tessdata: Some(tessdata), lang: Mutex::new(lang) } });
+        }
+        // Tesseract tự cài / đường dẫn riêng: dùng các ngôn ngữ nó có.
+        let langs = if is_explicit_langs(&s.tesseract_langs) {
+            s.tesseract_langs.trim().to_string()
+        } else {
+            let have = tesseract_languages(&t.exe, None);
+            match s.lang_hint.as_deref() {
+                Some(h) if have.iter().any(|l| l == h) => h.to_string(),
+                _ if have.iter().any(|l| l == "eng") => "eng".to_string(),
+                _ => have.first().cloned().unwrap_or_else(|| "eng".to_string()),
+            }
+        };
+        Ok(Self { engine: Engine::Tesseract { exe: t.exe, tessdata: None, lang: Mutex::new(LangState::Fixed(langs)) } })
+    }
+
     pub fn name(&self) -> String {
         match &self.engine {
-            Engine::Tesseract { langs, .. } => format!("Tesseract ({langs})"),
+            Engine::Tesseract { lang, .. } => match &*lang.lock().unwrap_or_else(|e| e.into_inner()) {
+                LangState::Fixed(l) => format!("Tesseract ({l})"),
+                LangState::Detect(c) => format!("Tesseract (tự chọn: {})", c.join("+")),
+            },
             Engine::Ocrs { .. } => "ocrs (chữ Latin)".to_string(),
             #[cfg(windows)]
             Engine::System { lang } => format!("Windows OCR ({})", if lang.is_empty() { "mặc định" } else { lang }),
@@ -165,7 +370,7 @@ impl Ocr {
     /// (xem [`crate::layout`]).
     pub fn recognize_layout_png(&self, png: &[u8]) -> Result<PageLayout> {
         match &self.engine {
-            Engine::Tesseract { exe, langs } => tesseract(exe, langs, png),
+            Engine::Tesseract { exe, tessdata, lang } => tesseract_auto(exe, tessdata.as_deref(), lang, png),
             Engine::Ocrs { engine, .. } => ocrs_recognize(engine, png),
             #[cfg(windows)]
             Engine::System { lang } => crate::winrt::ocr_layout(png, lang),
@@ -207,15 +412,36 @@ fn ocrs_recognize(engine: &ocrs::OcrEngine, png: &[u8]) -> Result<PageLayout> {
     Ok(PageLayout { width: width as f32, height: height as f32, lines: out })
 }
 
-fn tesseract(exe: &PathBuf, langs: &str, png: &[u8]) -> Result<PageLayout> {
+/// Chạy Tesseract; với chế độ tự chọn thì đoán ngôn ngữ từ trang đầu rồi khóa lại cho các trang sau.
+fn tesseract_auto(exe: &Path, tessdata: Option<&Path>, lang: &Mutex<LangState>, png: &[u8]) -> Result<PageLayout> {
+    let mut state = lang.lock().unwrap_or_else(|e| e.into_inner());
+    match &*state {
+        LangState::Fixed(l) => tesseract(exe, tessdata, l, png),
+        LangState::Detect(cands) => {
+            let all = cands.join("+");
+            let page = tesseract(exe, tessdata, &all, png)?;
+            let chosen = crate::ocr_lang::detect_text(&page.plain_text())
+                .filter(|d| cands.iter().any(|c| c == d))
+                .map(str::to_string)
+                .or_else(|| cands.iter().find(|c| *c == "eng").cloned())
+                .unwrap_or_else(|| cands[0].clone());
+            let out = if chosen == all { page } else { tesseract(exe, tessdata, &chosen, png)? };
+            *state = LangState::Fixed(chosen);
+            Ok(out)
+        }
+    }
+}
+
+fn tesseract(exe: &Path, tessdata: Option<&Path>, langs: &str, png: &[u8]) -> Result<PageLayout> {
     let mut tmp = tempfile::Builder::new().suffix(".png").tempfile()?;
     std::io::Write::write_all(&mut tmp, png)?;
-    let out = hidden_command(exe)
-        .arg(tmp.path())
-        .arg("stdout")
-        .args(["-l", langs, "--psm", "3", "tsv"])
-        .output()
-        .with_context(|| format!("không chạy được {}", exe.display()))?;
+    let mut cmd = hidden_command(exe);
+    cmd.arg(tmp.path()).arg("stdout");
+    if let Some(td) = tessdata {
+        cmd.arg("--tessdata-dir").arg(td).env("TESSDATA_PREFIX", td);
+    }
+    cmd.args(["-l", langs, "--psm", "3", "tsv"]);
+    let out = cmd.output().with_context(|| format!("không chạy được {}", exe.display()))?;
     if !out.status.success() {
         bail!("Tesseract lỗi: {}", String::from_utf8_lossy(&out.stderr).trim());
     }
@@ -319,8 +545,12 @@ pub fn find_tesseract(configured: &str) -> Option<PathBuf> {
     candidates.into_iter().find(|p| p.is_file())
 }
 
-pub fn tesseract_languages(exe: &PathBuf) -> Vec<String> {
-    let Ok(out) = hidden_command(exe).arg("--list-langs").output() else { return vec![] };
+pub fn tesseract_languages(exe: &Path, tessdata: Option<&Path>) -> Vec<String> {
+    let mut cmd = hidden_command(exe);
+    if let Some(td) = tessdata {
+        cmd.arg("--tessdata-dir").arg(td);
+    }
+    let Ok(out) = cmd.arg("--list-langs").output() else { return vec![] };
     // Một số bản in danh sách ra stderr.
     let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     text.lines()
@@ -332,8 +562,14 @@ pub fn tesseract_languages(exe: &PathBuf) -> Vec<String> {
 }
 
 pub fn status(s: &OcrSettings) -> OcrStatus {
-    let tess = find_tesseract(&s.tesseract_path);
-    let tesseract_langs = tess.as_ref().map(tesseract_languages).unwrap_or_default();
+    let comp = components_dir();
+    let tess = find_tesseract_any(s, &comp);
+    let tessdata_installed = installed_tessdata(&comp);
+    let tesseract_langs = match &tess {
+        Some(t) if t.source == "component" => tessdata_installed.clone(),
+        Some(t) => tesseract_languages(&t.exe, None),
+        None => vec![],
+    };
     #[cfg(windows)]
     let windows_langs = crate::winrt::ocr_languages().unwrap_or_default();
     #[cfg(target_os = "macos")]
@@ -344,13 +580,22 @@ pub fn status(s: &OcrSettings) -> OcrStatus {
     let ocrs_available = ocrs_models_present(&model_dir);
     let engine = Ocr::from_settings(s);
     let needs_component = match &engine {
+        Err(e) if e.downcast_ref::<NeedsOcrPack>().is_some() => None,
         Err(_) if !ocrs_available && s.engine != "off" && s.engine != "tesseract" => Some(OCRS_COMPONENT_ID.to_string()),
         _ => None,
     };
-    let active = engine.map(|o| o.name()).unwrap_or_else(|e| format!("Không khả dụng: {e}"));
+    let active = match engine {
+        Ok(o) => o.name(),
+        // Chưa có gói ngôn ngữ chỉ là thiếu dữ liệu, không phải "không khả dụng".
+        Err(e) if e.downcast_ref::<NeedsOcrPack>().is_some() => "Tesseract (chưa có gói ngôn ngữ)".to_string(),
+        Err(e) => format!("Không khả dụng: {e}"),
+    };
     OcrStatus {
-        tesseract_path: tess.map(|p| p.display().to_string()),
+        tesseract_source: tess.as_ref().map(|t| t.source.to_string()),
+        tesseract_path: tess.map(|t| t.exe.display().to_string()),
         tesseract_langs,
+        tessdata_installed,
+        tesseract_downloadable: tesseract_downloadable(),
         windows_available: !windows_langs.is_empty(),
         windows_langs,
         ocrs_available,
@@ -409,5 +654,65 @@ mod tests {
         assert!(matches!(r.unwrap().engine, Engine::System { .. }));
         #[cfg(not(any(windows, target_os = "macos")))]
         assert!(r.err().unwrap().to_string().contains("Nhận diện chữ"));
+    }
+
+    fn fake_comp(langs: &[&str], with_exe: bool) -> tempfile::TempDir {
+        let d = tempfile::tempdir().unwrap();
+        for l in langs {
+            let dir = d.path().join(format!("tessdata-{l}"));
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join(format!("{l}.traineddata")), format!("data-{l}")).unwrap();
+        }
+        if with_exe {
+            let t = d.path().join("ocr-tesseract");
+            std::fs::create_dir_all(t.join("tessdata").join("configs")).unwrap();
+            std::fs::write(
+                t.join("tessdata").join("configs").join("tsv"),
+                "tessedit_create_tsv 1
+",
+            )
+            .unwrap();
+            std::fs::write(t.join(if cfg!(windows) { "tesseract.exe" } else { "tesseract" }), "x").unwrap();
+        }
+        d
+    }
+
+    #[test]
+    fn tessdata_view_gop_goi_ngon_ngu_va_cau_hinh() {
+        let d = fake_comp(&["vie", "eng"], true);
+        assert_eq!(installed_tessdata(d.path()), vec!["eng", "vie"]);
+        assert!(bundled_tesseract(d.path()).is_some());
+        let v = tessdata_view(d.path()).unwrap();
+        assert_eq!(std::fs::read_to_string(v.join("eng.traineddata")).unwrap(), "data-eng");
+        assert!(v.join("configs").join("tsv").is_file());
+        // Gỡ gói vie → bản gộp được dọn.
+        std::fs::remove_dir_all(d.path().join("tessdata-vie")).unwrap();
+        let v = tessdata_view(d.path()).unwrap();
+        assert!(!v.join("vie.traineddata").exists() && v.join("eng.traineddata").exists());
+    }
+
+    #[test]
+    fn chon_ngon_ngu_theo_goi_y_va_bao_thieu_goi() {
+        let inst = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let base = OcrSettings::default();
+        // Một gói → dùng luôn; nhiều gói → tự đoán trang đầu.
+        assert!(matches!(plan_langs(&base, &inst(&["eng"])).unwrap(), LangState::Fixed(l) if l == "eng"));
+        assert!(matches!(plan_langs(&base, &inst(&["eng", "vie"])).unwrap(), LangState::Detect(c) if c.len() == 2));
+        // Gợi ý có sẵn gói → khóa theo gợi ý.
+        let s = OcrSettings { lang_hint: Some("vie".into()), ..Default::default() };
+        assert!(matches!(plan_langs(&s, &inst(&["eng", "vie"])).unwrap(), LangState::Fixed(l) if l == "vie"));
+        // Gợi ý thiếu gói → lỗi need-ocr-pack; "Bỏ qua" thì dùng gói có.
+        let s = OcrSettings { lang_hint: Some("chi_sim".into()), ..Default::default() };
+        let e = plan_langs(&s, &inst(&["eng"])).err().unwrap();
+        let n = e.downcast_ref::<NeedsOcrPack>().unwrap();
+        assert_eq!((n.lang.as_str(), n.ids.clone()), ("chi_sim", vec!["tessdata-chi_sim".to_string()]));
+        assert!(n.to_string().starts_with("need-ocr-pack:chi_sim:tessdata-chi_sim:"));
+        let s = OcrSettings { lang_hint: Some("chi_sim".into()), skip_pack_prompt: true, ..Default::default() };
+        assert!(matches!(plan_langs(&s, &inst(&["eng"])).unwrap(), LangState::Fixed(l) if l == "eng"));
+        // Người dùng đã chọn cụ thể thì giữ nguyên.
+        let s = OcrSettings { tesseract_langs: "eng+vie".into(), lang_hint: Some("jpn".into()), ..Default::default() };
+        assert!(matches!(plan_langs(&s, &[]).unwrap(), LangState::Fixed(l) if l == "eng+vie"));
+        // Chưa có gói nào → cần tải (mặc định tiếng Anh).
+        assert!(plan_langs(&base, &[]).err().unwrap().downcast_ref::<NeedsOcrPack>().is_some());
     }
 }

@@ -277,7 +277,7 @@ Hàm chạy đồng bộ (blocking) — tầng Tauri gọi trong `spawn_blocking
 ### 6.2 OCR (`ocr.rs`, `winrt.rs`)
 
 - `Ocr::from_settings(&OcrSettings) -> Result<Ocr>`; `ocr.recognize_layout_png(&[u8]) -> Result<PageLayout>` (từng dòng kèm vị trí, xem dưới); `ocr.recognize_png(&[u8]) -> Result<String>` (API cũ: chỉ chữ theo dòng, = `PageLayout::plain_text`); `ocr.name()`.
-- `auto`: Tesseract (tìm theo: đường dẫn cấu hình → PATH → `C:\Program Files\Tesseract-OCR` → `%LOCALAPPDATA%\Programs\Tesseract-OCR`; macOS thêm `/opt/homebrew/bin`, `/usr/local/bin`) → `ocrs` (nếu đã có mô hình) → OCR hệ điều hành (Windows OCR / macOS Vision). Linux không có OCR hệ điều hành: thiếu cả Tesseract lẫn mô hình thì báo cần tải gói "Nhận diện chữ".
+- `auto`: Tesseract (tìm theo: đường dẫn cấu hình → **bản tải trong app `components/ocr-tesseract/`** → PATH → `C:\Program Files\Tesseract-OCR` → `%LOCALAPPDATA%\Programs\Tesseract-OCR`; macOS thêm `/opt/homebrew/bin`, `/usr/local/bin`) → `ocrs` (nếu đã có mô hình) → OCR hệ điều hành (Windows OCR / macOS Vision). Linux không có OCR hệ điều hành: thiếu cả Tesseract lẫn mô hình thì báo cần tải gói "Nhận diện chữ".
 - Tesseract: ghi PNG vào file tạm, chạy `tesseract <file> stdout -l <langs> --psm 3 tsv` với cờ `CREATE_NO_WINDOW` (không nháy console trong app GUI); `parse_tesseract_tsv` gom các từ (level 5) theo (block, par, line) thành dòng, hộp dòng = hợp hộp các từ, level 1 cho kích thước trang.
 - Windows OCR: thu nhỏ ảnh nếu vượt `OcrEngine::MaxImageDimension`, decode → `SoftwareBitmap` Bgra8 → `RecognizeAsync`; mỗi `OcrLine` lấy hộp = hợp `OcrWord.BoundingRect` (toạ độ theo ảnh đã thu nhỏ). Ngôn ngữ: `windows_lang` hoặc theo hồ sơ người dùng; báo lỗi rõ ràng nếu chưa cài gói ngôn ngữ.
 - `ocrs`: nạp mô hình một lần (cache theo thư mục), `detect_words` → `find_text_lines` → `recognize_text`, hộp dòng = `TextLine::bounding_rect`; chỉ chữ Latin. macOS Vision: `boundingBox` chuẩn hoá (gốc dưới trái) đổi sang điểm ảnh gốc trên trái (chưa kiểm chứng trên máy Mac). Debug build rất chậm → `Cargo.toml` gốc tối ưu `opt-level = 3` riêng cho `rten*`/`ocrs` ở profile dev.
@@ -290,7 +290,8 @@ Hàm chạy đồng bộ (blocking) — tầng Tauri gọi trong `spawn_blocking
   5. **Tiêu đề chương** (hình thức, kết hợp regex `text::looks_like_heading`): dòng ngắn (≤ 14 từ, ≤ 90 ký tự, hẹp hơn 90% khung) có điểm ≥ 3 với: chữ cao ≥ 1,28× thân bài (+2), ký tự rộng ≥ 1,12× thân bài (+1,5), căn giữa (+1), trống phía trên/đầu trang (+1), trống phía dưới (+1), đứng riêng giữa hai chỗ bắt đầu đoạn (+1), kết thúc bằng dấu câu (−1,5); hoặc *tiêu đề cấu trúc* khi OCR đo cỡ chữ không đáng tin (ngắn ≤ 8 từ, hẹp < 50% khung, không dấu câu cuối, ở 35% đầu trang, trống phía dưới rồi tới đoạn thụt đầu dòng); hoặc khớp regex "Chương/Chapter…" mà căn giữa/đứng riêng. Dòng tiêu đề liền nhau được gộp. Tiêu đề không bao giờ dính vào đoạn đầu. Quá nhiều "tiêu đề" (> 1/3 số khối) thì chỉ giữ tiêu đề khớp regex.
   6. `layout::chapters_from_blocks(blocks, fallback_title)`: ≥ 2 tiêu đề → chia chương (phần trước tiêu đề đầu là chương `fallback_title`); đúng 1 tiêu đề ở đầu sách → một chương mang tên đó; ngược lại `None` (người gọi chia theo mục lục/10 trang/số từ). Có bookmark thì dùng `layout::paragraphs_in_pages` theo khoảng trang.
   - Giới hạn đã biết: số chương trang trí ("1", "II") bị bỏ chứ chưa ghép vào tên chương; OCR bỏ sót chữ đầu dòng có thể làm hụt/thừa đoạn; chưa xử lý bảng, chú thích cuối trang, chữ dọc.
-- Gợi ý cài Tesseract trong UI: `winget install UB-Mannheim.TesseractOCR` (+ gói ngôn ngữ).
+- **Tesseract tải bằng nút (S13).** Không còn lệnh nào trong UI. Bản trong app dùng thư mục tessdata gộp `components/.tessdata/` (`--tessdata-dir` + `TESSDATA_PREFIX`); xem `docs/DISTRIBUTION.md` §4.5. `OcrSettings.tesseract_langs` = `"auto"` (mặc định) hoặc mã cụ thể (`eng+vie`); `lang_hint`/`skip_pack_prompt` (không lưu) do `import_book` đặt từ tên file. `auto`: gợi ý có gói → dùng; gợi ý thiếu gói → `NeedsOcrPack` (chuỗi `need-ocr-pack:<mã>:<id,id>:<thông báo>`); không gợi ý → một gói dùng luôn, nhiều gói thì OCR trang đầu rồi `ocr_lang::detect_text` chọn và khóa ngôn ngữ. `ocr_lang.rs`: `guess_from_name`, `detect_text`, bảng `LANGS`.
+- `OcrStatus` thêm `tesseract_source` (`component`/`custom`/`system`), `tessdata_installed`, `tesseract_downloadable` (macOS = false: dùng Vision).
 
 ### 6.3 Dịch (`translate.rs`)
 
@@ -519,7 +520,7 @@ Nguyên tắc chung:
 5. **Cài đặt**
    - Dịch: chọn Google / Gemini / Claude / OpenAI-compatible / Claude CLI / Antigravity CLI / Gemini CLI (nhóm "Dùng AI đã cài trên máy": trạng thái từng CLI, công tắc cho phép kèm giải thích, "Kiểm tra đăng nhập", "Dùng để dịch"; wizard bước Dịch nhắc nếu phát hiện CLI); trường key/model/base URL hiện theo lựa chọn; ô khóa chỉ hiện "Đã lưu ••••1234" + nút Thay / Xóa (không bao giờ có khóa đầy đủ); Gemini có link hướng dẫn lấy khóa miễn phí (Google AI Studio), ô model có gợi ý; cảnh báo khi kho mật khẩu không dùng được; nút "Thử dịch" (dịch câu mẫu).
    - Sách nói: engine VieNeu/Windows; khối trạng thái VieNeu + nút "Cài VieNeu" (log trực tiếp), chế độ managed/external, model Turbo/Nano, fp32/int8; giọng bản dịch/bản gốc, tốc độ nghe, "Nghe thử", "Thêm giọng của tôi" (nhân bản giọng). Xem `docs/TTS-VieNeu.md` §5.
-   - OCR: engine, đường dẫn Tesseract, ngôn ngữ; khối trạng thái từ `ocr_status` + hướng dẫn cài Tesseract.
+   - OCR (`ui/js/ocrpanel.js`): chế độ (Tự chọn / Tesseract / ocrs / OCR hệ điều hành / Tắt) kèm giải thích ngắn; ba thẻ engine (Tesseract, "Nhận diện chữ cơ bản (ocrs)", OCR của Windows/macOS) có trạng thái và nút Tải/Gỡ; danh sách ngôn ngữ dạng ô tích, mỗi dòng có dung lượng và nút Tải/Gỡ; ô tích "Tự chọn ngôn ngữ theo sách"; mục "Nâng cao" (thu gọn) giữ đường dẫn Tesseract tùy chỉnh và ngôn ngữ OCR hệ điều hành. Thư viện: khi nhập sách scan thiếu gói, hộp thoại "Tải / Bỏ qua" rồi tự nhập lại.
    - Ghi chú bảo mật: khóa API nằm trong kho mật khẩu của hệ điều hành, không nằm trong `settings.json`.
    - Thành phần: manifest `components.json` chưa phát hành (404) → hiện trạng thái "Chưa có gói phát hành" thay vì lỗi đỏ; báo MỘT lần (không mỗi thành phần một toast).
    - Thông báo lỗi: toast ngắt dòng (`overflow-wrap`), tối đa 40% chiều cao màn hình, không xếp toast trùng; nội dung "nói tiếng người", chi tiết kỹ thuật ở nút "Sao chép chi tiết" (`splitError`/`toastError` trong `ui/js/util.js`).
@@ -565,7 +566,7 @@ Hành vi chung:
 
 ## 10. Xử lý lỗi
 
-- Lõi dùng `anyhow::Result`, thông điệp tiếng Việt kèm cách khắc phục (vd thiếu Tesseract → lệnh winget; Windows thiếu gói ngôn ngữ → đường dẫn Settings).
+- Lõi dùng `anyhow::Result`, thông điệp tiếng Việt kèm cách khắc phục (vd thiếu Tesseract → nút Tải trong Cài đặt; Windows thiếu gói ngôn ngữ → đường dẫn Settings).
 - Tầng Tauri chuyển lỗi thành `String` (`format!("{e:#}")` để giữ chuỗi context).
 - Frontend hiện lỗi dạng toast + chi tiết mở rộng; không bao giờ nuốt lỗi im lặng.
 - Dịch/xuất sách nói chạy dài: lỗi giữa chừng giữ lại phần đã xong, báo đang dừng ở đâu.

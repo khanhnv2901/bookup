@@ -45,7 +45,7 @@ export const api = {
   listBooks: () => call('list_books'),
   pickBookFile: () => call('pick_book_file'),
   pickFolder: () => call('pick_folder'),
-  importBook: (path) => call('import_book', { path }),
+  importBook: (path, skipPackPrompt = false) => call('import_book', { path, skipPackPrompt }),
   getBook: (id) => call('get_book', { id }),
   deleteBook: (id) => call('delete_book', { id }),
   saveProgress: (id, chapter, paragraph) => call('save_progress', { id, chapter, paragraph }),
