@@ -57,7 +57,7 @@
   "plugins": {
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDE5Q0NDQTk0MzI2NTdEQ0YKUldUUGZXVXlsTXJNR2Z3Tkprb3h2NTJyNWVDa0pFQnB5ZVMzOS9lbS9OSlp5YUtBRWR5MEdlSnIK",
-      "endpoints": ["https://github.com/khanhnv2901/bookup/releases/latest/download/latest.json"],
+      "endpoints": ["https://github.com/khanhnv2901/bookup-release/releases/latest/download/latest.json"],
       "windows": { "installMode": "passive" }
     }
   }

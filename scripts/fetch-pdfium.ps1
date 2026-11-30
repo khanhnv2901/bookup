@@ -25,7 +25,10 @@ try {
     Write-Host "Tải $url"
     $tgz = Join-Path $tmp "pdfium.tgz"
     Invoke-WebRequest -Uri $url -OutFile $tgz -UseBasicParsing
-    tar -xzf $tgz -C $tmp
+    # Gọi bsdtar của Windows: trên runner CI, `tar` trong PATH có thể là GNU tar của Git, hiểu "C:\..." là máy từ xa.
+    $tarExe = Join-Path $env:SystemRoot "System32\tar.exe"
+    if (-not (Test-Path $tarExe)) { $tarExe = "tar" }
+    & $tarExe -xzf $tgz -C $tmp
     if ($LASTEXITCODE -ne 0) { throw "tar giải nén thất bại" }
     New-Item -ItemType Directory -Force $Dest | Out-Null
     Copy-Item (Join-Path $tmp "bin/pdfium.dll") $Dest -Force

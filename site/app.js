@@ -2,7 +2,7 @@
 (() => {
   "use strict";
 
-  const REPO = "khanhnv2901/bookup";
+  const REPO = "khanhnv2901/bookup-release";
   const RELEASES_PAGE = `https://github.com/${REPO}/releases`;
   const LATEST_PAGE = `${RELEASES_PAGE}/latest`;
   const API = `https://api.github.com/repos/${REPO}/releases/latest`;

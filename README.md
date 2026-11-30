@@ -23,7 +23,7 @@ Thiết kế chi tiết: [`docs/DESIGN.md`](docs/DESIGN.md).
 
 ## Cài đặt (người dùng)
 
-Vào trang tải <https://khanhnv2901.github.io/bookup/>, bấm nút tải đúng hệ điều hành rồi chạy file vừa tải:
+Vào trang tải <https://khanhnv2901.github.io/bookup-release/>, bấm nút tải đúng hệ điều hành rồi chạy file vừa tải:
 
 | Hệ điều hành | File | Cài |
 |---|---|---|
@@ -35,11 +35,14 @@ Bản hiện tại **chưa ký số** nên lần mở đầu Windows SmartScreen
 
 ## Phát hành (người bảo trì)
 
-1. Sửa `[workspace.package] version` trong `Cargo.toml`, chạy `node scripts/sync-version.mjs` (đồng bộ sang `src-tauri/tauri.conf.json`) và thêm mục `## [x.y.z]` vào `CHANGELOG.md`.
-2. Commit, rồi `git tag vx.y.z && git push origin vx.y.z`. Workflow `release.yml` build Windows, macOS (universal) và Linux, tạo **Release nháp** kèm `latest.json` cho updater. (Chạy thử không cần tag: Actions → release → Run workflow.)
-3. Kiểm tra các file trong Release nháp rồi bấm **Publish**. Trang tải và updater lấy bản "latest" đã publish.
+Mã nguồn ở repo riêng `bookup`; mọi thứ người dùng tải về nằm ở repo công khai [`khanhnv2901/bookup-release`](https://github.com/khanhnv2901/bookup-release), nơi các workflow build/phát hành chạy (Actions miễn phí, người dùng tải không cần đăng nhập). Chi tiết: [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md) §8.
 
-Cấu hình một lần: GitHub Secrets `TAURI_SIGNING_PRIVATE_KEY` (+ `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` nếu khóa có mật khẩu) — khóa riêng ký gói cập nhật, khóa công khai nằm trong `tauri.conf.json`; Settings → Pages → Source = "GitHub Actions" cho trang tải. Secret ký số tùy chọn (khi có thì workflow tự ký, không cần sửa): `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID`; `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`, `AZURE_TENANT_ID`, `AZURE_TRUSTED_SIGNING_ENDPOINT`, `AZURE_TRUSTED_SIGNING_ACCOUNT`, `AZURE_TRUSTED_SIGNING_PROFILE`.
+1. Sửa `[workspace.package] version` trong `Cargo.toml`, chạy `node scripts/sync-version.mjs` (đồng bộ sang `src-tauri/tauri.conf.json`) và thêm mục `## [x.y.z]` vào `CHANGELOG.md`.
+2. Commit, `git tag vx.y.z`, push nhánh và tag lên repo `bookup`.
+3. Chạy workflow `release` của repo công khai: `gh workflow run release.yml -R khanhnv2901/bookup-release -f source_ref=vx.y.z`. Nó build Windows, macOS (universal), Linux và tạo **Release nháp** kèm `latest.json`.
+4. Kiểm tra Release nháp rồi bấm **Publish**. Trang tải và updater lấy bản "latest" đã publish. Cập nhật trang tải: workflow `pages`; gói thành phần: workflow `components`.
+
+Secret (đặt ở repo công khai), cấu hình và lệnh chạy: [`docs/RELEASING.md`](docs/RELEASING.md).
 
 Build trình cài ở máy dev (cần Node): `npx @tauri-apps/cli@2 build --bundles nsis` (đặt `TAURI_SIGNING_PRIVATE_KEY` trỏ tới file khóa riêng nếu `createUpdaterArtifacts` bật).
 
@@ -96,4 +99,4 @@ MIT.
 
 ## Thành phần tải thêm và gói dựng sẵn
 
-Giọng đọc VieNeu và gói nhận diện chữ `ocr-latin` là *thành phần tải thêm* (`crates/bookup-core/src/components.rs`): manifest `components.json` có chữ ký minisign (khóa updater), tải có tiếp tục (Range, `.part`), kiểm sha256, giải nén `tar.zst` atomic vào `<dữ liệu>/components/<id>/`. Thiết kế: [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md) §4. Workflow [`voice-pack.yml`](.github/workflows/voice-pack.yml) dựng 4 gói giọng (Windows x64, macOS Apple Silicon/Intel, Linux x64) và gói OCR rồi đẩy lên Release; ký manifest cần secret `TAURI_SIGNING_PRIVATE_KEY` (và `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`). Test cục bộ không cần GitHub: `BOOKUP_COMPONENTS_DIR=<thư mục có components.json và gói>`.
+Giọng đọc VieNeu và gói nhận diện chữ `ocr-latin` là *thành phần tải thêm* (`crates/bookup-core/src/components.rs`): manifest `components.json` có chữ ký minisign (khóa updater), tải có tiếp tục (Range, `.part`), kiểm sha256, giải nén `tar.zst` atomic vào `<dữ liệu>/components/<id>/`. Thiết kế: [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md) §4. Workflow `components.yml` (ở repo công khai `bookup-release`, dùng `.github/scripts/build_pack.py` của repo này) dựng 4 gói giọng (Windows x64, macOS Apple Silicon/Intel, Linux x64) và gói OCR rồi đẩy lên Release `components` của `bookup-release`; ký manifest cần secret `TAURI_SIGNING_PRIVATE_KEY` (và `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`). Test cục bộ không cần GitHub: `BOOKUP_COMPONENTS_DIR=<thư mục có components.json và gói>`.
