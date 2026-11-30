@@ -13,6 +13,7 @@ let vstat = null;
 let setupLog = [];
 // Trạng thái khóa API (chỉ "đã lưu ••••1234", không bao giờ có khóa đầy đủ).
 let keyStat = null;
+let cliList = null; // CLI AI cài sẵn: kết quả cli_ai_detect (+ trạng thái sau khi kiểm tra)
 const replacing = {};
 let unsubs = [];
 
@@ -129,6 +130,7 @@ function paint(inner, s, ocr, voices) {
       field('Base URL', text(s, 'openai_base_url', 'text', 'https://api.openai.com/v1'), 'Dùng được cho OpenAI, OpenRouter, Ollama, LM Studio.'),
       keyField('openai', 'Khóa API', 'sk-…', 'Để trống nếu endpoint không cần khóa (vd Ollama, LM Studio).'),
       field('Model', text(s, 'openai_model')));
+    else if (s.translator.endsWith('-cli')) providerFields.append(h('div', { class: 'note' }, s.cli_consent?.[s.translator.replace('-cli', '')] ? 'Dịch qua AI đã cài trên máy. Có thể kiểm tra đăng nhập ở mục “Dùng AI đã cài trên máy” bên dưới.' : 'Hãy bật “Cho phép” ở mục “Dùng AI đã cài trên máy” bên dưới để dùng lựa chọn này.'));
     else providerFields.append(h('div', { class: 'note' }, 'Google miễn phí: không cần khóa. Phù hợp để dùng ngay, chất lượng ở mức khá.'));
   };
   const tryOut = h('div', { class: 'result' });
@@ -139,10 +141,46 @@ function paint(inner, s, ocr, voices) {
     finally { tryBtn.disabled = false; }
   } }, icon('globe'), 'Thử dịch');
   drawProvider();
+  s.cli_consent = s.cli_consent || {};
+  // ---- Dùng AI đã cài trên máy (CLI): mặc định TẮT, người dùng phải bật rõ ràng ----
+  const CLI_STATUS = { missing: ['Chưa cài', ''], unchecked: ['Đã cài (chưa kiểm tra đăng nhập)', ''], 'needs-login': ['Chưa đăng nhập', 'err'], ready: ['Sẵn sàng', 'ok'], error: ['Lỗi', 'err'] };
+  const cliBox = h('div', { class: 'subpanel', style: { marginTop: '16px' } });
+  const drawCli = () => {
+    clear(cliBox);
+    cliBox.append(h('h3', null, 'Dùng AI đã cài trên máy'),
+      h('p', { class: 'hint' }, 'Nếu máy bạn đã cài và đăng nhập Claude CLI hoặc Gemini CLI, BookUp có thể dịch qua đó thay cho khóa API. Tính năng này mặc định TẮT.'));
+    if (!cliList) { cliBox.append(h('div', { class: 'result' }, 'Đang tìm…')); return; }
+    for (const c of cliList) {
+      const [label, kind] = CLI_STATUS[c.status] || [c.status, ''];
+      const allowed = !!s.cli_consent[c.id];
+      const row = h('div', { class: 'status-box', style: { marginBottom: '8px' } },
+        h('div', null, h('b', null, c.name), ' ', h('span', { class: kind ? `result ${kind}` : '', style: { margin: 0 } }, label), c.version ? h('span', { class: 'hint', style: { marginLeft: '8px' } }, c.version) : null));
+      if (c.status === 'missing') row.append(h('div', { class: 'hint' }, `Không tìm thấy lệnh “${c.id}” trong PATH hay ở nơi cài mặc định.`));
+      else {
+        if (c.path) row.append(h('div', { class: 'hint', style: { overflowWrap: 'anywhere' } }, c.path));
+        if (c.message) row.append(h('div', { class: 'result err', style: { overflowWrap: 'anywhere' } }, splitError(c.message).human));
+        const cb = h('input', { type: 'checkbox', checked: allowed, onchange: (e) => { s.cli_consent[c.id] = e.target.checked; if (!e.target.checked && s.translator === `${c.id}-cli`) { s.translator = 'google'; } dirty(); repaint(); } });
+        row.append(h('label', { style: { display: 'flex', gap: '8px', alignItems: 'flex-start', margin: '8px 0', cursor: 'pointer' } }, cb,
+          h('span', null, h('b', null, `Cho phép BookUp dùng ${c.name} để dịch. `), 'Nội dung sách bạn dịch sẽ được gửi tới dịch vụ AI qua tài khoản ', c.name, ' của bạn, tính vào hạn mức hoặc gói của bạn, và điều khoản của dịch vụ đó áp dụng. BookUp chạy lệnh trong một thư mục tạm rỗng, tắt công cụ của CLI (nếu CLI cho phép) và chỉ gửi đoạn cần dịch.',
+            c.id === 'gemini' ? ' Lưu ý: Gemini CLI không có cờ tắt hẳn công cụ; BookUp dùng chế độ chỉ đọc (plan) trong thư mục rỗng.' : '')));
+        const out = h('span', { class: 'result' });
+        const chk = h('button', { class: 'btn btn-sm', disabled: !allowed, title: allowed ? '' : 'Hãy bật cho phép trước.', onclick: async () => {
+          chk.disabled = true; out.className = 'result'; out.textContent = 'Đang gọi thử… (vài giây, tốn một lượt rất nhỏ trong hạn mức của bạn)';
+          try { await api.saveSettings(s); state.settings = s; const r = await api.cliAiCheck(c.id); Object.assign(c, r); drawCli(); }
+          catch (e) { out.className = 'result err'; out.textContent = splitError(e).human; chk.disabled = false; }
+        } }, 'Kiểm tra đăng nhập');
+        const use = h('button', { class: 'btn btn-sm btn-primary', disabled: !allowed, onclick: () => { s.translator = `${c.id}-cli`; dirty(); repaint(); } }, s.translator === `${c.id}-cli` ? 'Đang dùng để dịch' : 'Dùng để dịch');
+        row.append(h('div', { class: 'row-inline' }, chk, use, out));
+      }
+      cliBox.append(row);
+    }
+  };
+  drawCli();
+  api.cliAiDetect().then((l) => { cliList = l; if (cliBox.isConnected) drawCli(); }).catch(() => { cliList = []; drawCli(); });
   const pTrans = h('section', { class: 'panel' }, h('h2', null, 'Dịch'),
     h('p', { class: 'desc' }, 'Chọn dịch vụ dịch sang Tiếng Việt. Bản dịch được lưu sau từng lô nên không mất công khi tắt app giữa chừng.'),
-    field('Dịch vụ', sel(s, 'translator', [['google', 'Google (miễn phí, không cần khóa)'], ['gemini', 'Gemini (khóa miễn phí từ Google AI Studio)'], ['claude', 'Claude (cần khóa API)'], ['openai', 'OpenAI-compatible']], drawProvider)),
-    providerFields, warnBox,
+    field('Dịch vụ', sel(s, 'translator', [['google', 'Google (miễn phí, không cần khóa)'], ['gemini', 'Gemini (khóa miễn phí từ Google AI Studio)'], ['claude', 'Claude (cần khóa API)'], ['openai', 'OpenAI-compatible'], ['claude-cli', 'Claude CLI (AI đã cài trên máy)'], ['gemini-cli', 'Gemini CLI (AI đã cài trên máy)']], drawProvider)),
+    providerFields, warnBox, cliBox,
     h('div', { class: 'row-inline' }, tryBtn), tryOut);
 
   // ---- Sách nói ----

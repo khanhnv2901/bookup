@@ -14,7 +14,7 @@ pub const DEFAULT_GEMINI_MODEL: &str = "gemini-3.8-flash";
 pub struct Settings {
     /// Ngôn ngữ đích (hiện tại "vi").
     pub target_lang: String,
-    /// "google" | "claude" | "gemini" | "openai"
+    /// "google" | "claude" | "gemini" | "openai" | "claude-cli" | "gemini-cli"
     pub translator: String,
     /// Các trường `*_api_key`: khóa thật nằm trong kho mật khẩu của hệ điều hành (secrets.rs). Trường chỉ có giá trị
     /// khi kho không khả dụng (dự phòng) hoặc ở file bản cũ chờ di trú. Không bao giờ gửi lên UI.
@@ -25,6 +25,8 @@ pub struct Settings {
     pub gemini_api_key: String,
     /// Model Gemini (mặc định: Flash ổn định hiện hành).
     pub gemini_model: String,
+    /// Người dùng đã BẬT cho phép dịch qua CLI AI cài sẵn trên máy ("claude", "gemini"). Mặc định tắt.
+    pub cli_consent: BTreeMap<String, bool>,
     /// Endpoint kiểu OpenAI (OpenAI, OpenRouter, Ollama, LM Studio...).
     pub openai_base_url: String,
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -95,6 +97,7 @@ impl Default for Settings {
             claude_model: "claude-opus-5-5".into(),
             gemini_api_key: String::new(),
             gemini_model: DEFAULT_GEMINI_MODEL.into(),
+            cli_consent: BTreeMap::new(),
             openai_base_url: "https://api.openai.com/v1".into(),
             openai_api_key: String::new(),
             openai_model: String::new(),
@@ -138,6 +141,11 @@ pub fn split_voice(id: &str) -> (VoiceKind, &str) {
 }
 
 impl Settings {
+    /// Đã cho phép dùng CLI này chưa (mặc định chưa).
+    pub fn cli_allowed(&self, id: &str) -> bool {
+        self.cli_consent.get(id).copied().unwrap_or(false)
+    }
+
     /// Trường khóa trong file (chỉ là dự phòng; xem `secrets`).
     pub fn key_field(&mut self, id: crate::secrets::KeyId) -> &mut String {
         use crate::secrets::KeyId;

@@ -51,6 +51,8 @@ pub fn run() {
             commands::set_api_key,
             commands::clear_api_key,
             commands::open_url,
+            commands::cli_ai_detect,
+            commands::cli_ai_check,
             commands::ocr_status,
             commands::tts_voices,
             commands::third_party_licenses,

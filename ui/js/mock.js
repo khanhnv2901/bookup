@@ -59,7 +59,7 @@ function keyStatus() {
 }
 
 let settings = {
-  target_lang: 'vi', translator: 'google', claude_model: 'claude-opus-5-5', gemini_model: 'gemini-3.8-flash',
+  target_lang: 'vi', translator: 'google', claude_model: 'claude-opus-5-5', gemini_model: 'gemini-3.8-flash', cli_consent: {},
   openai_base_url: 'https://api.openai.com/v1', openai_model: 'gpt-4o-mini',
   tts_engine: 'vieneu', vieneu_mode: 'managed', vieneu_model: 'v3turbo', vieneu_precision: 'fp32',
   vieneu_url: 'http://127.0.0.1:8000', vieneu_api_key: '',
@@ -255,6 +255,13 @@ export async function invoke(cmd, args = {}) {
       mockKeys[args.name] = args.value.trim(); return keyStatus();
     }
     case 'clear_api_key': delete mockKeys[args.name]; return keyStatus();
+    case 'cli_ai_detect': return [
+      { id: 'claude', name: 'Claude CLI', path: 'C:\Users\Ban\.local\bin\claude.exe', version: '2.1.332 (Claude Code)', status: 'unchecked', message: null },
+      { id: 'gemini', name: 'Gemini CLI', path: null, version: null, status: 'missing', message: null }];
+    case 'cli_ai_check': {
+      if (!settings.cli_consent?.[args.id]) throw new Error('Bạn chưa bật cho phép dùng CLI này để dịch.');
+      await sleep(700); return { id: args.id, name: 'Claude CLI', path: 'C:\Users\Ban\.local\bin\claude.exe', version: '2.1.332 (Claude Code)', status: 'ready', message: null };
+    }
     case 'open_url': window.open(args.url, '_blank', 'noopener'); return null;
     case 'save_settings': settings = clone(args.settings); return null;
     case 'ocr_status': return { tesseract_path: null, tesseract_langs: [], windows_available: true, windows_langs: ['vi-VN', 'en-US'], active: 'windows' };

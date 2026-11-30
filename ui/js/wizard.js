@@ -111,8 +111,11 @@ export function runWizard(onImportFile) {
           nav((skip) => { stopSample(); step = 3; paint(); }, have && haveK ? 'Tiếp tục' : 'Tải và tiếp tục', have && haveK ? null : 'Để sau'));
         if (have) wantVoice = false;
       } else if (step === 3) {
+        const cliHint = h('div');
+        api.cliAiDetect().then((l) => { const found = (l || []).filter((c) => c.status !== 'missing').map((c) => c.name); if (found.length && step === 3) cliHint.append(h('div', { class: 'note', style: { margin: '8px 0' } }, `BookUp thấy ${found.join(' và ')} đã cài trên máy. Nếu muốn, bạn có thể cho phép dịch qua đó (dùng tài khoản và hạn mức của bạn) ở Cài đặt › Dịch › Dùng AI đã cài trên máy. Mặc định tắt.`)); }).catch(() => {});
         body.append(h('h2', null, 'Dịch'),
           h('p', null, 'BookUp dùng Google Dịch miễn phí, không cần cấu hình gì thêm.'),
+          cliHint,
           h('div', { class: 'hint' }, 'Muốn bản dịch văn hơn? Bạn có thể dùng Gemini (khóa miễn phí từ Google AI Studio), Claude hoặc OpenAI: thêm khóa sau trong Cài đặt › Dịch. Khóa được cất trong kho mật khẩu của hệ điều hành.'),
           nav(() => { step = 4; paint(); if ((wantVoice && !isInstalled(VOICE_ID)) || (wantKokoro && !isInstalled(KOKORO_ID))) startVoice(); }, 'Tiếp tục'));
       } else {

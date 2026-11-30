@@ -654,6 +654,7 @@ pub async fn translate_chapter(app: AppHandle, state: State<'_, AppState>, id: S
     let translator = Translator::from_settings(&settings).map_err(aerr)?;
     let mut tr = state.library.load_translation(&book, &settings.target_lang);
     state.cancel_translate.store(false, Ordering::Relaxed);
+    bookup_core::cli_ai::reset_cancel();
     let book_id = id.clone();
     let handle = app.clone();
     translate::translate_chapter(
@@ -687,6 +688,7 @@ pub fn translate_book(app: AppHandle, state: State<'_, AppState>, id: String) ->
     let book = state.library.load_book(&id).map_err(aerr)?;
     let translator = Translator::from_settings(&settings).map_err(aerr)?;
     state.cancel_translate.store(false, Ordering::Relaxed);
+    bookup_core::cli_ai::reset_cancel();
     tauri::async_runtime::spawn(async move {
         let state = app.state::<AppState>();
         let result = run_translate_book(&app, &state, &book, &settings, &translator).await;
@@ -746,6 +748,7 @@ async fn run_translate_book(
 #[tauri::command]
 pub fn cancel_translation(state: State<'_, AppState>) {
     state.cancel_translate.store(true, Ordering::Relaxed);
+    bookup_core::cli_ai::cancel();
 }
 
 #[tauri::command]
@@ -927,6 +930,24 @@ pub fn cancel_audiobook(state: State<'_, AppState>) {
 }
 
 // ---------- hệ thống ----------
+
+/// Tìm các CLI AI cài sẵn (đường dẫn + phiên bản); chưa gọi dịch vụ nào.
+#[tauri::command]
+pub async fn cli_ai_detect() -> Vec<bookup_core::cli_ai::CliInfo> {
+    bookup_core::cli_ai::detect().await
+}
+
+/// Gọi thử thật ngắn để biết đã đăng nhập chưa. Chỉ chạy khi người dùng đã bật cho phép CLI đó.
+#[tauri::command]
+pub async fn cli_ai_check(state: State<'_, AppState>, id: String) -> Res<bookup_core::cli_ai::CliInfo> {
+    let kind = bookup_core::cli_ai::CliKind::parse(&id).ok_or_else(|| "Tên CLI không hợp lệ.".to_string())?;
+    let s = state.settings();
+    if !s.cli_allowed(kind.id()) {
+        return Err(format!("Bạn chưa bật cho phép dùng {} để dịch.", kind.name()));
+    }
+    bookup_core::cli_ai::reset_cancel();
+    Ok(bookup_core::cli_ai::check(kind, &translate::system_prompt(&s.target_lang)).await)
+}
 
 /// Mở trang hướng dẫn lấy khóa API trong trình duyệt mặc định. Chỉ cho phép vài địa chỉ https đã biết.
 #[tauri::command]
