@@ -5,8 +5,9 @@ import { h, clear, icon, toast, toastError, errMsg, splitError, copyText, confir
 import { topbar } from './chrome.js';
 import { openExportDialog } from './exportdlg.js';
 import { installDialog, installManyDialog, needOcrPack, OCR_ID } from './components.js';
+import { linkBar, setupLinkPaste, updateWebBook } from './weblink.js';
 
-const FMT_LABEL = { pdf: 'PDF', epub: 'EPUB', docx: 'DOCX', txt: 'TXT', md: 'MD', html: 'HTML', image: 'Ảnh', images: 'Thư mục ảnh' };
+const FMT_LABEL = { pdf: 'PDF', epub: 'EPUB', docx: 'DOCX', txt: 'TXT', md: 'MD', html: 'HTML', image: 'Ảnh', images: 'Thư mục ảnh', web: 'Web' };
 const STAGE_LABEL = { read: 'Đọc file', extract: 'Trích xuất', ocr: 'Nhận diện chữ (OCR)', layout: 'Dựng chương' };
 const COVERS = ['#8a3b22', '#2f5d62', '#4b4a7a', '#6b5b2a', '#3d6b45', '#7a3a58', '#35546e', '#5c4033'];
 
@@ -36,6 +37,7 @@ function paint() {
   body.append(h('div', { class: 'lib-head' }, h('h1', null, 'Thư viện'),
     h('span', { class: 'sub' }, n ? `${n} cuốn sách` : '')));
   body.append(importBox());
+  body.append(linkBar({ refresh: async () => { await refreshBooks(); if (state.view === 'library') paint(); } }));
   if (!n) {
     body.append(h('div', { class: 'empty' },
       h('h2', null, 'Thư viện còn trống'),
@@ -75,7 +77,7 @@ function hintFor(msg) {
 
 function cover(b) {
   return h('div', { class: 'cover', style: { background: COVERS[hash(b.id) % COVERS.length] } },
-    h('span', { class: 'cfmt' }, FMT_LABEL[b.format] || b.format),
+    h('span', { class: 'cfmt' }, b.web ? `🌐 ${b.web.site || 'Web'}` : (FMT_LABEL[b.format] || b.format)),
     h('span', { class: 'ct' }, b.title));
 }
 
@@ -88,15 +90,21 @@ function card(b) {
   const trs = b.translations.filter(([, p]) => p > 0).sort((a, c) => (c[0] === b.target_lang) - (a[0] === b.target_lang) || a[0].localeCompare(c[0]));
   for (const [l, p] of trs) tags.append(h('span', { class: 'tag', title: `Bản dịch ${langVi(l)}` }, p >= 100 ? `${l.toUpperCase()}: đã dịch xong` : `${l.toUpperCase()}: ${p}%`));
   if (b.ocr_pages > 0) tags.append(h('span', { class: 'tag plain' }, `OCR ${b.ocr_pages} trang`));
+  const canUpdate = !!(b.web && b.web.kind === 'serial' && b.web.can_update);
+  const refreshBooksUi = { refresh: async () => { await refreshBooks(); if (state.view === 'library') paint(); } };
+  const doUpdate = (e) => { e.stopPropagation(); closeMenus(); updateWebBook(b, refreshBooksUi); };
 
   const menu = h('div', { class: 'menu', hidden: true });
   const wrap = h('div', { class: 'card-menu menu-wrap' },
     h('button', { class: 'btn btn-icon', 'aria-label': 'Menu sách', onclick: (e) => { e.stopPropagation(); closeMenus(); menu.hidden = false; } }, icon('more')), menu);
-  menu.append(
+  menu.append(...[
     h('button', { onclick: (e) => { e.stopPropagation(); open(b); } }, icon('book'), 'Đọc'),
+    canUpdate ? h('button', { onclick: doUpdate }, icon('refresh'), 'Cập nhật chương mới') : null,
+    b.web ? h('button', { onclick: (e) => { e.stopPropagation(); closeMenus(); api.openUrl(b.web.url).catch((er) => toastError('Không mở được link', er)); } }, icon('globe'), 'Mở trang gốc') : null,
     h('button', { onclick: (e) => { e.stopPropagation(); closeMenus(); openExportDialog(b.id, b.title); } }, icon('download'), 'Xuất…'),
     h('hr'),
-    h('button', { class: 'danger', onclick: (e) => { e.stopPropagation(); closeMenus(); del(b); } }, icon('trash'), 'Xóa'));
+    h('button', { class: 'danger', onclick: (e) => { e.stopPropagation(); closeMenus(); del(b); } }, icon('trash'), 'Xóa'),
+  ].filter(Boolean));
 
   const el = h('article', { class: 'card', tabindex: '0', onclick: () => open(b), onkeydown: (e) => { if (e.key === 'Enter') open(b); } },
     cover(b), wrap,
@@ -106,7 +114,8 @@ function card(b) {
       h('div', { class: 'card-meta' }, `${b.chapters} chương · ${fmtNum(b.words)} từ`),
       tags,
       h('div', { class: 'bar', title: `Đã đọc ${readPct}%` }, h('i', { style: { width: readPct + '%' } })),
-      h('div', { class: 'card-meta' }, readPct ? `Đã đọc ${readPct}%` : 'Chưa đọc')));
+      h('div', { class: 'card-meta' }, readPct ? `Đã đọc ${readPct}%` : 'Chưa đọc'),
+      canUpdate ? h('button', { class: 'btn btn-sm card-upd', onclick: doUpdate }, icon('refresh', 14), 'Cập nhật chương mới') : null));
   return el;
 }
 
@@ -194,4 +203,5 @@ export function setupDrop() {
   window.addEventListener('drop', () => { depth = 0; dz.hidden = true; });
   api.onFileDropped(({ paths }) => { dz.hidden = true; if (paths?.length) importPaths(paths); });
   api.onImportProgress(onImportProgress);
+  setupLinkPaste();
 }

@@ -203,7 +203,7 @@ impl Library {
                 url: w.url.clone(),
                 kind: w.kind.clone(),
                 site: w.site.clone(),
-                can_update: w.next_url.is_some() || w.toc_url.is_some(),
+                can_update: w.kind == "serial",
             }),
             target_lang: self.target_for(book, settings),
             translations,

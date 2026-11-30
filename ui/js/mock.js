@@ -218,6 +218,7 @@ function meta(id) {
     paragraphs: b.chapters.reduce((n, c) => n + c.paragraphs.length, 0),
     words: b.chapters.reduce((n, c) => n + c.paragraphs.reduce((m, t) => m + words(t), 0), 0),
     ocr_pages: b.ocr_pages,
+    web: b.web ? { url: b.web.url, kind: b.web.kind, site: b.web.site, can_update: b.web.kind === 'serial' } : null,
     target_lang: targetOf(id),
     translations: [...translations.keys()].filter((k) => k.startsWith(id + '|')).map((k) => [k.split('|')[1], pct(id, k.split('|')[1])]).filter(([, p]) => p > 0),
     progress: progress.get(id) || null,
@@ -351,6 +352,11 @@ export async function invoke(cmd, args = {}) {
     case 'pick_book_file': return 'C:\\Users\\Ban\\Documents\\Tai_lieu_mau.txt';
     case 'pick_folder': return 'C:\\Users\\Ban\\Pictures\\Anh_scan_sach';
     case 'import_book': return importBook(args.path, args.skipPackPrompt);
+    case 'web_preview': return webPreview(args.url);
+    case 'web_import': return webImport(args);
+    case 'web_update': return webUpdate(args.id);
+    case 'web_cancel': webCancelFlag = true; return null;
+    case 'web_open_window': return webOpenWindow(args);
     case 'get_book': {
       const b = books.get(args.id);
       if (!b) throw new Error('Không tìm thấy sách.');
@@ -471,6 +477,82 @@ async function importBook(path, skipPackPrompt) {
     chapters: IMPORT_TEXT.map(([title, ps]) => ({ title, paragraphs: [...ps] })),
   });
   return meta(id);
+}
+
+// ---------------- đọc từ link (giả lập) ----------------
+let webCancelFlag = false;
+const WEB_PARAS = [
+  'Buổi sáng hôm ấy, con phố nhỏ vẫn yên ắng như mọi ngày, chỉ có tiếng chổi tre quét lá xào xạc trước hiên nhà ông Tư.',
+  'Cô bé đứng nép sau cánh cổng gỗ, hai tay ôm chặt chiếc cặp cũ, mắt dõi theo bóng người lạ đang đi dọc con ngõ hẹp.',
+  'Người lạ dừng lại trước nhà, ngẩng nhìn tấm biển đã bạc màu, rồi khẽ gật đầu như vừa tìm ra điều mình đã tìm kiếm bấy lâu.',
+  'Gió từ phía sông thổi lên mang theo mùi bùn non và tiếng chuông xa, khiến cả con ngõ bỗng trở nên lặng đi một nhịp.',
+  'Ông Tư đặt chổi xuống, chậm rãi lau tay vào vạt áo, rồi hỏi bằng giọng khàn khàn quen thuộc: anh tìm ai ở đây?',
+];
+async function webPreview(url) {
+  await sleep(700);
+  const u = String(url);
+  const base = { url: u, kind: 'article', title: '', site: null, author: null, lang: 'vi', first_chapter_title: null, paragraphs_preview: [], has_next: false, toc_count: null, toc_more: false, is_toc: false, epub: false, blocked: null, can_open_in_app: false, existing_id: null };
+  for (const [id, b] of books) if (b.web && b.web.url === u) base.existing_id = id;
+  if (/royalroad|cloudflare|blocked/i.test(u)) {
+    return { ...base, kind: 'serial', site: 'royalroad.com', blocked: "Trang yêu cầu xác minh bạn không phải robot. Bấm 'Mở trang trong app' để tự xem.", can_open_in_app: true };
+  }
+  if (/gutenberg/i.test(u)) return { ...base, kind: 'book', lang: 'en', title: 'Pride and Prejudice', site: 'Project Gutenberg', author: 'Jane Austen', epub: true };
+  if (/vnexpress|dantri|tuoitre|thanhnien|vietnamnet|bao/i.test(u)) {
+    return { ...base, title: 'Con ngõ nhỏ và người lạ', site: 'VnExpress', author: 'Nguyễn Văn Thử', paragraphs_preview: WEB_PARAS };
+  }
+  return { ...base, kind: 'serial', title: 'Thử Nghiệm Truyện', site: 'truyenfull.vn', author: 'Tác Giả A', first_chapter_title: 'Chương 3: Người lạ', paragraphs_preview: WEB_PARAS, has_next: true, toc_count: 120 };
+}
+function mockWebBook(args, pv) {
+  const n = args.mode === 'toc' ? Math.max(1, (args.to || 5) - (args.from || 1) + 1) : args.mode === 'chain' ? (args.max || 5) : 1;
+  const name = pv.title || 'Bài web';
+  const id = `${name.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'web'}-${Math.random().toString(16).slice(2, 8)}`;
+  return { id, n, name };
+}
+async function webImport(args) {
+  webCancelFlag = false;
+  for (const [id, b] of books) if (b.web && b.web.url === args.url) return { meta: meta(id), notice: null, existing: true, added: 0 };
+  const pv = await webPreview(args.url);
+  if (pv.blocked) throw new Error('web-blocked:' + pv.blocked);
+  const { id, n, name } = mockWebBook(args, pv);
+  const take = Math.min(n, 12);
+  const chapters = [];
+  let notice = null;
+  for (let i = 1; i <= take; i++) {
+    if (webCancelFlag) { notice = `Đã dừng sau ${chapters.length} chương.`; break; }
+    await sleep(350);
+    emit('import-progress', { stage: 'web', current: i, total: take, message: `Đang lấy chương ${i}/${take}: Chương ${i}: Tên ${i}` });
+    chapters.push({ title: pv.kind === 'article' ? name : `Chương ${i}: Tên ${i}`, paragraphs: [...WEB_PARAS] });
+  }
+  if (!chapters.length) throw new Error('Đã dừng.');
+  books.set(id, {
+    id, title: name, author: pv.author, source_file: args.url, format: 'web', imported_at: now(), ocr_pages: 0, language: 'vi', chapters,
+    web: { url: args.url, kind: pv.kind === 'article' ? 'article' : 'serial', site: pv.site },
+  });
+  return { meta: meta(id), notice, existing: false, added: chapters.length };
+}
+async function webUpdate(id) {
+  webCancelFlag = false;
+  const b = books.get(id);
+  if (!b || !b.web) throw new Error('Sách này không nhập từ link.');
+  const have = b.chapters.length;
+  const add = have >= 20 ? 0 : 2;
+  for (let i = 1; i <= add; i++) {
+    await sleep(500);
+    emit('import-progress', { stage: 'web', current: i, total: add, message: `Đang lấy chương ${have + i}/${have + add}: Chương ${have + i}: Tên ${have + i}` });
+    b.chapters.push({ title: `Chương ${have + i}: Tên ${have + i}`, paragraphs: [...WEB_PARAS] });
+  }
+  return { meta: meta(id), notice: null, existing: false, added: add };
+}
+async function webOpenWindow(args) {
+  console.info('[mock] web_open_window', args.url);
+  // Giả lập người dùng bấm "Lấy nội dung trang này" sau vài giây.
+  setTimeout(async () => {
+    const pv = await webPreview('https://truyen.example/chuong-1');
+    const { id, name } = mockWebBook({ mode: 'single' }, pv);
+    books.set(id, { id, title: name, author: pv.author, source_file: args.url, format: 'web', imported_at: now(), ocr_pages: 0, language: 'vi', chapters: [{ title: pv.first_chapter_title, paragraphs: [...WEB_PARAS] }], web: { url: args.url, kind: 'serial', site: 'truyen.example' } });
+    emit('web-captured', { meta: meta(id), added: 1, notice: null, kind: 'serial', created: true });
+  }, 2500);
+  return null;
 }
 
 // ---------------- TTS giả bằng speechSynthesis ----------------

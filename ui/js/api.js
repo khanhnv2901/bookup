@@ -49,6 +49,15 @@ export const api = {
   getBook: (id) => call('get_book', { id }),
   deleteBook: (id) => call('delete_book', { id }),
   saveProgress: (id, chapter, paragraph) => call('save_progress', { id, chapter, paragraph }),
+  // ---- đọc từ link (docs/WEB-IMPORT.md §5) ----
+  /** Xem trước một link: { kind, title, site, author, first_chapter_title, paragraphs_preview, has_next, toc_count, toc_more, is_toc, epub, blocked, can_open_in_app, existing_id, url }. */
+  webPreview: (url) => call('web_preview', { url }),
+  /** mode: 'single' | 'chain' (max) | 'toc' (from, to). Trả { meta, notice, existing, added }. Tiến độ: sự kiện import-progress (stage 'web'). */
+  webImport: (url, mode, opts = {}) => call('web_import', { url, mode, ...(opts.max ? { max: opts.max } : {}), ...(opts.from ? { from: opts.from } : {}), ...(opts.to ? { to: opts.to } : {}) }),
+  webUpdate: (id, max) => call('web_update', max ? { id, max } : { id }),
+  webCancel: () => call('web_cancel'),
+  /** Mở cửa sổ "Mở trang trong app" (dự phòng khi trang chặn). bookId: thêm chương vào cuốn đã có. */
+  webOpenWindow: (url, bookId) => call('web_open_window', bookId ? { url, bookId } : { url }),
   // ---- dịch ----
   getTranslation: (id, lang) => call('get_translation', lang ? { id, lang } : { id }),
   translateChapter: (id, chapter, lang) => call('translate_chapter', lang ? { id, chapter, lang } : { id, chapter }),
@@ -111,6 +120,8 @@ export const api = {
   onLibraryMoveProgress: (cb) => on('library-move-progress', cb),
   onLibraryMoveDone: (cb) => on('library-move-done', cb),
   onFileDropped: (cb) => on('file-dropped', cb),
+  /** Cửa sổ web đã lấy xong một trang: { meta, added, notice, kind, created }. */
+  onWebCaptured: (cb) => on('web-captured', cb),
 };
 
 /**
