@@ -337,7 +337,6 @@ async function toggleMark(i, ci = state.chapter) {
       document.querySelectorAll(`#rd-col .para-mark[data-i="${i}"]`).forEach((b) => paintMark(b, marked));
     }
     paintToc();
-    toast(marked ? 'Đã đánh dấu đoạn này.' : 'Đã bỏ đánh dấu.', { kind: 'ok', ms: 1800 });
   } catch (e) { toastError('Không lưu được đánh dấu', e); }
 }
 function paintMark(b, on) {

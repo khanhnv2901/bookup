@@ -48,15 +48,14 @@
 .pop-busy .grow { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ---------- vùng đọc: giãn dòng, độ rộng cột (đặt bằng biến CSS trên #rd-col) ---------- */
-.read-col { max-width: var(--rd-w, 740px); }
+.read-col { max-width: calc(var(--rd-w, 740px) + 32px); padding-left: 48px; padding-right: 48px; }   /* lề đủ rộng cho nút tai nghe (phải) và đánh dấu (trái) */
 .read-col .para { line-height: var(--rd-lh, 1.8); }
 
 /* ---------- song ngữ hai cột (cửa sổ ≥ 1150px; hẹp hơn tự xếp chồng) ---------- */
 @media (min-width: 1150px) {
-  .read-col.bi-cols:has(.bi) { max-width: calc(var(--rd-w, 740px) * 1.75); }
+  .read-col.bi-cols:has(.bi) { max-width: calc(var(--rd-w, 740px) * 1.75 + 32px); }
   .read-col.bi-cols .bi { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 40px; align-items: start; margin-bottom: 1.1em; }
   .read-col.bi-cols .bi .para { margin-bottom: 0; margin-left: -10px; margin-right: -10px; padding-right: 40px; }
-  .read-col.bi-cols .bi .para > .para-mark { left: 4px; }
   .read-col.bi-cols .bi .para.trans { margin-left: -13px; grid-column: 2; }
   .read-col.bi-cols .bi .para:not(.trans) { grid-column: 1; }
   /* nút tai nghe/đánh dấu nằm trong khối (không tràn sang cột bên cạnh) */
