@@ -4,7 +4,7 @@
 
 - Nhập PDF, EPUB, DOCX, TXT/MD, HTML, ảnh (một ảnh hoặc cả thư mục); trang scan được OCR.
 - Đọc trong app (bản gốc, bản dịch hoặc song ngữ), nhớ vị trí đọc.
-- Dịch sang tiếng Việt: Google (miễn phí, mặc định), Gemini (khóa miễn phí từ Google AI Studio), Claude, API kiểu OpenAI, hoặc AI dòng lệnh đã cài và đăng nhập sẵn trên máy (Claude CLI, Gemini CLI; mặc định tắt, phải bật cho phép trong Cài đặt) (OpenAI, OpenRouter, Ollama, LM Studio).
+- Dịch sang tiếng Việt: Google (miễn phí, mặc định), Gemini (khóa miễn phí từ Google AI Studio), Claude, API kiểu OpenAI, hoặc AI dòng lệnh đã cài và đăng nhập sẵn trên máy (Claude CLI, Antigravity CLI `agy`, Gemini CLI; mặc định tắt, phải bật cho phép trong Cài đặt) (OpenAI, OpenRouter, Ollama, LM Studio).
 - Sách nói chạy offline trên máy, **chọn giọng theo ngôn ngữ**: tiếng Việt bằng **VieNeu-TTS** (nhân bản được giọng), tiếng Anh bằng **Kokoro** (54 giọng, nhóm Mỹ/Anh); sách song ngữ đổi giọng theo đoạn. Giọng hệ thống làm dự phòng; xuất MP3 theo chương.
 - Xuất sách thường (TXT, MD, HTML, EPUB) và **file ngụy trang** (XLSX, CSV, mã nguồn Python/TS/Java/SQL, log, JSON, EML, biên bản họp).
 - **Skin ngụy trang** (Excel, VS Code, …) và **phím sếp**: `` ` `` hoặc `F12` đổi nhanh sang giao diện "làm việc".

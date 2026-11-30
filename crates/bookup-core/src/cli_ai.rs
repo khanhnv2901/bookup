@@ -22,15 +22,18 @@ use tokio::io::AsyncWriteExt;
 pub enum CliKind {
     Claude,
     Gemini,
+    /// Antigravity CLI (`agy`), người kế nhiệm Gemini CLI của Google.
+    Antigravity,
 }
 
 impl CliKind {
-    pub const ALL: [CliKind; 2] = [CliKind::Claude, CliKind::Gemini];
+    pub const ALL: [CliKind; 3] = [CliKind::Claude, CliKind::Antigravity, CliKind::Gemini];
 
     pub fn id(self) -> &'static str {
         match self {
             CliKind::Claude => "claude",
             CliKind::Gemini => "gemini",
+            CliKind::Antigravity => "agy",
         }
     }
 
@@ -38,6 +41,7 @@ impl CliKind {
         match self {
             CliKind::Claude => "Claude CLI",
             CliKind::Gemini => "Gemini CLI",
+            CliKind::Antigravity => "Antigravity CLI",
         }
     }
 
@@ -50,6 +54,7 @@ impl CliKind {
         match self {
             CliKind::Claude => "claude",
             CliKind::Gemini => "gemini",
+            CliKind::Antigravity => "agy",
         }
     }
 
@@ -57,6 +62,7 @@ impl CliKind {
         match self {
             CliKind::Claude => "BOOKUP_CLAUDE_CLI",
             CliKind::Gemini => "BOOKUP_GEMINI_CLI",
+            CliKind::Antigravity => "BOOKUP_AGY_CLI",
         }
     }
 }
@@ -123,6 +129,7 @@ fn default_dirs() -> Vec<PathBuf> {
     let home = dirs::home_dir();
     if let Some(h) = &home {
         v.push(h.join(".local").join("bin"));
+        v.push(h.join(".agy").join("bin"));
         v.push(h.join(".claude").join("local"));
         v.push(h.join(".npm-global").join("bin"));
         v.push(h.join(".bun").join("bin"));
@@ -134,6 +141,7 @@ fn default_dirs() -> Vec<PathBuf> {
         }
         if let Some(a) = std::env::var_os("LOCALAPPDATA") {
             v.push(PathBuf::from(&a).join("Programs").join("claude"));
+            v.push(PathBuf::from(&a).join("agy").join("bin"));
             v.push(PathBuf::from(&a).join("Microsoft").join("WinGet").join("Links"));
         }
     } else {
@@ -328,6 +336,15 @@ pub async fn translate(kind: CliKind, system_prompt: &str, paragraphs: &[String]
             ];
             run(&path, &args, &array, timeout).await?
         }
+        CliKind::Antigravity => {
+            // Cờ theo `agy --help` (1.5.18): --print/-p NHẬN prompt làm giá trị (không đọc stdin làm prompt: đã thử,
+            // agy bỏ qua stdin và hỏi lại), nên với agy prompt buộc phải đi qua -p; BookUp giữ lô ≤ 6.000 ký tự (xa giới hạn
+            // 32.767 ký tự của Windows). Ở chế độ không tương tác agy tự TỪ CHỐI mọi công cụ cần quyền (báo trong denied_actions);
+            // --disable-slash-commands tắt skill. Chạy trong thư mục tạm rỗng.
+            let prompt = format!("{system_prompt}\n\nJSON array to translate:\n{array}");
+            let args = ["--output-format", "json", "--print-timeout", "280s", "--disable-slash-commands", "-p", prompt.as_str()];
+            run(&path, &args, "", timeout).await?
+        }
         CliKind::Gemini => {
             // Cờ theo `gemini --help`: -p (không tương tác; stdin được nối vào), -o json,
             // --approval-mode plan (chỉ đọc), --skip-trust (thư mục tạm rỗng không cần hỏi tin cậy).
@@ -347,6 +364,11 @@ fn interpret(kind: CliKind, out: &Output) -> Result<Vec<String>> {
         (Some(v), CliKind::Claude) => (
             v.get("result").and_then(|r| r.as_str()).unwrap_or("").to_string(),
             v.get("is_error").and_then(|e| e.as_bool()).unwrap_or(false),
+        ),
+        (Some(v), CliKind::Antigravity) => (
+            v.get("response").and_then(|r| r.as_str()).unwrap_or("").to_string(),
+            v.get("status").and_then(|s| s.as_str()).is_some_and(|s| s != "SUCCESS")
+                || v.get("response").and_then(|r| r.as_str()).is_some_and(str::is_empty),
         ),
         (Some(v), CliKind::Gemini) => (
             v.get("response").and_then(|r| r.as_str()).unwrap_or("").to_string(),

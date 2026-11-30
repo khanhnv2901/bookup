@@ -162,7 +162,7 @@ function paint(inner, s, ocr, voices) {
         const cb = h('input', { type: 'checkbox', checked: allowed, onchange: (e) => { s.cli_consent[c.id] = e.target.checked; if (!e.target.checked && s.translator === `${c.id}-cli`) { s.translator = 'google'; } dirty(); repaint(); } });
         row.append(h('label', { style: { display: 'flex', gap: '8px', alignItems: 'flex-start', margin: '8px 0', cursor: 'pointer' } }, cb,
           h('span', null, h('b', null, `Cho phép BookUp dùng ${c.name} để dịch. `), 'Nội dung sách bạn dịch sẽ được gửi tới dịch vụ AI qua tài khoản ', c.name, ' của bạn, tính vào hạn mức hoặc gói của bạn, và điều khoản của dịch vụ đó áp dụng. BookUp chạy lệnh trong một thư mục tạm rỗng, tắt công cụ của CLI (nếu CLI cho phép) và chỉ gửi đoạn cần dịch.',
-            c.id === 'gemini' ? ' Lưu ý: Gemini CLI không có cờ tắt hẳn công cụ; BookUp dùng chế độ chỉ đọc (plan) trong thư mục rỗng.' : '')));
+            c.id === 'gemini' ? ' Lưu ý: Gemini CLI không có cờ tắt hẳn công cụ; BookUp dùng chế độ chỉ đọc (plan) trong thư mục rỗng.' : c.id === 'agy' ? ' Lưu ý: Antigravity CLI chỉ nhận prompt qua tham số dòng lệnh (không qua stdin) nên đoạn đang dịch có thể hiện trong danh sách tiến trình; ở chế độ không tương tác nó tự từ chối mọi công cụ.' : '')));
         const out = h('span', { class: 'result' });
         const chk = h('button', { class: 'btn btn-sm', disabled: !allowed, title: allowed ? '' : 'Hãy bật cho phép trước.', onclick: async () => {
           chk.disabled = true; out.className = 'result'; out.textContent = 'Đang gọi thử… (vài giây, tốn một lượt rất nhỏ trong hạn mức của bạn)';
@@ -179,7 +179,7 @@ function paint(inner, s, ocr, voices) {
   api.cliAiDetect().then((l) => { cliList = l; if (cliBox.isConnected) drawCli(); }).catch(() => { cliList = []; drawCli(); });
   const pTrans = h('section', { class: 'panel' }, h('h2', null, 'Dịch'),
     h('p', { class: 'desc' }, 'Chọn dịch vụ dịch sang Tiếng Việt. Bản dịch được lưu sau từng lô nên không mất công khi tắt app giữa chừng.'),
-    field('Dịch vụ', sel(s, 'translator', [['google', 'Google (miễn phí, không cần khóa)'], ['gemini', 'Gemini (khóa miễn phí từ Google AI Studio)'], ['claude', 'Claude (cần khóa API)'], ['openai', 'OpenAI-compatible'], ['claude-cli', 'Claude CLI (AI đã cài trên máy)'], ['gemini-cli', 'Gemini CLI (AI đã cài trên máy)']], drawProvider)),
+    field('Dịch vụ', sel(s, 'translator', [['google', 'Google (miễn phí, không cần khóa)'], ['gemini', 'Gemini (khóa miễn phí từ Google AI Studio)'], ['claude', 'Claude (cần khóa API)'], ['openai', 'OpenAI-compatible'], ['claude-cli', 'Claude CLI (AI đã cài trên máy)'], ['agy-cli', 'Antigravity CLI (AI đã cài trên máy)'], ['gemini-cli', 'Gemini CLI (AI đã cài trên máy)']], drawProvider)),
     providerFields, warnBox, cliBox,
     h('div', { class: 'row-inline' }, tryBtn), tryOut);
 

@@ -7,7 +7,7 @@ Ghi chú của mục khớp với phiên bản được dùng làm nội dung Re
 
 ### Mới
 - Dịch bằng **Gemini** (khóa miễn phí từ Google AI Studio), chọn model trong Cài đặt › Dịch.
-- Dịch qua **Claude CLI / Gemini CLI** đã cài sẵn trên máy (mặc định tắt, phải bật cho phép; chạy trong thư mục tạm rỗng, tắt công cụ, prompt qua stdin).
+- Dịch qua **Claude CLI / Antigravity CLI (agy) / Gemini CLI** đã cài sẵn trên máy (mặc định tắt, phải bật cho phép; chạy trong thư mục tạm rỗng, tắt công cụ, prompt qua stdin).
 - Khóa API lưu trong **kho mật khẩu của hệ điều hành**, không còn nằm trong `settings.json`; settings cũ tự di trú. Ô khóa chỉ hiện "Đã lưu ••••1234" + Thay/Xóa; CLI có `bookup key status|set|clear` và đọc biến môi trường `BOOKUP_*_API_KEY`.
 - Thông báo lỗi "nói tiếng người" (dòng chi tiết kỹ thuật chỉ có trong nút "Sao chép chi tiết"); toast không còn tràn chữ; chưa có gói phát hành hiện thành trạng thái thay vì lỗi đỏ và chỉ báo một lần.
 - Giọng tiếng Anh **Kokoro** (offline, 54 giọng, nhóm Mỹ/Anh kèm điểm chất lượng); tiếng Việt vẫn dùng VieNeu.

@@ -257,6 +257,7 @@ export async function invoke(cmd, args = {}) {
     case 'clear_api_key': delete mockKeys[args.name]; return keyStatus();
     case 'cli_ai_detect': return [
       { id: 'claude', name: 'Claude CLI', path: 'C:\Users\Ban\.local\bin\claude.exe', version: '2.1.332 (Claude Code)', status: 'unchecked', message: null },
+      { id: 'agy', name: 'Antigravity CLI', path: 'C:\Users\Ban\AppData\Local\agy\bin\agy.exe', version: '1.5.18', status: 'unchecked', message: null },
       { id: 'gemini', name: 'Gemini CLI', path: null, version: null, status: 'missing', message: null }];
     case 'cli_ai_check': {
       if (!settings.cli_consent?.[args.id]) throw new Error('Bạn chưa bật cho phép dùng CLI này để dịch.');
