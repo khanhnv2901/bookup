@@ -7,7 +7,7 @@ import {
 import { h, clear, icon, toast, toastError, errMsg, splitError, debounce, store, $ } from './util.js';
 import { themeButton, disguiseMenu, skinList } from './chrome.js';
 import { openExportDialog } from './exportdlg.js';
-import { togglePlayer, isPlayerOpen } from './player.js';
+import { togglePlayer, isPlayerOpen, listenParagraph, listenState } from './player.js';
 
 let host = null;
 let observer = null;
@@ -15,6 +15,7 @@ let visible = new Map();
 let visiblePara = 0;
 let chapterBusy = false;       // đang "Dịch chương này"
 let lastRefetch = 0;
+let detached = false;          // người dùng đang tự cuộn: không kéo về đoạn đang đọc, hiện nút "Về đoạn đang đọc"
 
 const saveProgress = debounce(() => {
   if (!state.book) return;
@@ -82,10 +83,36 @@ export function renderReader(el, opts = {}) {
   el.append(h('div', { id: 'rd-tools' }), h('div', { id: 'rd-prog' }),
     h('div', { class: 'reader-main' },
       h('nav', { class: 'toc' + (state.tocOpen ? '' : ' collapsed'), id: 'rd-toc', 'aria-label': 'Mục lục' }),
-      h('div', { class: 'read-scroll', id: 'rd-scroll' }, h('div', { class: 'read-col', id: 'rd-col' }))));
+      h('div', { class: 'read-scroll', id: 'rd-scroll' }, h('div', { class: 'read-col', id: 'rd-col' }),
+        h('div', { class: 'follow-wrap' }, h('button', { id: 'rd-follow', class: 'follow-btn', type: 'button', hidden: true, onclick: () => { detached = false; markActive(state.activePara, true); } }, icon('headphones', 15), 'Về đoạn đang đọc')))));
   paintTools(); paintToc(); paintProgress();
+  detached = false;
+  bindUserScroll($('#rd-scroll'));
   paintChapter(opts.scrollTo ?? visiblePara, false, true);
 }
+
+/** Nút tai nghe ở góc trên bên phải của một đoạn: bấm để nghe từ đoạn này. */
+function listenBtn(i, sd) {
+  const b = h('button', { class: 'para-listen', type: 'button', title: 'Nghe đoạn này', 'aria-label': 'Nghe đoạn này', dataset: { i, side: sd },
+    onclick: (e) => { e.stopPropagation(); detached = false; listenParagraph(i, sd); } });
+  paintListen(b, listenState());
+  return b;
+}
+function paintListen(b, ls) {
+  const i = Number(b.dataset.i);
+  const here = ls.active && ls.chapter === state.chapter && ls.index === i && (state.mode !== 'bilingual' || ls.side === b.dataset.side);
+  const now = here && ls.playing;
+  b.classList.toggle('on', here);
+  b.setAttribute('aria-pressed', String(here));
+  const label = now ? 'Tạm dừng' : here ? 'Tiếp tục nghe' : 'Nghe đoạn này';
+  b.title = label; b.setAttribute('aria-label', label);
+  const want = now ? 'pause' : 'headphones';
+  if (b.dataset.ico !== want) { b.replaceChildren(icon(want, now ? 14 : 16)); b.dataset.ico = want; }
+}
+on('player-state', (ls) => {
+  document.querySelectorAll('.para-listen').forEach((b) => paintListen(b, ls));
+  $('#btn-listen')?.classList.toggle('on', isPlayerOpen());
+});
 
 function busyTranslating() { return chapterBusy || (state.translating && state.translating.bookId === state.book?.id); }
 
@@ -116,7 +143,7 @@ function paintTools() {
       h('button', { class: 'btn btn-icon', title: 'Giảm cỡ chữ', 'aria-label': 'Giảm cỡ chữ', onclick: () => fontStep(-1) }, h('span', { style: { fontSize: '13px', fontWeight: 600 } }, 'A-')),
       h('button', { class: 'btn btn-icon', title: 'Tăng cỡ chữ', 'aria-label': 'Tăng cỡ chữ', onclick: () => fontStep(1) }, h('span', { style: { fontSize: '17px', fontWeight: 600 } }, 'A+')),
       themeButton()),
-    h('button', { class: 'btn' + (isPlayerOpen() ? ' on' : ''), title: 'Sách nói', onclick: () => { togglePlayer(); paintTools(); } }, icon('headphones'), 'Nghe'),
+    h('button', { id: 'btn-listen', class: 'btn' + (isPlayerOpen() ? ' on' : ''), title: 'Sách nói', onclick: () => { togglePlayer(); paintTools(); } }, icon('headphones'), 'Nghe'),
     h('button', { class: 'btn', onclick: () => openExportDialog(b.id, b.title) }, icon('download'), 'Xuất…'),
     dm,
     h('button', { class: 'btn btn-icon', title: 'Cài đặt', 'aria-label': 'Cài đặt', onclick: () => emit('goto', { view: 'settings' }) }, icon('gear'))));
@@ -179,11 +206,11 @@ function paintChapter(scrollTo = 0, toTop = false, instant = false) {
   orig.forEach((p, i) => {
     if (state.mode === 'bilingual' && anyTr) {
       kids.push(h('div', { class: 'bi' },
-        h('p', { class: 'para', dataset: { i }, lang: originalLang() }, p),
-        tr[i] ? h('p', { class: 'para trans', dataset: { i }, lang: targetLang() }, tr[i]) : null));
+        h('p', { class: 'para', dataset: { i }, lang: originalLang() }, p, listenBtn(i, 'orig')),
+        tr[i] ? h('p', { class: 'para trans', dataset: { i }, lang: targetLang() }, tr[i], listenBtn(i, 'trans')) : null));
     } else {
       const text = wantTr && tr[i] ? tr[i] : p;
-      kids.push(h('p', { class: 'para', dataset: { i }, lang: wantTr && tr[i] ? targetLang() : originalLang() }, text));
+      kids.push(h('p', { class: 'para', dataset: { i }, lang: wantTr && tr[i] ? targetLang() : originalLang() }, text, listenBtn(i, wantTr && tr[i] ? 'trans' : 'orig')));
     }
   });
   kids.push(h('div', { class: 'chapter-nav' },
@@ -222,9 +249,33 @@ function markActive(i, scroll = true) {
   col.querySelectorAll('.para.active').forEach((p) => p.classList.remove('active'));
   const els = col.querySelectorAll(`.para[data-i="${i}"]`);
   els.forEach((p) => p.classList.add('active'));
-  if (scroll && els[0]) els[0].scrollIntoView({ block: 'center', behavior: 'smooth' });
+  if (scroll && els[0]) {
+    if (detached) updateFollow();
+    else els[0].scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }
+  updateFollow();
 }
-on('active-para', ({ index }) => { if (state.view === 'reader') markActive(index); });
+/** Nút "Về đoạn đang đọc": chỉ hiện khi đang nghe, người dùng tự cuộn đi và đoạn đang đọc nằm ngoài khung nhìn. */
+function updateFollow() {
+  const btn = $('#rd-follow'); const sc = $('#rd-scroll');
+  if (!btn || !sc) return;
+  const el = state.activePara >= 0 ? $(`#rd-col .para.active`) : null;
+  let off = false;
+  if (el && detached) { const r = el.getBoundingClientRect(); const s = sc.getBoundingClientRect(); off = r.bottom < s.top || r.top > s.bottom; if (!off) detached = false; }
+  btn.hidden = !(el && detached && off);
+}
+function bindUserScroll(sc) {
+  const mark = () => { if (isPlayerOpen() && state.activePara >= 0) { detached = true; updateFollow(); } };
+  ['wheel', 'touchmove'].forEach((ev) => sc.addEventListener(ev, mark, { passive: true }));
+  sc.addEventListener('pointerdown', (e) => { if (e.target === sc) mark(); });   // kéo thanh cuộn
+  sc.addEventListener('keydown', (e) => { if (['PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown'].includes(e.key)) mark(); });
+  sc.addEventListener('scroll', () => { if (detached) updateFollow(); }, { passive: true });
+}
+on('active-para', ({ index, user }) => {
+  if (state.view !== 'reader') return;
+  if (user) detached = false;
+  markActive(index);
+});
 
 // ---------- dịch ----------
 export async function translateCurrent() {

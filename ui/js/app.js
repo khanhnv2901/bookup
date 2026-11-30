@@ -6,7 +6,7 @@ import { renderLibrary, setupDrop, addFile, importPaths } from './library.js';
 import { setupUpdates } from './updates.js';
 import { renderReader, openBook, leaveReader, setupTranslateEvents, stepChapter } from './reader.js';
 import { renderSettings } from './settings.js';
-import { setupPlayerEvents, paint as paintPlayer, stopPlayback, playPause, isPlayerOpen } from './player.js';
+import { setupPlayerEvents, paint as paintPlayer, stopPlayback, playPause, isPlayerOpen, seekBy, skipNext, skipPrev } from './player.js';
 import { setupDisguise, toggleBoss, cycleSkin, exitSkin, isSkinActive } from './disguise.js';
 import { toastError, isTyping, $ } from './util.js';
 import { initComponents } from './components.js';
@@ -60,7 +60,10 @@ function onKey(e) {
   if (e.key === 'Escape' && skin) { e.preventDefault(); exitSkin(); return; }
   if (isTyping(e) || modalOpen() || e.ctrlKey || e.metaKey || e.altKey) return;
   if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && (skin || state.view === 'reader') && state.book) {
-    e.preventDefault(); stepChapter(e.key === 'ArrowRight' ? 1 : -1); return;
+    const dir = e.key === 'ArrowRight' ? 1 : -1;
+    // Trình phát đang mở: ←/→ lùi/tới 10 giây, Shift+←/→ đoạn trước/sau; ngoài ra giữ nguyên: chuyển chương.
+    if (!skin && isPlayerOpen()) { e.preventDefault(); if (e.shiftKey) (dir > 0 ? skipNext : skipPrev)(); else seekBy(dir * 10); return; }
+    e.preventDefault(); stepChapter(dir); return;
   }
   if (e.key === ' ' && (skin || (state.view === 'reader' && isPlayerOpen()))) {
     const tag = e.target.tagName;

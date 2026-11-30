@@ -74,10 +74,10 @@ export const langNative = (c) => LANGS.find(([k]) => k === c)?.[1] || String(c |
 export const langVi = (c) => LANGS.find(([k]) => k === c)?.[2] || `ngôn ngữ ${String(c || '').toUpperCase()}`;
 
 /** Văn bản + ngôn ngữ + giọng cho TTS của đoạn i, theo chế độ đang xem. `voice` rỗng = backend chọn theo `lang`. */
-export function ttsItem(ci, i) {
+export function ttsItem(ci, i, side) {
   const o = chapterOriginal(ci)[i];
   const t = chapterTranslated(ci)[i];
-  const translated = state.mode !== 'original' && !!t;
+  const translated = state.mode !== 'original' && !!t && side !== 'orig';  // side 'orig': ép đọc bản gốc (khối gốc ở chế độ song ngữ)
   const lang = translated ? targetLang() : originalLang();
   return {
     text: translated ? t : o,
