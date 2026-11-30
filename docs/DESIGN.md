@@ -158,6 +158,7 @@ struct Book {
     format: String,          // pdf|epub|docx|txt|md|html|image|images
     imported_at: String,     // RFC3339
     ocr_pages: usize,        // số trang đã OCR
+    web: Option<WebSource>,  // sách nhập từ link (format = "web"); sách cũ không có trường này (#[serde(default)])
     language: Option<String>, // ISO 639-1, đoán lúc nhập bằng `whatlang`; sách cũ được tính lại khi mở (docs/TTS-Kokoro.md §3)
     chapters: Vec<Chapter>,
 }
@@ -360,6 +361,15 @@ export::suggested_file_name(&Book, format_id) -> String
 
 Chưa dịch mà chọn `translated`/`bilingual` → lỗi "Sách chưa được dịch". Định dạng thường xem §8.1, ngụy trang xem §8.2.
 
+### 6.6 Đọc từ link (`web/`)
+
+Thiết kế và quyết định đầy đủ: [WEB-IMPORT.md](WEB-IMPORT.md). Tóm tắt:
+
+- `web::fetch` (HTTP lịch sự: UA trung thực, giãn cách, robots.txt, chặn mạng nội bộ), `web::extract` (bộ chuyển `sites/*.toml` → `dom_smoothie`), `web::clean`, `web::chain` (chương sau, mục lục, cập nhật).
+- API: `web::preview`, `web::import` (`Mode::Single | Chain | Toc`), `web::update`, `web::import_html` / `append_html` (HTML do người dùng tự mở trong cửa sổ web).
+- `Book.web: Option<WebSource>` lưu link gốc, URL từng chương, `next_url`, `toc_url`; `Library::find_web_book` để dán lại cùng link thì mở lại cuốn cũ.
+- Không vượt CAPTCHA/Cloudflare/tường phí: gặp chặn thì báo và đề nghị "Mở trang trong app", nơi người dùng tự xem trang.
+
 ---
 
 ## 7. Ứng dụng Tauri (`src-tauri`)
@@ -435,6 +445,12 @@ Tất cả trả `Result<T, String>` (thông điệp lỗi tiếng Việt, đọ
 | `install_update` | – | `()` | Tải + cài bản mới + khởi động lại; tiến độ qua event `update-progress` |
 | `skip_update_version` | `version` | `()` | "Bỏ qua bản này": không tự báo lại đúng bản đó |
 | `translate_text` | `text`, `source?`, `lang?` | `string` | **Bổ sung bởi S2** cho nút "Thử dịch" ở Cài đặt (§9.2.5): dịch một câu bằng translator hiện hành (UI đã `save_settings` ngay trước đó). Hợp đồng gốc không có command nào dịch văn bản tự do. |
+| `web_preview` | `url` | `WebPreview` + `existing_id?` | "Đọc từ link" (docs/WEB-IMPORT.md). Bị chặn / không trích được: `blocked` có chữ và `can_open_in_app = true` |
+| `web_import` | `url`, `mode` (`single`\|`chain`\|`toc`), `max?`, `from?`, `to?` | `{ meta: BookMeta, notice?, existing, added }` | Tiến độ qua `import-progress` (`stage: "web"`). Link đã có trong thư viện → trả cuốn đó (`existing = true`). Dừng/lỗi giữa chừng vẫn giữ chương đã lấy (`notice`). Lỗi mà "Mở trang trong app" giúp được mang tiền tố `web-blocked:` |
+| `web_update` | `id`, `max?` | như `web_import` | Lấy chương mới của truyện nhiều chương |
+| `web_cancel` | – | `()` | Dừng tác vụ web đang chạy |
+| `web_open_window` | `url`, `bookId?` | `()` | Mở cửa sổ "Mở trang trong app" (WEB-IMPORT §6) |
+| `web_window_hide` | `hidden` | `()` | Boss key ẩn/hiện cửa sổ web |
 
 ### 7.4 Sự kiện (Rust → JS, `window.__TAURI__.event.listen`)
 
@@ -446,6 +462,7 @@ Tất cả trả `Result<T, String>` (thông điệp lỗi tiếng Việt, đọ
 | `audiobook-progress` | `{ bookId, chapter, total, message }` |
 | `audiobook-done` | `{ bookId, ok, path?, error? }` |
 | `file-dropped` | `{ paths: string[] }` |
+| `web-captured` | `{ meta, added, notice?, kind, created }` — cửa sổ "Mở trang trong app" vừa lấy xong một trang (gửi tới cửa sổ chính) |
 | `component-progress` | `{ id, phase ("manifest"\|"download"\|"verify"\|"extract"\|"model"), downloaded, total, percent (0–100), speedBps, etaSecs? }` |
 | `component-done` | `{ id, ok, error?, cancelled }` |
 | `open-files` | `{ paths: string[] }` — file được mở từ ngoài ("Mở bằng BookUp", tham số dòng lệnh, macOS Finder, bản thứ hai của app). UI xử lý như `file-dropped` (nhập rồi mở sách). File đến trước khi UI sẵn sàng được giữ lại; lấy bằng `take_pending_open_files` |
@@ -590,6 +607,8 @@ Dùng `clap` (derive). Thư viện mặc định giống app (`Library::default_
 
 ```
 bookup import <file|folder>                    # in BookMeta
+bookup import-url <url> [--chain N | --toc | --from A --to B | --preview]   # Đọc từ link
+bookup update-url <id> [--max N]               # lấy chương mới của sách web
 bookup list
 bookup show <id> [--chapter N]                 # in chương ra stdout
 bookup translate <id> [--chapter N] [--provider google|claude|openai] [--to en|vi|...]   # mặc định: đích của sách

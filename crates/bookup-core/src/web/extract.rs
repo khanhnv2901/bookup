@@ -156,7 +156,12 @@ pub fn parse_page(html: &str, url: &Url) -> Page {
     // --- metadata ---
     let ld = json_ld(&doc);
     let site_name = meta_content(&doc, "og:site_name");
-    let h1 = text_of(&doc, "h1");
+    // Tiêu đề chương: tiêu đề đầu tiên (h1/h2) nằm trong phần nội dung chính; không có thì h1 đầu tiên của trang
+    // (nhiều trang có h1 tên sách ở thanh trên, còn tiêu đề chương là h2).
+    let h1 = ["article", "main", "[role=main]", "#content"]
+        .iter()
+        .find_map(|scope| text_of(&doc, &format!("{scope} h1, {scope} h2")))
+        .or_else(|| text_of(&doc, "h1"));
     let html_title = text_of(&doc, "title");
     let og_title = meta_content(&doc, "og:title");
     let title_raw = og_title.clone().or(h1.clone()).or(html_title.clone()).unwrap_or_default();
@@ -200,9 +205,23 @@ pub fn parse_page(html: &str, url: &Url) -> Page {
     page.toc_links = toc;
     page.toc_next_page = toc_next;
     page.toc_page = chain::find_toc_page(&doc, url, site);
+    // Trang chương của truyện (có chương sau / mục lục) mà bộ chuyển không cho tên truyện: lấy từ `<title>` ("Chương - Tên truyện | Trang").
+    if site.and_then(|s| s.book_title.as_ref()).is_none() && (page.next_url.is_some() || page.toc_page.is_some()) {
+        if let (Some(c), Some(ht)) = (page.chapter_title.clone(), html_title.as_deref()) {
+            if ht.contains(c.as_str()) && ht != c {
+                let rest = book_title_from(ht, &c);
+                if rest != ht {
+                    page.title = strip_site_suffix(&rest, page.site_name.as_deref());
+                }
+            }
+        }
+    }
     if let Some(sel) = site.and_then(|s| s.epub.as_deref()) {
         if let Some(s) = select_in(&doc, sel) {
-            page.epub_url = url.join(&s.first().attr_or("href", "")).ok();
+            // Ưu tiên bản không ảnh (nhỏ hơn nhiều; BookUp chỉ giữ chữ), không có thì lấy link đầu tiên.
+            let hrefs: Vec<String> = s.nodes().iter().map(|n| n.attr_or("href", "").to_string()).collect();
+            let pick = hrefs.iter().find(|h| h.contains("noimages")).or(hrefs.first());
+            page.epub_url = pick.and_then(|h| url.join(h).ok());
         }
     }
     if let Some(sel) = site.and_then(|s| s.origin_link.as_deref()) {

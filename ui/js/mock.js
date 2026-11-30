@@ -491,6 +491,8 @@ const WEB_PARAS = [
 ];
 async function webPreview(url) {
   await sleep(700);
+  // Dùng khi chụp màn hình / thử bằng dữ liệu thật: gán window.__MOCK_WEB_PREVIEW__ = <JSON từ `bookup import-url --preview`>.
+  if (typeof window !== 'undefined' && window.__MOCK_WEB_PREVIEW__) return { existing_id: null, ...window.__MOCK_WEB_PREVIEW__ };
   const u = String(url);
   const base = { url: u, kind: 'article', title: '', site: null, author: null, lang: 'vi', first_chapter_title: null, paragraphs_preview: [], has_next: false, toc_count: null, toc_more: false, is_toc: false, epub: false, blocked: null, can_open_in_app: false, existing_id: null };
   for (const [id, b] of books) if (b.web && b.web.url === u) base.existing_id = id;

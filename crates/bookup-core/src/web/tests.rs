@@ -125,7 +125,7 @@ fn gutenberg_epub_link() {
     assert_eq!(p.site_adapter.as_deref(), Some("gutenberg"));
     assert_eq!(p.title, "The Test Book");
     assert_eq!(p.author.as_deref(), Some("Anon"));
-    assert!(p.epub_url.as_ref().is_some_and(|e| e.path().ends_with(".epub.noimages") || e.path().ends_with(".epub3.images")));
+    assert_eq!(p.epub_url.as_ref().map(|e| e.path()), Some("/ebooks/77.epub.noimages"));
 }
 
 #[test]
