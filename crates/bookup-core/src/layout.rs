@@ -22,11 +22,15 @@ pub struct LayoutLine {
     pub h: f32,
     /// Độ tin cậy 0–1 nếu engine có.
     pub conf: Option<f32>,
+    /// Dòng bắt đầu bằng ký hiệu liệt kê đứng riêng: vị trí x nơi chữ của mục bắt đầu (dòng tiếp theo của mục thụt đúng chỗ này).
+    pub hang: Option<f32>,
+    /// Dòng là một hàng của bảng (các ô đã gộp lại, thứ tự trái → phải).
+    pub table: bool,
 }
 
 impl LayoutLine {
     pub fn new(text: impl Into<String>, x: f32, y: f32, w: f32, h: f32) -> Self {
-        Self { text: text.into(), x, y, w, h, conf: None }
+        Self { text: text.into(), x, y, w, h, conf: None, hang: None, table: false }
     }
     fn right(&self) -> f32 {
         self.x + self.w
@@ -255,11 +259,35 @@ fn strip_page_furniture(pages: &[PageLayout]) -> Vec<Vec<LayoutLine>> {
         .collect()
 }
 
-/// Lớp chữ có sẵn của một số PDF (Internet Archive…) tách từng từ thành một "dòng". Ghép các từ nằm sát nhau
-/// trên cùng một hàng (khoảng cách nhỏ hơn một chiều cao chữ) trước khi dò cột, kẻo khe giữa các từ bị nhận
-/// nhầm là khe giữa hai cột. Khe giữa hai cột thật rộng hơn nhiều nên không bị ghép.
+/// Ký hiệu đầu dòng liệt kê (một mình hoặc đứng riêng thành một mảnh chữ như PDF xuất từ Word).
+const BULLETS: &str = "•◦▪▫●○■□‣⁃∙·";
+
+/// Mảnh chữ chỉ là ký hiệu liệt kê: "•", "-", "–", "1.", "a)", "(2)".
+fn is_marker_token(t: &str) -> bool {
+    static NUM: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\(?(\d{1,3}|[A-Za-z]|[ivxIVX]{1,4})[.)]$").unwrap());
+    let mut it = t.chars();
+    match (it.next(), it.next()) {
+        (Some(c), None) => BULLETS.contains(c) || "-–—*+".contains(c),
+        _ => NUM.is_match(t),
+    }
+}
+
+fn union_line(p: &LayoutLine, l: &LayoutLine, text: String, hang: Option<f32>) -> LayoutLine {
+    let (x0, y0) = (p.x.min(l.x), p.y.min(l.y));
+    let (x1, y1) = (p.right().max(l.right()), p.bottom().max(l.bottom()));
+    LayoutLine { text, x: x0, y: y0, w: x1 - x0, h: y1 - y0, conf: None, hang, table: false }
+}
+
+/// Lớp chữ có sẵn của một số PDF (Internet Archive, Word…) tách từng từ / từng ô thành một "dòng". Ghép các từ nằm
+/// sát nhau trên cùng một hàng (khoảng cách nhỏ hơn một chiều cao chữ) trước khi dò cột, kẻo khe giữa các từ bị
+/// nhận nhầm là khe giữa hai cột. Khe giữa hai cột thật rộng hơn nhiều nên không bị ghép. Kết quả sắp theo hàng
+/// (trên xuống dưới) rồi theo x (trái sang phải) — đây là thứ tự đọc cho trang một cột.
+///
+/// - Ký hiệu đầu dòng đứng riêng ("•" rồi chữ cách xa) được ghép vào chữ kèm `hang` = vị trí x bắt đầu chữ.
+/// - Hàng có ≥ 3 mảnh cách xa nhau, ở trang có ≥ 2 hàng như vậy, là hàng của bảng: gộp thành một dòng `table`.
 fn join_words(lines: &[LayoutLine]) -> Vec<LayoutLine> {
     let cy = |l: &LayoutLine| l.y + l.h / 2.0;
+    let body = percentile(&lines.iter().filter(|l| alpha_count(&l.text) >= 2).map(|l| l.h).collect::<Vec<_>>(), 0.5, 10.0);
     let mut sorted: Vec<&LayoutLine> = lines.iter().collect();
     sorted.sort_by(|a, b| cy(a).partial_cmp(&cy(b)).unwrap_or(std::cmp::Ordering::Equal));
     // Gom thành hàng theo toạ độ y trung bình của hàng (chữ nghiêng nhẹ vẫn cùng một hàng).
@@ -267,7 +295,7 @@ fn join_words(lines: &[LayoutLine]) -> Vec<LayoutLine> {
     for l in sorted {
         if let Some(r) = rows.last_mut() {
             let mean = r.iter().map(|x| cy(x)).sum::<f32>() / r.len() as f32;
-            let h = r.iter().map(|x| x.h).fold(f32::MAX, f32::min).min(l.h).max(1.0);
+            let h = r.iter().map(|x| x.h).fold(0.0f32, f32::max).max(l.h).max(1.0);
             if (cy(l) - mean).abs() <= 0.5 * h {
                 r.push(l);
                 continue;
@@ -275,25 +303,51 @@ fn join_words(lines: &[LayoutLine]) -> Vec<LayoutLine> {
         }
         rows.push(vec![l]);
     }
-    let mut out = Vec::new();
+    let mut row_frags: Vec<Vec<LayoutLine>> = Vec::new();
     for mut r in rows {
         r.sort_by(|a, b| a.x.partial_cmp(&b.x).unwrap_or(std::cmp::Ordering::Equal));
+        let mut frags: Vec<LayoutLine> = Vec::new();
         let mut cur: Option<LayoutLine> = None;
         for l in r {
             cur = match cur.take() {
+                Some(p)
+                    if p.hang.is_none()
+                        && is_marker_token(p.text.trim())
+                        && l.x - p.right() >= 0.0
+                        && l.x - p.right() < 3.0 * body =>
+                {
+                    let hang = Some(l.x);
+                    Some(union_line(&p, l, format!("{} {}", p.text, l.text), hang))
+                }
                 Some(p) if l.x - p.right() < p.h.min(l.h).max(1.0) => {
-                    let (x0, y0) = (p.x.min(l.x), p.y.min(l.y));
-                    let (x1, y1) = (p.right().max(l.right()), p.bottom().max(l.bottom()));
-                    Some(LayoutLine { text: format!("{} {}", p.text, l.text), x: x0, y: y0, w: x1 - x0, h: y1 - y0, conf: None })
+                    Some(union_line(&p, l, format!("{} {}", p.text, l.text), p.hang))
                 }
                 Some(p) => {
-                    out.push(p);
+                    frags.push(p);
                     Some(l.clone())
                 }
                 None => Some(l.clone()),
             };
         }
-        out.extend(cur);
+        frags.extend(cur);
+        row_frags.push(frags);
+    }
+    let is_table = row_frags.iter().filter(|f| f.len() >= 3).count() >= 2;
+    let mut out = Vec::new();
+    for frags in row_frags {
+        if is_table && frags.len() >= 3 {
+            let mut it = frags.iter();
+            if let Some(first) = it.next() {
+                let mut row = first.clone();
+                for f in it {
+                    row = union_line(&row, f, format!("{} {}", row.text, f.text), None);
+                }
+                row.table = true;
+                out.push(row);
+            }
+        } else {
+            out.extend(frags);
+        }
     }
     out
 }
@@ -345,12 +399,8 @@ fn find_gutter(lines: &[LayoutLine], width: f32) -> Option<(f32, f32)> {
 /// Sắp dòng theo thứ tự đọc: trên xuống dưới; trang hai cột thì hết cột trái rồi mới tới cột phải
 /// (dòng vắt ngang chia trang thành các đoạn, mỗi đoạn đọc cột trái trước).
 fn reading_order(lines: &[LayoutLine], width: f32) -> Vec<(LayoutLine, Col)> {
-    let mut by_y: Vec<LayoutLine> = lines.to_vec();
-    by_y.sort_by(|a, b| {
-        a.y.partial_cmp(&b.y)
-            .unwrap_or(std::cmp::Ordering::Equal)
-            .then(a.x.partial_cmp(&b.x).unwrap_or(std::cmp::Ordering::Equal))
-    });
+    // `lines` đã theo hàng rồi tới x (xem `join_words`): giữ nguyên để các ô cùng hàng không bị đảo theo chênh lệch y nhỏ.
+    let by_y: Vec<LayoutLine> = lines.to_vec();
     let Some((g0, g1)) = find_gutter(lines, width) else {
         return by_y.into_iter().map(|l| (l, 0)).collect();
     };
@@ -387,7 +437,8 @@ fn merge_row_fragments(ordered: &mut Vec<(LayoutLine, Col)>, body_h: f32) {
                 let (a, b) = if left_is_p { (p.text.clone(), l.text.clone()) } else { (l.text.clone(), p.text.clone()) };
                 let (x0, y0) = (p.x.min(l.x), p.y.min(l.y));
                 let (x1, y1) = (p.right().max(l.right()), p.bottom().max(l.bottom()));
-                *p = LayoutLine { text: format!("{a} {b}"), x: x0, y: y0, w: x1 - x0, h: y1 - y0, conf: None };
+                let (hang, table) = (if left_is_p { p.hang } else { l.hang }, p.table || l.table);
+                *p = LayoutLine { text: format!("{a} {b}"), x: x0, y: y0, w: x1 - x0, h: y1 - y0, conf: None, hang, table };
                 continue;
             }
         }
@@ -417,7 +468,10 @@ struct PageMetrics {
 fn metrics(ordered: &[(LayoutLine, Col)], body_h: f32) -> PageMetrics {
     let mut gaps = Vec::new();
     for w in ordered.windows(2) {
-        if w[0].1 == w[1].1 {
+        // Chỉ tính khoảng cách giữa các dòng cỡ thân bài: khối mã/chú thích cỡ nhỏ có dòng sít nhau hơn nhiều và sẽ kéo
+        // ngưỡng "khoảng trống giữa hai đoạn" xuống thấp, khiến mọi dòng thân bài bị cắt thành đoạn riêng.
+        let body_like = |l: &LayoutLine| l.h >= 0.85 * body_h && l.h <= 1.4 * body_h;
+        if w[0].1 == w[1].1 && body_like(&w[0].0) && body_like(&w[1].0) {
             let g = w[1].0.y - w[0].0.bottom();
             if g > -body_h && g < body_h * 3.0 {
                 gaps.push(g.max(0.0));
@@ -443,6 +497,27 @@ fn metrics(ordered: &[(LayoutLine, Col)], body_h: f32) -> PageMetrics {
     }
 }
 
+/// Dòng chỉ gồm chấm dẫn và số trang ("2.1. Phạm vi ........ 4"): dòng của trang mục lục.
+static LEADER_LINE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?:\.\s*){4,}\s*(?:\d{1,4}|[ivxlcIVXLC]{1,6})\s*$|…{2,}\s*\d{1,4}\s*$").unwrap());
+
+/// Tiêu đề của trang mục lục.
+static TOC_TITLE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)^\s*(mục\s+lục|nội\s+dung|danh\s+mục|contents|table\s+of\s+contents)\s*$").unwrap());
+
+/// Tiêu đề đánh số ("1. Mục tiêu", "2.1. Phạm vi", "I. Chung", "A. Phụ lục").
+static NUM_HEADING: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^(?:\d{1,2}(?:\.\d{1,2}){0,3}\.?|[IVXLC]{1,5}\.|[A-Z]\.)\s+\S").unwrap());
+
+/// Mục liệt kê đánh số hoặc chữ ("1. …", "a) …", "(2) …").
+static NUM_ITEM: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\(?(?:\d{1,3}|[a-z]|[ivx]{1,4})[.)]\s+\S").unwrap());
+
+/// Dòng bắt đầu bằng ký hiệu gạch đầu dòng (•, ◦…) dính liền chữ ("• Cung cấp…").
+fn starts_with_bullet(t: &str) -> bool {
+    let mut it = t.chars();
+    it.next().is_some_and(|c| BULLETS.contains(c)) && it.next().is_none_or(char::is_whitespace)
+}
+
 fn ends_sentence(s: &str) -> bool {
     s.trim_end().ends_with(['.', '!', '?', '…', '。', '！', '？', '"', '”', '’', '»', ')', ':'])
 }
@@ -457,6 +532,10 @@ struct Builder {
     prev_col: Option<Col>,
     prev_was_heading: bool,
     prev_bottom: f32,
+    /// Mục liệt kê đang dựng: x nơi chữ của mục bắt đầu; dòng thụt đúng chỗ này là phần tiếp của mục.
+    item_hang: Option<f32>,
+    /// Dòng trước (đang thuộc `cur`) dài gần hết bề rộng chữ.
+    prev_full: bool,
 }
 
 impl Builder {
@@ -494,6 +573,8 @@ pub fn build_blocks(pages: &[PageLayout], first_page: usize) -> Vec<Block> {
         prev_col: None,
         prev_was_heading: false,
         prev_bottom: 0.0,
+        item_hang: None,
+        prev_full: false,
     };
 
     for (pi, (page, lines)) in pages.iter().zip(&kept).enumerate() {
@@ -503,7 +584,13 @@ pub fn build_blocks(pages: &[PageLayout], first_page: usize) -> Vec<Block> {
         let page_no = first_page + pi;
         let hs: Vec<f32> = lines.iter().filter(|l| alpha_count(&l.text) >= 3).map(|l| l.h).collect();
         let body_h = if hs.len() >= 8 || doc_ratio <= 0.0 { percentile(&hs, 0.5, 20.0) } else { doc_ratio * page.width };
-        let joined = join_words(lines);
+        let mut joined = join_words(lines);
+        // Trang mục lục: bỏ dòng "tiêu đề ..... số trang"; trang gần như chỉ có chúng thì bỏ luôn tiêu đề "MỤC LỤC".
+        let before = joined.len();
+        joined.retain(|l| !LEADER_LINE.is_match(l.text.trim()));
+        if before - joined.len() >= 3 {
+            joined.retain(|l| !TOC_TITLE.is_match(&l.text));
+        }
         let mut ordered = reading_order(&joined, page.width);
         merge_row_fragments(&mut ordered, body_h);
         drop_stray_numerals(&mut ordered, page);
@@ -522,6 +609,7 @@ pub fn build_blocks(pages: &[PageLayout], first_page: usize) -> Vec<Block> {
         // Trang mới: dòng đầu coi như bắt đầu sau khoảng trống, trừ khi nó nối đoạn từ trang trước.
         b.prev_col = None;
         b.prev_was_heading = false;
+        b.item_hang = None;
 
         for i in 0..n {
             let (line, col) = (&ordered[i].0, ordered[i].1);
@@ -594,6 +682,7 @@ pub fn build_blocks(pages: &[PageLayout], first_page: usize) -> Vec<Block> {
 
             if is_heading {
                 b.flush();
+                b.item_hang = None;
                 if b.prev_was_heading
                     && b.blocks.last().is_some_and(|k| k.kind == BlockKind::Heading)
                     && (continues_heading || gap_above.is_some_and(|g| g < m.body_h * 1.2))
@@ -610,10 +699,83 @@ pub fn build_blocks(pages: &[PageLayout], first_page: usize) -> Vec<Block> {
                 continue;
             }
 
-            let gap_break = gap_above.is_some_and(|g| g > big_gap);
+            // Hàng của bảng: một đoạn riêng, không dính vào đoạn trước/sau.
+            if line.table {
+                b.flush();
+                b.item_hang = None;
+                b.blocks.push(Block { kind: BlockKind::Paragraph, text: text::clean(trimmed), page: page_no });
+                b.prev_was_heading = false;
+                b.prev_col = Some(col);
+                b.prev_bottom = line.bottom();
+                continue;
+            }
+            // Tiêu đề mục đánh số ("1. Mục tiêu tài liệu", "2.1. Phạm vi bao gồm") hoặc dòng ngắn cỡ chữ lớn hơn thân bài,
+            // không dấu câu cuối: đoạn riêng (không phải tiêu đề chương), dòng sau bắt đầu đoạn mới.
+            let section_title = same_col_next
+                && letters
+                && words <= 12
+                && chars <= 90
+                && !terminal
+                && line.w < text_w * 0.8
+                && !starts_with_bullet(trimmed)
+                && line.hang.is_none()
+                && (NUM_HEADING.is_match(trimmed) || (words <= 10 && line.h >= m.body_h * 1.08));
+            if section_title {
+                b.flush();
+                b.item_hang = None;
+                b.blocks.push(Block { kind: BlockKind::Paragraph, text: text::clean(trimmed), page: page_no });
+                b.prev_was_heading = false;
+                b.prev_col = Some(col);
+                b.prev_bottom = line.bottom();
+                continue;
+            }
+
+            // Mục liệt kê: ký hiệu đầu dòng luôn mở đoạn mới; dòng tiếp theo thụt đúng chỗ chữ của mục thì nối vào mục
+            // (thay vì bị coi là đoạn thụt đầu dòng); dòng lùi hẳn ra lề thì hết mục.
+            let bullet = line.hang.is_some() || starts_with_bullet(trimmed);
+            let numbered_item = !bullet && NUM_ITEM.is_match(trimmed) && (b.prev_short_end || ends_sentence(&b.cur) || indented);
+            let mut item_end = false;
+            let mut continues_item = false;
+            if !bullet {
+                if let Some(h) = b.item_hang {
+                    if same_col_prev && !gap_above.is_some_and(|g| g > big_gap) {
+                        if (line.x - h).abs() <= m.body_h {
+                            continues_item = true;
+                        } else if line.x < h - m.body_h {
+                            item_end = true;
+                        }
+                    } else {
+                        item_end = true;
+                    }
+                }
+            }
+            if bullet {
+                b.item_hang = Some(line.hang.unwrap_or(line.x + 1.5 * m.body_h));
+            } else if item_end || numbered_item {
+                b.item_hang = None;
+            }
+
+            // Khoảng trống giữa hai đoạn phải lớn hơn cả mức "điển hình của trang" lẫn khoảng cách dòng thông thường của
+            // chính cỡ chữ này (trang nhiều khối mã nhỏ kéo mức điển hình xuống thấp).
+            let line_floor = if same_col_prev { 1.15 * line.h.min(ordered[i - 1].0.h) } else { 0.0 };
+            let gap_break = gap_above.is_some_and(|g| g > big_gap.max(line_floor));
             let after_heading = b.prev_was_heading;
             let col_changed = b.prev_col.is_some_and(|pc| pc != col);
-            let brk = !b.cur.is_empty() && (gap_break || indented || b.prev_short_end || (after_heading && !col_changed));
+            // Đầu trang mới mà đoạn trước chưa hết câu (không kết thúc bằng dấu câu): nối tiếp, kể cả khi dòng đầu trang
+            // có vẻ thụt đầu dòng.
+            let joins_across_page = i == 0 && !b.cur.is_empty() && !ends_sentence(&b.cur) && !bullet && !numbered_item;
+            // Khối thụt cả lề (hộp ghi chú, trích dẫn): dòng trước dài hết cỡ mà chưa hết câu thì dòng thụt này là phần tiếp,
+            // không phải đoạn mới.
+            let block_indent = b.prev_full && !ends_sentence(&b.cur) && !col_changed;
+            let indented_para = indented && !continues_item && !joins_across_page && !block_indent;
+            let brk = !b.cur.is_empty()
+                && (gap_break
+                    || indented_para
+                    || bullet
+                    || numbered_item
+                    || item_end
+                    || b.prev_short_end
+                    || (after_heading && !col_changed));
             if brk || (after_heading && !b.cur.is_empty()) {
                 b.flush();
             }
@@ -622,6 +784,7 @@ pub fn build_blocks(pages: &[PageLayout], first_page: usize) -> Vec<Block> {
             }
             text::append_line(&mut b.cur, trimmed);
             b.prev_short_end = (line.right() - m.margin[c]) < 0.75 * text_w && ends_sentence(trimmed);
+            b.prev_full = (line.right() - m.margin[c]) >= 0.85 * text_w;
             b.prev_was_heading = false;
             b.prev_col = Some(col);
             b.prev_bottom = line.bottom();
@@ -1015,11 +1178,16 @@ fn promote_markers(blocks: &[Block]) -> Option<Vec<Block>> {
             None
         }
     };
-    // Trang có ≥ 3 dấu hiệu là trang mục lục.
+    // Trang mục lục: có ≥ 3 dấu hiệu, hoặc nhắc "Chapter/Chương/Principle + số" từ 4 lần trở lên (các dòng mục lục có
+    // thể đã bị ghép lại với nhau), hoặc có tiêu đề "MỤC LỤC / CONTENTS".
+    static MENTION: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)(chapter|chương|principle)\s*[ivxlc0-9|]{1,6}").unwrap());
     let mut per_page: HashMap<usize, usize> = HashMap::new();
     for b in blocks {
-        if marker_of(b).is_some() {
-            *per_page.entry(b.page).or_default() += 1;
+        let n = usize::from(marker_of(b).is_some()).max(MENTION.find_iter(&b.text).count());
+        let toc_title = TOC_TITLE.is_match(&b.text);
+        if n > 0 || toc_title {
+            *per_page.entry(b.page).or_default() += if toc_title { 4 } else { n };
         }
     }
     let toc_page = |p: usize| per_page.get(&p).is_some_and(|n| *n >= 3);
@@ -1731,5 +1899,225 @@ mod tests {
         let texts: Vec<&str> = rows.iter().map(|l| l.text.as_str()).collect();
         assert!(texts.contains(&"Can You Get an MIT"), "{texts:?}");
         assert!(texts.contains(&"Education Without"), "{texts:?}");
+    }
+
+    // --- PDF chữ thường: gạch đầu dòng, tiêu đề đánh số, bảng, mục lục, nối đoạn qua trang -------------------------
+
+    /// Mục gạch đầu dòng kiểu Word: "•" là một mảnh chữ riêng (nhỏ, lệch y), chữ của mục bắt đầu ở x = `hang`.
+    fn bullet_item(y: f32, hang: f32, rows: &[&str]) -> Vec<LayoutLine> {
+        let mut v = vec![LayoutLine::new("•", hang - 40.0, y + 12.0, 10.0, 10.0)];
+        for (i, t) in rows.iter().enumerate() {
+            let last = i + 1 == rows.len();
+            let w = if last { 380.0 } else { MARGIN + FULL - hang };
+            v.push(LayoutLine::new(*t, hang, y + i as f32 * PITCH, w, LINE_H));
+        }
+        v
+    }
+
+    #[test]
+    fn dong_tiep_cua_gach_dau_dong_noi_vao_muc_va_tieu_de_danh_so_la_doan_rieng() {
+        let (mut p, y) = page_of(
+            &[&[
+                "Tài liệu này cung cấp hướng dẫn chi tiết về việc vận hành và cấu hình hệ thống",
+                "đã được xây dựng cho quản trị viên.",
+            ]],
+            300.0,
+            0.0,
+            0.0,
+        );
+        let mut lines = std::mem::take(&mut p.lines);
+        // Tiêu đề đánh số cao hơn thân bài một chút, đứng riêng, rồi tới đoạn thân bài.
+        let title = LayoutLine::new("1. Mục tiêu tài liệu", MARGIN, y + 30.0, 330.0, 34.0);
+        lines.push(title);
+        let (body, y2) = page_of(
+            &[&["Mục tiêu cụ thể của tài liệu này bao gồm các nội dung sau đây và còn nhiều hơn nữa", "được liệt kê bên dưới:"]],
+            y + 90.0,
+            0.0,
+            0.0,
+        );
+        lines.extend(body.lines);
+        let mut y = y2 + 20.0;
+        for rows in [
+            vec![
+                "Cung cấp cho quản trị viên hệ thống nền tảng kiến thức cần thiết để triển khai",
+                "cấu hình và vận hành OpenShift ACM.",
+            ],
+            vec![
+                "Hỗ trợ đội ngũ kỹ thuật hiểu rõ kiến trúc Hub và Spoke, cơ chế quản lý đa cụm và khả",
+                "năng áp dụng chính sách tập trung.",
+            ],
+            vec!["Định nghĩa các quy trình chuẩn cho các tác vụ thường gặp như import cụm, tạo cụm mới."],
+        ] {
+            lines.extend(bullet_item(y, 160.0, &rows));
+            y += rows.len() as f32 * PITCH + 12.0;
+        }
+        let page = PageLayout { width: W, height: H, lines };
+        let blocks = build_blocks(&[page], 0);
+        let texts: Vec<&str> = blocks.iter().map(|b| b.text.as_str()).collect();
+        assert_eq!(texts.len(), 6, "{texts:#?}");
+        assert!(texts[0].ends_with("quản trị viên."), "{texts:#?}");
+        assert_eq!(texts[1], "1. Mục tiêu tài liệu");
+        assert!(texts[2].starts_with("Mục tiêu cụ thể") && texts[2].ends_with("bên dưới:"), "{texts:#?}");
+        assert!(
+            texts[3].starts_with("• Cung cấp") && texts[3].ends_with("OpenShift ACM."),
+            "dòng tiếp phải nối vào bullet: {texts:#?}"
+        );
+        assert!(texts[4].starts_with("• Hỗ trợ") && texts[4].ends_with("chính sách tập trung."), "{texts:#?}");
+        assert!(texts[5].starts_with("• Định nghĩa"), "{texts:#?}");
+    }
+
+    #[test]
+    fn tieu_de_danh_so_nhieu_cap_va_dong_dai_ket_thuc_bang_cham_khong_nham() {
+        let (mut p, y) = page_of(
+            &[&["Đoạn dẫn nhập của tài liệu nói về nhiều điều khác nhau rất dài", "và kết thúc ở đây."]],
+            300.0,
+            0.0,
+            0.0,
+        );
+        p.lines.push(LayoutLine::new("2. Phạm vi tài liệu", MARGIN, y + 20.0, 300.0, 34.0));
+        p.lines.push(LayoutLine::new("2.1. Phạm vi bao gồm", MARGIN, y + 70.0, 320.0, 34.0));
+        // Mục danh sách đánh số: câu hoàn chỉnh kết thúc bằng dấu chấm, không phải tiêu đề.
+        p.lines.push(LayoutLine::new(
+            "6. Chọn tab MultiClusterHub rồi bấm Create MultiClusterHub.",
+            MARGIN,
+            y + 130.0,
+            600.0,
+            LINE_H,
+        ));
+        p.lines.push(LayoutLine::new(
+            "7. Nhập tên và bấm Create để hoàn tất việc khởi tạo đối tượng.",
+            MARGIN,
+            y + 170.0,
+            700.0,
+            LINE_H,
+        ));
+        let blocks = build_blocks(&[p], 0);
+        let texts: Vec<&str> = blocks.iter().map(|b| b.text.as_str()).collect();
+        assert_eq!(texts[1], "2. Phạm vi tài liệu", "{texts:#?}");
+        assert_eq!(texts[2], "2.1. Phạm vi bao gồm", "{texts:#?}");
+        assert_eq!(texts.len(), 5, "{texts:#?}");
+        assert!(texts[3].starts_with("6. Chọn tab") && texts[4].starts_with("7. Nhập tên"), "{texts:#?}");
+    }
+
+    #[test]
+    fn dong_cuoi_trang_chua_het_cau_noi_voi_dau_trang_sau_ke_ca_khi_dau_trang_thut_le() {
+        let (a, _) = page_of(
+            &[&["Thân bài của trang một nói về nhiều chuyện rất dài dòng và kéo mãi", "Cô ấy lấy một cái lọ xuống"]],
+            300.0,
+            INDENT,
+            0.0,
+        );
+        // Đầu trang sau trông như đoạn thụt đầu dòng (OCR/xuất PDF), nhưng câu ở trang trước chưa kết thúc.
+        let (b, _) = page_of(
+            &[&["về những chiếc kệ mà cô ấy với tới được từ chỗ đứng.", "Câu kế tiếp nằm ngay sau đó."]],
+            300.0,
+            INDENT,
+            0.0,
+        );
+        let blocks = build_blocks(&[a, b], 0);
+        assert_eq!(blocks.len(), 1, "{blocks:#?}");
+        assert!(blocks[0].text.contains("cái lọ xuống về những chiếc kệ"), "{blocks:#?}");
+
+        // Nếu trang trước đã hết câu thì đầu trang sau vẫn là đoạn mới.
+        let (a, _) = page_of(
+            &[&["Thân bài của trang một nói về nhiều chuyện rất dài dòng và kéo mãi", "Cô ấy lấy một cái lọ xuống."]],
+            300.0,
+            INDENT,
+            0.0,
+        );
+        let (b, _) = page_of(
+            &[&["Về những chiếc kệ mà cô ấy với tới được từ chỗ đứng.", "Câu kế tiếp nằm ngay sau đó."]],
+            300.0,
+            INDENT,
+            0.0,
+        );
+        assert_eq!(build_blocks(&[a, b], 0).len(), 2);
+    }
+
+    fn cell(text: &str, x: f32, y: f32) -> LayoutLine {
+        LayoutLine::new(text, x, y, 12.0 * text.chars().count() as f32 * 0.6, 22.0)
+    }
+
+    #[test]
+    fn hang_cua_bang_giu_thu_tu_trai_sang_phai_va_khong_dinh_voi_dong_sau() {
+        let mut lines = Vec::new();
+        // Hàng tiêu đề: y lệch nhẹ ngược chiều x (như file Word xuất ra) — không được đảo thứ tự cột.
+        for (t, x, y) in [
+            ("Phiên bản", 100.0, 400.4),
+            ("Ngày", 300.0, 400.3),
+            ("Người thực hiện", 500.0, 400.2),
+            ("Mô tả thay đổi", 700.0, 399.9),
+        ] {
+            lines.push(cell(t, x, y));
+        }
+        for (t, x) in [("1.0", 100.0), ("04/2026", 300.0), ("Quản trị", 500.0), ("Khởi tạo tài liệu", 700.0)] {
+            lines.push(cell(t, x, 450.0));
+        }
+        let (body, _) =
+            page_of(&[&["Đoạn văn thường nằm ngay sau bảng và dài đủ để tính là thân bài", "kết thúc ở đây."]], 120.0, 0.0, 0.0);
+        let (more, _) =
+            page_of(&[&["Một đoạn nữa ở phía dưới bảng để có thêm dữ liệu cho lề trang", "kết thúc ở đây."]], 560.0, 0.0, 0.0);
+        lines.extend(body.lines);
+        lines.extend(more.lines);
+        let blocks = build_blocks(&[PageLayout { width: W, height: H, lines }], 0);
+        let texts: Vec<&str> = blocks.iter().map(|b| b.text.as_str()).collect();
+        assert!(texts.contains(&"Phiên bản Ngày Người thực hiện Mô tả thay đổi"), "{texts:#?}");
+        assert!(texts.contains(&"1.0 04/2026 Quản trị Khởi tạo tài liệu"), "{texts:#?}");
+        assert!(
+            !texts.iter().any(|t| t.contains("kết thúc ở đây. Một đoạn nữa") || t.contains("Khởi tạo tài liệu Một")),
+            "{texts:#?}"
+        );
+    }
+
+    #[test]
+    fn trang_muc_luc_co_dau_cham_dan_bi_bo() {
+        let toc = PageLayout {
+            width: W,
+            height: H,
+            lines: vec![
+                LayoutLine::new("MỤC LỤC", 400.0, 120.0, 200.0, 40.0),
+                LayoutLine::new("I. Thông tin chung .......................... 4", MARGIN, 300.0, 700.0, LINE_H),
+                LayoutLine::new("1. Mục tiêu tài liệu ..................... 4", MARGIN, 340.0, 650.0, LINE_H),
+                LayoutLine::new("II. Quản lý cụm ................ 6", MARGIN, 380.0, 600.0, LINE_H),
+                LayoutLine::new("2. Khởi tạo cụm . . . . . . . . . 9", MARGIN, 420.0, 600.0, LINE_H),
+            ],
+        };
+        let (body, _) =
+            page_of(&[&["Nội dung thật của tài liệu bắt đầu từ trang này và dài đủ", "kết thúc ở đây."]], 300.0, INDENT, 0.0);
+        let blocks = build_blocks(&[toc, body], 0);
+        assert_eq!(blocks.len(), 1, "{blocks:#?}");
+        assert!(blocks[0].text.starts_with("Nội dung thật"));
+    }
+
+    #[test]
+    fn hop_ghi_chu_thut_ca_le_la_mot_doan_khong_bi_cat_moi_dong() {
+        let (mut p, y) = page_of(
+            &[&["Đoạn thân bài ở lề trái nói về nhiều điều khác nhau và kéo dài cả dòng", "rồi kết thúc ở đây."]],
+            300.0,
+            0.0,
+            0.0,
+        );
+        // Hộp ghi chú: mọi dòng thụt cùng một khoảng, dòng đầu dài hết cỡ, chưa hết câu.
+        p.lines.push(LayoutLine::new(
+            "Lưu ý: Token service account cần có quyền cluster-admin hoặc ít",
+            MARGIN + 60.0,
+            y + 30.0,
+            740.0,
+            LINE_H,
+        ));
+        p.lines.push(LayoutLine::new(
+            "nhất là quyền tạo namespace và deployment trong namespace open-cluster",
+            MARGIN + 60.0,
+            y + 70.0,
+            740.0,
+            LINE_H,
+        ));
+        p.lines.push(LayoutLine::new("management-agent.", MARGIN + 60.0, y + 110.0, 200.0, LINE_H));
+        let blocks = build_blocks(&[p], 0);
+        assert_eq!(blocks.len(), 2, "{blocks:#?}");
+        assert!(
+            blocks[1].text.starts_with("Lưu ý:") && blocks[1].text.ends_with("open-cluster management-agent."),
+            "{blocks:#?}"
+        );
     }
 }

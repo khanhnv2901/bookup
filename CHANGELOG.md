@@ -21,6 +21,7 @@ Ghi chú của mục khớp với phiên bản được dùng làm nội dung Re
 - Cài đặt giọng: `tts_voice` / `tts_voice_original` thành `tts_voices` theo ngôn ngữ (tự di trú).
 
 ### Sửa
+- **PDF chữ thường xuống dòng sai**: gạch đầu dòng không còn bị cắt mỗi dòng một đoạn (dòng tiếp thụt đúng chỗ chữ của mục thì nối vào mục); tiêu đề đánh số ("1. Mục tiêu", "2.1. Phạm vi") và dòng ngắn cỡ lớn là đoạn riêng; hàng của bảng giữ thứ tự trái → phải và không dính vào dòng sau; trang mục lục có chấm dẫn bị bỏ; hộp ghi chú thụt cả lề thành một đoạn; đoạn cuối trang chưa hết câu nối với đầu trang sau; trang nhiều khối mã nhỏ không còn cắt thân bài thành từng dòng.
 - **PDF scan có lớp chữ OCR sẵn (Internet Archive…)**: không còn tách thành hàng trăm chương rác. Bỏ header/footer chạy (tên chương, tên sách, số trang, kể cả số La Mã và lỗi OCR vài ký tự); ghép các từ rời cùng hàng trước khi dò cột; bỏ khối chữ vô nghĩa ở bìa/tay gấp bìa; nhận mẫu "CHAPTER/PRINCIPLE/PART/CHƯƠNG/PHẦN + số" làm tiêu đề chương (gộp tên chương, sửa số La Mã sai, bỏ trang mục lục); OCR lại trang có lớp chữ quá tệ nếu có engine; hết lặp chữ cái đầu từ ("I h have", "of a all").
 - Giọng Windows được chọn đúng theo tên (David, Zira, Mark… nghe khác nhau).
 - Sửa chữ "null" hiện trong một số hộp thoại và tiêu đề "Cần tải voice-vieneu".
