@@ -1,7 +1,7 @@
 // Màn hình Thư viện + hộp tiến độ nhập + hộp thoại Xuất.
 import { api } from './api.js';
 import { state, emit, langVi } from './state.js';
-import { h, clear, icon, toast, toastError, errMsg, splitError, copyText, confirmBox, fmtNum, hash, $ } from './util.js';
+import { h, clear, icon, toast, toastError, errMsg, splitError, copyText, confirmBox, fmtNum, hash, store, debounce, isTyping, $ } from './util.js';
 import { topbar } from './chrome.js';
 import { openExportDialog } from './exportdlg.js';
 import { installDialog, installManyDialog, needOcrPack, OCR_ID } from './components.js';
@@ -50,10 +50,135 @@ function paint() {
         h('button', { class: 'btn', onclick: addFolder }, icon('folder'), 'Thêm thư mục ảnh'))));
     return;
   }
-  const grid = h('div', { class: 'grid' });
-  state.books.forEach((b) => grid.append(card(b)));
-  body.append(grid);
+  body.append(toolbar());
+  body.append(h('div', { id: 'lib-results' }));
+  paintResults();
 }
+
+// ---------- tìm / lọc / sắp xếp ----------
+const FILTERS = [
+  ['all', 'Tất cả', () => true],
+  ['reading', 'Đang đọc', (b) => b.status === 'reading'],
+  ['new', 'Chưa đọc', (b) => b.status === 'new'],
+  ['done', 'Đã xong', (b) => b.status === 'done'],
+  ['translated', 'Có bản dịch', (b) => b.m.translations.some(([, p]) => p > 0)],
+  ['web', 'Sách web', (b) => !!b.m.web],
+  ['ocr', 'Có OCR', (b) => b.m.ocr_pages > 0],
+];
+const SORTS = [
+  ['recent', 'Mở gần đây', (a, c) => c.used - a.used || c.added - a.added],
+  ['added', 'Thêm gần đây', (a, c) => c.added - a.added],
+  ['title', 'Tên A–Z', (a, c) => a.m.title.localeCompare(c.m.title, 'vi', { sensitivity: 'base' })],
+  ['progress', 'Tiến độ', (a, c) => c.pct - a.pct || c.used - a.used],
+];
+const pick = (key, list, def) => { const v = store.get(key, def); return list.some(([k]) => k === v) ? v : def; };
+let query = '';
+let fFilter = pick('lib.filter', FILTERS, 'all');
+let fSort = pick('lib.sort', SORTS, 'recent');
+let fView = store.get('lib.view', 'grid') === 'list' ? 'list' : 'grid';
+
+/** Bỏ dấu + hạ chữ thường để so khớp tiếng Việt ("Nguyen" khớp "Nguyễn", "dem" khớp "Đêm"). */
+export function fold(s) {
+  return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/gi, 'd').toLowerCase();
+}
+
+// Dữ liệu dẫn xuất tính một lần mỗi lần tải danh sách (không tính lại mỗi lần gõ phím).
+let vms = [];
+let vmsFor = null;
+function viewModels() {
+  if (vmsFor === state.books) return vms;
+  vmsFor = state.books;
+  vms = state.books.map((m) => {
+    const r = readInfo(m);
+    return {
+      m, pct: r.pct, status: r.done ? 'done' : r.pct > 0 ? 'reading' : 'new',
+      hay: fold(`${m.title} ${m.author || ''}`),
+      used: Date.parse(m.progress?.opened_at || m.progress?.updated_at || '') || Date.parse(m.imported_at) || 0,
+      added: Date.parse(m.imported_at) || 0,
+    };
+  });
+  return vms;
+}
+
+function toolbar() {
+  const all = viewModels();
+  const input = h('input', { type: 'search', id: 'lib-search', class: 'lib-search-input', placeholder: 'Tìm theo tên sách hoặc tác giả', 'aria-label': 'Tìm sách theo tên hoặc tác giả', autocomplete: 'off', spellcheck: 'false', value: query });
+  const apply = debounce(() => { query = input.value; paintResults(); }, 120);
+  input.addEventListener('input', apply);
+  input.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    e.stopPropagation();
+    if (input.value) { input.value = ''; apply.flush(); } else input.blur();
+  });
+  const chips = h('div', { class: 'chips', role: 'group', 'aria-label': 'Lọc sách' });
+  for (const [key, label, fn] of FILTERS) {
+    const n = all.filter(fn).length;
+    chips.append(h('button', { class: 'chip', type: 'button', 'aria-pressed': String(key === fFilter), 'data-filter': key, onclick: () => {
+      fFilter = key; store.set('lib.filter', key);
+      chips.querySelectorAll('.chip').forEach((c) => c.setAttribute('aria-pressed', String(c.dataset.filter === key)));
+      paintResults();
+    } }, label, h('span', { class: 'n' }, String(n))));
+  }
+  const sel = h('select', { class: 'lib-sort', 'aria-label': 'Sắp xếp sách', onchange: (e) => { fSort = e.target.value; store.set('lib.sort', fSort); paintResults(); } },
+    SORTS.map(([k, label]) => h('option', { value: k, selected: k === fSort }, label)));
+  const viewBtn = (key, ic, label) => h('button', { class: 'btn btn-icon', type: 'button', title: label, 'aria-label': label, 'aria-pressed': String(fView === key), 'data-view': key, onclick: () => {
+    fView = key; store.set('lib.view', key);
+    viewSeg.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === key)));
+    paintResults();
+  } }, icon(ic));
+  const viewSeg = h('div', { class: 'seg lib-view', role: 'group', 'aria-label': 'Kiểu hiển thị' }, viewBtn('grid', 'grid', 'Xem dạng lưới'), viewBtn('list', 'list', 'Xem dạng danh sách gọn'));
+  return h('div', { class: 'lib-toolbar' },
+    h('div', { class: 'lib-search' }, icon('search', 16), input),
+    chips,
+    h('div', { class: 'lib-tools' }, sel, viewSeg),
+    h('div', { class: 'lib-count', id: 'lib-count', role: 'status', 'aria-live': 'polite' }));
+}
+
+function filtered() {
+  const f = FILTERS.find(([k]) => k === fFilter)[2];
+  const sorter = SORTS.find(([k]) => k === fSort)[2];
+  const terms = fold(query).split(/\s+/).filter(Boolean);
+  return viewModels().filter((b) => f(b) && terms.every((t) => b.hay.includes(t))).sort(sorter);
+}
+
+function paintResults() {
+  const host = $('#lib-results');
+  if (!host || state.view !== 'library') return;
+  const list = filtered();
+  const total = state.books.length;
+  const count = $('#lib-count');
+  if (count) count.textContent = list.length === total ? `${total} cuốn` : `${list.length}/${total} cuốn`;
+  clear(host);
+  if (!list.length) {
+    const searching = query.trim() || fFilter !== 'all';
+    host.append(h('div', { class: 'empty small' },
+      h('h2', null, 'Không có sách nào phù hợp'),
+      h('div', null, query.trim() ? `Không tìm thấy "${query.trim()}"${fFilter !== 'all' ? ' trong mục đang lọc' : ''}. Thử bỏ dấu, gõ ít chữ hơn, hoặc đổi bộ lọc.` : 'Chưa có sách nào trong mục này.'),
+      searching ? h('div', { class: 'row' }, h('button', { class: 'btn', onclick: clearFilters }, 'Xóa tìm kiếm và bộ lọc')) : null));
+    return;
+  }
+  const grid = h('div', { class: `grid${fView === 'list' ? ' is-list' : ''}` });
+  list.forEach((v) => grid.append(card(v.m)));
+  host.append(grid);
+}
+
+function clearFilters() {
+  query = ''; fFilter = 'all'; store.set('lib.filter', 'all');
+  paint();
+  $('#lib-search')?.focus();
+}
+
+// `/` hoặc Ctrl+F: nhảy tới ô tìm khi đang ở Thư viện.
+document.addEventListener('keydown', (e) => {
+  if (state.view !== 'library' || e.altKey || e.defaultPrevented) return;
+  const slash = e.key === '/' && !e.ctrlKey && !e.metaKey && !isTyping(e);
+  const find = (e.ctrlKey || e.metaKey) && !e.shiftKey && (e.key === 'f' || e.key === 'F');
+  if (!slash && !find) return;
+  const input = $('#lib-search');
+  if (!input || input.offsetParent === null || document.querySelector('#modals')?.firstChild) return;
+  e.preventDefault();
+  input.focus(); input.select();
+});
 
 /** Sách mở gần nhất mà chưa đọc xong (cần có lịch sử mở/đọc). */
 function lastOpened() {
