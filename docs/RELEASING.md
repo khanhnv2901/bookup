@@ -51,7 +51,8 @@ gh workflow run ci.yml -R khanhnv2901/bookup-release -f source_ref=main
 
 1. Sửa `[workspace.package] version` trong `Cargo.toml`, chạy `node scripts/sync-version.mjs`, thêm mục `## [x.y.z]` vào `CHANGELOG.md`.
 2. Commit, `git tag vx.y.z`, push nhánh và tag lên repo `bookup`.
-3. Chạy `release.yml` với `source_ref=vx.y.z`; kiểm tra Release nháp (bộ cài + `latest.json`) rồi bấm **Publish**. Updater và trang tải lấy bản "latest" đã publish.
+3. Chạy `release.yml` với `source_ref=vx.y.z`; kiểm tra Release nháp (bộ cài + `latest.json`) rồi bấm **Publish**, và đảm bảo ô **Set as the latest release** được tick (bản beta/prerelease không thể là Latest). Updater đọc `releases/latest/download/latest.json` nên Latest phải là bản app.
+   - Release `components` luôn bị đặt `--latest=false` bởi `components.yml`; nếu thấy nó thành Latest (vd tạo tay), sửa bằng `gh release edit components -R khanhnv2901/bookup-release --latest=false`, rồi đặt bản app làm Latest.
 4. Khi đổi gói thành phần: chạy `components.yml`. Khi đổi trang tải: chạy `pages.yml`.
 
 ## Quy tắc bảo mật workflow
