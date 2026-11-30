@@ -104,10 +104,15 @@ pub struct BookPrefs {
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Progress {
     pub chapter: usize,
     pub paragraph: usize,
     pub updated_at: String,
+    /// Lần cuối mở/rời sách (RFC 3339). Trống ở dữ liệu cũ → dùng `updated_at`.
+    pub opened_at: String,
+    /// Lần cuối dùng sách theo cách nào: "read" | "listen". Trống = không rõ.
+    pub mode: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -132,6 +137,12 @@ pub struct BookMeta {
     /// lang -> % đã dịch
     pub translations: Vec<(String, u8)>,
     pub progress: Option<Progress>,
+    /// Số đoạn của từng chương (tính từ nội dung sách, để tính % đã đọc chính xác).
+    #[serde(default)]
+    pub chapter_paragraphs: Vec<usize>,
+    /// Ảnh bìa: `Some(true)` đã có `cover.jpg`; `Some(false)` không có/không lấy được; `None` chưa thử.
+    #[serde(default)]
+    pub cover: Option<bool>,
 }
 
 /// Phần thông tin web hiển thị trên thẻ sách.

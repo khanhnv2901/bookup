@@ -10,6 +10,7 @@
 
 pub mod cli_ai;
 pub mod components;
+pub mod cover;
 pub mod export;
 pub mod import;
 pub mod layout;
