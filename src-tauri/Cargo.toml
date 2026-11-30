@@ -18,7 +18,8 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 bookup-core = { path = "../crates/bookup-core" }
-tauri = { version = "2", features = [] }
+# unstable: cửa sổ nhiều webview (thanh BookUp + trang web) cho "Mở trang trong app".
+tauri = { version = "2", features = ["unstable"] }
 tauri-plugin-dialog = "2"
 anyhow.workspace = true
 serde.workspace = true

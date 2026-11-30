@@ -5,6 +5,7 @@ mod open_files;
 mod state;
 mod updater;
 mod web_cmds;
+mod web_window;
 
 use serde::Serialize;
 use tauri::{DragDropEvent, Emitter, Manager, RunEvent, WindowEvent};
@@ -95,6 +96,10 @@ pub fn run() {
             web_cmds::web_import,
             web_cmds::web_update,
             web_cmds::web_cancel,
+            web_window::web_open_window,
+            web_window::web_capture,
+            web_window::web_window_close,
+            web_window::web_window_hide,
             open_files::take_pending_open_files,
             updater::check_update,
             updater::install_update,

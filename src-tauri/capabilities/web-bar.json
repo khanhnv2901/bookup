@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "web-bar",
+  "description": "Thanh BookUp của cửa sổ 'Mở trang trong app' (nội dung cục bộ). Trang web từ xa KHÔNG có capability nào.",
+  "webviews": ["web-bar"],
+  "permissions": ["core:event:default"]
+}

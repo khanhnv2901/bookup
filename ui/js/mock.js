@@ -355,6 +355,7 @@ export async function invoke(cmd, args = {}) {
     case 'web_preview': return webPreview(args.url);
     case 'web_import': return webImport(args);
     case 'web_update': return webUpdate(args.id);
+    case 'web_window_hide': return null;
     case 'web_cancel': webCancelFlag = true; return null;
     case 'web_open_window': return webOpenWindow(args);
     case 'get_book': {

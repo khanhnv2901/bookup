@@ -58,6 +58,8 @@ export const api = {
   webCancel: () => call('web_cancel'),
   /** Mở cửa sổ "Mở trang trong app" (dự phòng khi trang chặn). bookId: thêm chương vào cuốn đã có. */
   webOpenWindow: (url, bookId) => call('web_open_window', bookId ? { url, bookId } : { url }),
+  /** Ẩn/hiện cửa sổ "Mở trang trong app" (boss key). */
+  webWindowHide: (hidden) => call('web_window_hide', { hidden }),
   // ---- dịch ----
   getTranslation: (id, lang) => call('get_translation', lang ? { id, lang } : { id }),
   translateChapter: (id, chapter, lang) => call('translate_chapter', lang ? { id, chapter, lang } : { id, chapter }),

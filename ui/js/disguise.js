@@ -94,11 +94,13 @@ export function cycleSkin() {
 export function toggleBoss() {
   if (state.panic) {
     state.panic = false;
+    api.webWindowHide(false).catch(() => {});   // cửa sổ "Mở trang trong app" hiện lại
     if (fromNormal) { exitSkin(); return; }
     paint();
     return;
   }
   pausePlayback();
+  api.webWindowHide(true).catch(() => {});      // boss key cũng ẩn cửa sổ web (nếu đang mở)
   fromNormal = !current;
   if (!current) { current = byId(getPanicSkin()); state.skin = current.id; show(); }
   state.panic = true;

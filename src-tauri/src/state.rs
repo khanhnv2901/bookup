@@ -13,6 +13,8 @@ pub struct AppState {
     pub cancel_web: Arc<AtomicBool>,
     /// Đang có tác vụ "Đọc từ link" (chỉ một tại một thời điểm).
     pub web_busy: AtomicBool,
+    /// Cuốn sách mà cửa sổ web đang thêm chương vào (None = tạo sách mới ở lần lấy đầu).
+    pub web_target: Mutex<Option<String>>,
     pub vieneu: VieneuService,
     /// Đang cài môi trường VieNeu (chặn cài song song).
     pub vieneu_installing: AtomicBool,
@@ -39,6 +41,7 @@ impl AppState {
             cancel_audiobook: AtomicBool::new(false),
             cancel_web: Arc::new(AtomicBool::new(false)),
             web_busy: AtomicBool::new(false),
+            web_target: Mutex::new(None),
             vieneu,
             vieneu_installing: AtomicBool::new(false),
             components,
