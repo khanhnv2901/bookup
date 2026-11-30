@@ -45,6 +45,7 @@ export async function openBook(id, chapter, paragraph) {
     state.visiblePara = visiblePara;
     state.activePara = -1;
     state.translating = null;
+    state.bookmarks = await api.listBookmarks(id).catch(() => []);
     emit('goto', { view: 'reader', scrollTo: visiblePara });
   } catch (e) { toastError('Không mở được sách', e); }
 }
@@ -60,7 +61,7 @@ export async function goChapter(ci, opts = {}) {
   state.activePara = -1;
   saveProgress();
   emit('chapter-changed', { chapter: ci, paragraph: opts.paragraph || 0, fromPlayer: !!opts.fromPlayer });
-  if (state.view === 'reader') { paintToc(); paintChapter(opts.paragraph || 0, true); }
+  if (state.view === 'reader') { paintToc(); paintChapter(opts.paragraph || 0, !opts.paragraph); }
 }
 
 export function stepChapter(d) { return goChapter(state.chapter + d); }
@@ -290,14 +291,78 @@ function syncTools() {
 const paintTools = syncTools;
 const paintProgress = syncTrans;
 
+let tocTab = 'toc';   // 'toc' | 'marks'
+
+const isMarked = (ci, i) => state.bookmarks.some((b) => b.chapter === ci && b.paragraph === i);
+
 function paintToc() {
   const el = $('#rd-toc');
   if (!el) return;
-  el.replaceChildren(h('h3', null, 'Mục lục'), ...state.book.chapters.map((c, i) =>
-    h('a', { class: i === state.chapter ? 'cur' : '', role: 'button', tabindex: '0', onclick: () => goChapter(i), onkeydown: (e) => { if (e.key === 'Enter') goChapter(i); } },
-      h('span', { class: 'num' }, String(i + 1)), h('span', null, chapterTitle(i, state.mode === 'original' ? 'original' : 'translated')),
-      isChapterTranslated(i) ? h('span', { class: 'chk', title: 'Đã dịch' }, icon('check', 15)) : null)));
+  const nMarks = state.bookmarks.length;
+  const tab = (k, label) => h('button', { class: 'toc-tab' + (tocTab === k ? ' on' : ''), type: 'button', role: 'tab', id: `rd-tab-${k}`, 'aria-selected': String(tocTab === k), 'aria-controls': 'rd-toc-panel', tabindex: tocTab === k ? '0' : '-1',
+    onclick: () => { tocTab = k; paintToc(); $(`#rd-tab-${k}`)?.focus(); },
+    onkeydown: (e) => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); tocTab = tocTab === 'toc' ? 'marks' : 'toc'; paintToc(); $(`#rd-tab-${tocTab}`)?.focus(); } } }, label);
+  const tabs = h('div', { class: 'toc-tabs', role: 'tablist', 'aria-label': 'Mục lục và đánh dấu' }, tab('toc', 'Mục lục'), tab('marks', nMarks ? `Đánh dấu (${nMarks})` : 'Đánh dấu'));
+  const panel = h('div', { class: 'toc-panel', id: 'rd-toc-panel', role: 'tabpanel', 'aria-labelledby': `rd-tab-${tocTab}` });
+  if (tocTab === 'toc') {
+    panel.append(...state.book.chapters.map((c, i) =>
+      h('a', { class: i === state.chapter ? 'cur' : '', role: 'button', tabindex: '0', onclick: () => goChapter(i), onkeydown: (e) => { if (e.key === 'Enter') goChapter(i); } },
+        h('span', { class: 'num' }, String(i + 1)), h('span', null, chapterTitle(i, state.mode === 'original' ? 'original' : 'translated')),
+        isChapterTranslated(i) ? h('span', { class: 'chk', title: 'Đã dịch' }, icon('check', 15)) : null)));
+  } else if (!nMarks) {
+    panel.append(h('p', { class: 'toc-empty' }, 'Chưa có đánh dấu nào. Rê chuột vào một đoạn rồi bấm biểu tượng đánh dấu ở lề trái (hoặc Tab tới nó).'));
+  } else {
+    panel.append(...state.bookmarks.map((m) => h('div', { class: 'mark-item' },
+      h('button', { class: 'mark-go', type: 'button', onclick: () => jumpTo(m.chapter, m.paragraph) },
+        h('span', { class: 'mark-pos' }, `Chương ${m.chapter + 1} · đoạn ${m.paragraph + 1}`), h('span', { class: 'mark-snip' }, m.snippet || '(đoạn trống)')),
+      h('button', { class: 'btn btn-icon btn-sm btn-ghost', type: 'button', title: 'Xóa đánh dấu', 'aria-label': `Xóa đánh dấu chương ${m.chapter + 1}, đoạn ${m.paragraph + 1}`, onclick: () => toggleMark(m.paragraph, m.chapter) }, icon('x', 15)))),
+      h('button', { class: 'btn btn-sm mark-export', type: 'button', onclick: exportMarks }, icon('download', 15), 'Xuất danh sách (.md)'));
+  }
+  el.replaceChildren(tabs, panel);
   el.querySelector('a.cur')?.scrollIntoView({ block: 'nearest' });
+}
+
+/** Bấm 🔖 ở đoạn (hoặc xóa trong danh sách): bật/tắt đánh dấu, lưu theo sách. */
+async function toggleMark(i, ci = state.chapter) {
+  if (!state.book) return;
+  const id = state.book.id;
+  const orig = chapterOriginal(ci)[i] || '';
+  const text = state.mode !== 'original' ? (chapterTranslated(ci)[i] || orig) : orig;
+  try {
+    const list = await api.toggleBookmark(id, ci, i, text);
+    if (state.book?.id !== id) return;
+    state.bookmarks = list;
+    const marked = isMarked(ci, i);
+    if (ci === state.chapter) {
+      document.querySelectorAll(`#rd-col .para-mark[data-i="${i}"]`).forEach((b) => paintMark(b, marked));
+    }
+    paintToc();
+    toast(marked ? 'Đã đánh dấu đoạn này.' : 'Đã bỏ đánh dấu.', { kind: 'ok', ms: 1800 });
+  } catch (e) { toastError('Không lưu được đánh dấu', e); }
+}
+function paintMark(b, on) {
+  b.classList.toggle('on', on);
+  b.setAttribute('aria-pressed', String(on));
+  const t = on ? 'Bỏ đánh dấu đoạn này' : 'Đánh dấu đoạn này';
+  b.title = t; b.setAttribute('aria-label', t);
+}
+function markBtn(i) {
+  const b = h('button', { class: 'para-mark', type: 'button', dataset: { i }, onclick: (e) => { e.stopPropagation(); toggleMark(i); } }, icon('bookmark', 16));
+  paintMark(b, isMarked(state.chapter, i));
+  return b;
+}
+
+/** Nhảy tới một đoạn của một chương (từ danh sách đánh dấu): đổi chương nếu cần rồi cuộn tới và nháy nhẹ. */
+export function jumpTo(ci, pi) {
+  const go = () => {
+    const el = $(`#rd-col .para[data-i="${pi}"]`);
+    if (!el) return;
+    detached = true;
+    el.scrollIntoView({ block: 'center' });
+    el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1600);
+  };
+  if (ci !== state.chapter) goChapter(ci, { paragraph: pi });
+  requestAnimationFrame(go);
 }
 
 // ---------- tiến độ đang đọc (cả sách) ----------
@@ -364,11 +429,11 @@ function paintChapter(scrollTo = 0, toTop = false, instant = false) {
   orig.forEach((p, i) => {
     if (state.mode === 'bilingual' && anyTr) {
       kids.push(h('div', { class: 'bi' },
-        h('p', { class: 'para', dataset: { i }, lang: originalLang() }, p, listenBtn(i, 'orig')),
+        h('p', { class: 'para', dataset: { i }, lang: originalLang() }, p, listenBtn(i, 'orig'), markBtn(i)),
         tr[i] ? h('p', { class: 'para trans', dataset: { i }, lang: targetLang() }, tr[i], listenBtn(i, 'trans')) : null));
     } else {
       const text = wantTr && tr[i] ? tr[i] : p;
-      kids.push(h('p', { class: 'para', dataset: { i }, lang: wantTr && tr[i] ? targetLang() : originalLang() }, text, listenBtn(i, wantTr && tr[i] ? 'trans' : 'orig')));
+      kids.push(h('p', { class: 'para', dataset: { i }, lang: wantTr && tr[i] ? targetLang() : originalLang() }, text, listenBtn(i, wantTr && tr[i] ? 'trans' : 'orig'), markBtn(i)));
     }
   });
   kids.push(h('div', { class: 'chapter-nav' },
@@ -551,6 +616,14 @@ export function setupTranslateEvents() {
     else if (/hủy/i.test(d.error || '')) toast(splitError(d.error).human, { kind: 'info' });
     else toastError('Việc dịch đã dừng', d.error || 'Không rõ lỗi');
   });
+}
+
+async function exportMarks() {
+  if (!state.book) return;
+  try {
+    const path = await api.exportBookmarks(state.book.id);
+    if (path) toast('Đã lưu danh sách đánh dấu.', { kind: 'ok', ms: 8000, action: { label: 'Mở thư mục', run: () => api.revealPath(path).catch(() => {}) } });
+  } catch (e) { toastError('Không xuất được đánh dấu', e); }
 }
 
 export function leaveReader() {

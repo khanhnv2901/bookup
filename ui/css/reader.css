@@ -56,6 +56,7 @@
   .read-col.bi-cols:has(.bi) { max-width: calc(var(--rd-w, 740px) * 1.75); }
   .read-col.bi-cols .bi { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 40px; align-items: start; margin-bottom: 1.1em; }
   .read-col.bi-cols .bi .para { margin-bottom: 0; margin-left: -10px; margin-right: -10px; padding-right: 40px; }
+  .read-col.bi-cols .bi .para > .para-mark { left: 4px; }
   .read-col.bi-cols .bi .para.trans { margin-left: -13px; grid-column: 2; }
   .read-col.bi-cols .bi .para:not(.trans) { grid-column: 1; }
   /* nút tai nghe/đánh dấu nằm trong khối (không tràn sang cột bên cạnh) */
@@ -105,3 +106,27 @@ html[data-theme="dark"] { --hit: #5c4b14; --hit-cur: #6b4c0f; }
 .sel-err { color: var(--danger); font-size: 13px; }
 .sel-acts { display: flex; gap: 6px; justify-content: flex-end; }
 body:has(#skin-layer:not([hidden])) .sel-bubble { display: none !important; }
+
+/* ---------- đánh dấu trang ---------- */
+.para-mark { position: absolute; top: 4px; left: -36px; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50%; border: 1px solid transparent; background: transparent; color: var(--ink2); cursor: pointer; opacity: 0; transition: opacity .12s, background .12s; padding: 0; }
+.para { position: relative; }
+.para:hover > .para-mark, .para-mark:focus-visible, .para-mark.on { opacity: 1; }
+.para-mark:hover { background: var(--accent-soft); color: var(--accent); }
+.para-mark.on { color: var(--accent); }
+.para-mark.on svg { fill: currentColor; }
+@media (hover: none) { .para-mark { opacity: .4; } .para-mark.on { opacity: 1; } }
+.para.flash { animation: markflash 1.5s ease-out; }
+@keyframes markflash { 0%, 60% { background: var(--hl); } 100% { background: transparent; } }
+body:has(#skin-layer:not([hidden])) .para-mark { display: none !important; }
+.toc-tabs { display: flex; gap: 2px; padding: 0 2px 8px; border-bottom: 1px solid var(--line); margin-bottom: 6px; }
+.toc-tab { flex: 1; border: 0; background: none; padding: 7px 6px; border-radius: 8px; cursor: pointer; font-size: 13px; color: var(--ink2); white-space: nowrap; }
+.toc-tab:hover { background: var(--surface2); }
+.toc-tab.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.toc-empty { color: var(--ink2); font-size: 13px; padding: 8px 10px; margin: 0; }
+.mark-item { display: flex; align-items: flex-start; gap: 2px; border-radius: 8px; }
+.mark-item:hover { background: var(--surface2); }
+.mark-go { flex: 1; min-width: 0; text-align: left; border: 0; background: none; padding: 8px 10px; cursor: pointer; display: grid; gap: 2px; border-radius: 8px; }
+.mark-pos { font-size: 12px; color: var(--ink2); }
+.mark-snip { font-size: 13.5px; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.mark-item .btn { margin-top: 6px; flex: none; }
+.mark-export { margin: 10px 8px 4px; }
