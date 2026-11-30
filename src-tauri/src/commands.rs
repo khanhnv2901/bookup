@@ -1081,3 +1081,42 @@ pub fn reveal_path(path: String) -> Res<()> {
 pub fn set_window_title(window: WebviewWindow, title: String) -> Res<()> {
     window.set_title(&title).map_err(|e| format!("{e:#}"))
 }
+
+/// Bật/tắt toàn màn hình (ngụy trang). Trả về trạng thái toàn màn hình TRƯỚC khi đổi để UI khôi phục khi thoát skin.
+#[tauri::command]
+pub fn set_window_fullscreen(window: WebviewWindow, on: bool) -> Res<bool> {
+    let was = window.is_fullscreen().map_err(|e| format!("{e:#}"))?;
+    if was != on {
+        window.set_fullscreen(on).map_err(|e| format!("{e:#}"))?;
+    }
+    Ok(was)
+}
+
+/// Icon cửa sổ trung tính khi ngụy trang (tự vẽ: tờ giấy xám, không logo của hãng nào); `on = false` trả icon BookUp.
+#[tauri::command]
+pub fn set_window_disguise_icon(app: AppHandle, window: WebviewWindow, on: bool) -> Res<()> {
+    if on {
+        const N: u32 = 32;
+        let mut rgba = Vec::with_capacity((N * N * 4) as usize);
+        for y in 0..N {
+            for x in 0..N {
+                let in_page = (7..25).contains(&x) && (4..28).contains(&y);
+                let fold = x >= 19 && y <= 10 && (x - 19) + (10 - y) >= 6; // góc gập
+                let line = in_page && (14..24).contains(&y) && (y % 4 == 2) && (10..22).contains(&x);
+                let px: [u8; 4] = if !in_page || fold {
+                    [0, 0, 0, 0]
+                } else if line {
+                    [150, 156, 166, 255]
+                } else {
+                    [226, 229, 234, 255]
+                };
+                rgba.extend_from_slice(&px);
+            }
+        }
+        window.set_icon(tauri::image::Image::new_owned(rgba, N, N)).map_err(|e| format!("{e:#}"))
+    } else if let Some(icon) = app.default_window_icon() {
+        window.set_icon(icon.clone()).map_err(|e| format!("{e:#}"))
+    } else {
+        Ok(())
+    }
+}
