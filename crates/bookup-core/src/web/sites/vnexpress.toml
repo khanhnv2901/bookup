@@ -1,0 +1,8 @@
+name = "vnexpress"
+kind = "article"
+hosts = ["vnexpress.net"]
+content = "article.fck_detail"
+chapter_title = "h1.title-detail"
+summary = "p.description"
+author = ".fck_detail p[style*='text-align:right'] strong, p.Normal[style*='text-align:right'] strong"
+remove = ["table.tplCaption", "figure", ".box-tinlienquanv2", ".item_slide_show", "script", "style"]

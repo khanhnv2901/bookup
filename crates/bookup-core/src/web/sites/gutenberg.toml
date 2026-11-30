@@ -1,0 +1,6 @@
+name = "gutenberg"
+kind = "book"
+hosts = ["gutenberg.org"]
+book_title = "h1[itemprop=name]"
+author = "a[itemprop=creator]"
+epub = "a[href*='.epub3.images'], a[href*='.epub.images'], a[href*='.epub.noimages']"

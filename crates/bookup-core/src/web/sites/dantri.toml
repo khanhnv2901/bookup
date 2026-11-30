@@ -1,0 +1,7 @@
+name = "dantri"
+kind = "article"
+hosts = ["dantri.com.vn"]
+content = ".singular-content, .e-magazine__body"
+chapter_title = "h1.title-page, h1.e-magazine__title"
+summary = "h2.singular-sapo, .e-magazine__sapo"
+remove = ["figure", "table", ".related-news", "script", "style"]

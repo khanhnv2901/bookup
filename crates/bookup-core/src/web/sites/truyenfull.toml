@@ -1,0 +1,11 @@
+name = "truyenfull"
+kind = "serial"
+hosts = ["truyenfull.vn", "truyenfull.io", "truyenfull.com"]
+content = "#chapter-c"
+chapter_title = ".chapter-title"
+book_title = "a.truyen-title"
+author = "a[itemprop=author]"
+next = "#next_chap"
+toc_links = "#list-chapter .list-chapter a"
+toc_next_page = ".pagination li.active + li a"
+remove = [".ads-responsive", "div[style*='font-size: 0']", "script", "style"]

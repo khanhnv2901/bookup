@@ -23,6 +23,26 @@ pub struct Book {
     #[serde(default)]
     pub language: Option<String>,
     pub chapters: Vec<Chapter>,
+    /// Nguồn web (sách nhập từ link). Sách cũ không có trường này.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub web: Option<WebSource>,
+}
+
+/// Thông tin nguồn của sách nhập từ link (xem `docs/WEB-IMPORT.md`).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WebSource {
+    /// Link người dùng dán (đã chuẩn hoá).
+    pub url: String,
+    /// "article" | "serial"
+    pub kind: String,
+    pub site: Option<String>,
+    /// URL từng chương, cùng thứ tự với `Book::chapters`.
+    pub chapter_urls: Vec<String>,
+    /// Link chương sau chưa lấy (để "Cập nhật chương mới").
+    pub next_url: Option<String>,
+    pub toc_url: Option<String>,
+    pub fetched_at: String,
 }
 
 impl Book {
@@ -103,12 +123,24 @@ pub struct BookMeta {
     pub ocr_pages: usize,
     #[serde(default)]
     pub language: Option<String>,
+    /// Sách nhập từ link: tên trang, loại, còn chương để cập nhật không.
+    #[serde(default)]
+    pub web: Option<WebMeta>,
     /// Ngôn ngữ đích hiện hành của sách (lựa chọn riêng hoặc theo quy tắc mặc định).
     #[serde(default)]
     pub target_lang: String,
     /// lang -> % đã dịch
     pub translations: Vec<(String, u8)>,
     pub progress: Option<Progress>,
+}
+
+/// Phần thông tin web hiển thị trên thẻ sách.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WebMeta {
+    pub url: String,
+    pub kind: String,
+    pub site: Option<String>,
+    pub can_update: bool,
 }
 
 /// Nội dung muốn xuất / đọc.

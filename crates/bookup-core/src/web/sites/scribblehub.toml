@@ -1,0 +1,10 @@
+name = "scribblehub"
+kind = "serial"
+hosts = ["scribblehub.com"]
+content = "#chp_raw"
+chapter_title = ".chapter-title"
+book_title = ".c_series a, .wi_fic_title"
+author = ".auth_name_fic, .c_series + .auth_name"
+next = "a.btn-next"
+toc_links = "ol.toc_ol li a.toc_a"
+remove = ["script", "style", ".wi_news", ".chp_raw_ad"]
