@@ -10,6 +10,7 @@ export const state = {
   translation: null,      // Translation (lang đích) của sách đang đọc
   target: null,           // ngôn ngữ đích hiện hành của sách đang đọc (riêng từng cuốn)
   chapter: 0,
+  visiblePara: 0,         // đoạn đầu tiên đang thấy trong vùng đọc (trình phát mở từ đây khi chưa phát gì)
   activePara: -1,         // đoạn đang được đọc to (chỉ số trong chương)
   mode: store.get('mode', 'original'),     // original | translated | bilingual
   theme: store.get('theme', 'light'),      // light | sepia | dark

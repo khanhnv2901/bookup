@@ -7,7 +7,7 @@ import {
 import { h, clear, icon, toast, toastError, errMsg, splitError, debounce, store, $ } from './util.js';
 import { themeButton, disguiseMenu, skinList } from './chrome.js';
 import { openExportDialog } from './exportdlg.js';
-import { togglePlayer, isPlayerOpen, listenParagraph, listenState } from './player.js';
+import { togglePlayer, isPlayerOpen, closePlayer, listenParagraph, listenState } from './player.js';
 
 let host = null;
 let observer = null;
@@ -15,6 +15,8 @@ let visible = new Map();
 let visiblePara = 0;
 let chapterBusy = false;       // đang "Dịch chương này"
 let lastRefetch = 0;
+let renderedTr = [];           // đoạn nào của chương đang vẽ ra bản dịch (để cập nhật tại chỗ khi dịch cả sách)
+let renderedAny = false;       // lúc vẽ chương đã có ít nhất một đoạn dịch (bố cục song ngữ / không banner)
 let detached = false;          // người dùng đang tự cuộn: không kéo về đoạn đang đọc, hiện nút "Về đoạn đang đọc"
 
 const saveProgress = debounce(() => {
@@ -26,6 +28,7 @@ export function flushProgress() { saveProgress.flush(); }
 
 // ---------- mở sách ----------
 export async function openBook(id, chapter, paragraph) {
+  if (state.book && state.book.id !== id && isPlayerOpen()) closePlayer();   // đang nghe sách khác: dừng, không đọc nhầm sách mới
   try {
     const [book, meta] = await Promise.all([api.getBook(id), api.listBooks().catch(() => [])]);
     state.book = book;
@@ -34,6 +37,7 @@ export async function openBook(id, chapter, paragraph) {
     const prog = meta.find((m) => m.id === id)?.progress;
     state.chapter = clamp(chapter ?? prog?.chapter ?? 0);
     visiblePara = paragraph ?? (chapter == null ? prog?.paragraph : 0) ?? 0;
+    state.visiblePara = visiblePara;
     state.activePara = -1;
     state.translating = null;
     emit('goto', { view: 'reader', scrollTo: visiblePara });
@@ -47,7 +51,7 @@ export async function goChapter(ci, opts = {}) {
   ci = clamp(ci);
   if (ci === state.chapter && !opts.force) return;
   state.chapter = ci;
-  visiblePara = 0;
+  visiblePara = 0; state.visiblePara = 0;
   state.activePara = -1;
   saveProgress();
   emit('chapter-changed', { chapter: ci, paragraph: opts.paragraph || 0, fromPlayer: !!opts.fromPlayer });
@@ -217,6 +221,7 @@ function paintChapter(scrollTo = 0, toTop = false, instant = false) {
     h('button', { class: 'btn', disabled: ci === 0, onclick: () => stepChapter(-1) }, icon('back'), 'Chương trước'),
     h('button', { class: 'btn', disabled: ci >= total - 1, onclick: () => stepChapter(1) }, 'Chương sau', icon('next'))));
   col.replaceChildren(...kids);
+  renderedTr = orig.map((_, i) => !!tr[i]); renderedAny = anyTr;
 
   const sc = $('#rd-scroll');
   if (sc) {
@@ -229,6 +234,33 @@ function paintChapter(scrollTo = 0, toTop = false, instant = false) {
   if (state.activePara >= 0) markActive(state.activePara, false);
 }
 
+/** Dịch cả sách báo tiến độ liên tục: chỉ cập nhật những đoạn vừa có bản dịch, không vẽ lại cả chương (giữ vùng bôi đen và vị trí cuộn). */
+function patchChapter() {
+  const col = $('#rd-col');
+  if (!col || state.mode === 'original') return;
+  const ci = state.chapter; const tr = chapterTranslated(ci);
+  const changed = [];
+  chapterOriginal(ci).forEach((_, i) => { if (tr[i] && !renderedTr[i]) changed.push(i); });
+  if (!changed.length) return;
+  if (!renderedAny) { paintChapter(visiblePara); return; }   // đoạn dịch đầu tiên: bố cục đổi (bỏ banner), vẽ lại một lần
+  for (const i of changed) {
+    if (state.mode === 'bilingual') {
+      const bi = col.querySelectorAll('.bi')[i];
+      if (!bi || bi.querySelector('.trans')) continue;
+      const p = h('p', { class: 'para trans' + (state.activePara === i ? ' active' : ''), dataset: { i }, lang: targetLang() }, tr[i], listenBtn(i, 'trans'));
+      bi.append(p);
+    } else {
+      const p = col.querySelector(`.para[data-i="${i}"]`);
+      if (!p) continue;
+      const node = [...p.childNodes].find((n) => n.nodeType === 3);
+      if (node) node.nodeValue = tr[i]; else p.prepend(tr[i]);
+      p.lang = targetLang();
+      const b = p.querySelector('.para-listen'); if (b) { b.dataset.side = 'trans'; paintListen(b, listenState()); }
+    }
+    renderedTr[i] = true;
+  }
+}
+
 function setupObserver() {
   observer?.disconnect();
   visible = new Map();
@@ -237,7 +269,7 @@ function setupObserver() {
   observer = new IntersectionObserver((entries) => {
     for (const e of entries) visible.set(Number(e.target.dataset.i), e.isIntersecting);
     const first = [...visible.entries()].filter(([, v]) => v).map(([i]) => i).sort((a, b) => a - b)[0];
-    if (first != null && first !== visiblePara) { visiblePara = first; saveProgress(); }
+    if (first != null && first !== visiblePara) { visiblePara = first; state.visiblePara = first; saveProgress(); }
   }, { root: sc, threshold: 0.01 });
   sc.querySelectorAll('.para:not(.trans)').forEach((p) => observer.observe(p));
 }
@@ -318,7 +350,7 @@ async function refetchTranslation() {
   try {
     state.translation = await api.getTranslation(state.book.id, state.target);
     lastRefetch = Date.now();
-    if (state.view === 'reader') { paintToc(); paintChapter(visiblePara); }
+    if (state.view === 'reader') { paintToc(); patchChapter(); }
     emit('translation-updated', {});
   } catch { /* bỏ qua; lần sau thử lại */ }
 }

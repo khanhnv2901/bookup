@@ -71,3 +71,19 @@
 
 /* Ngụy trang: lớp phủ skin che toàn bộ; thêm chốt chặn để không bao giờ lộ trình phát hay nút tai nghe */
 body:has(#skin-layer:not([hidden])) #player-host, body:has(#skin-layer:not([hidden])) .para-listen { display: none !important; }
+
+/* nhãn ngôn ngữ trên ô chọn giọng (song ngữ) */
+.pm-vsel { display: inline-flex; align-items: center; gap: 3px; font-size: 11.5px; font-weight: 600; color: var(--ink2); }
+
+/* thanh phát thu gọn ở Thư viện / Cài đặt */
+.player.pm-mini { display: flex; align-items: center; gap: 10px; padding: 6px 14px; }
+.pm-mini-info { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; border: 0; background: none; text-align: left; cursor: pointer; color: var(--ink); padding: 2px; border-radius: 8px; }
+.pm-mini-info:hover { background: var(--surface2); }
+.pm-mini .pm-cover { width: 36px; height: 36px; }
+.pm-mini .play { width: 36px; height: 36px; flex: none; }
+
+/* song ngữ: bản dịch cùng màu chữ đọc, phân biệt bằng viền trái + nền nhẹ; bản gốc nhạt hơn chút (đều đạt WCAG AA ở 3 theme) */
+.bi .para.trans { color: var(--read-ink); background: color-mix(in srgb, var(--accent) 7%, transparent); border-left: 3px solid var(--accent); border-radius: 0 6px 6px 0; }
+.bi .para:not(.trans) { color: color-mix(in srgb, var(--read-ink) 85%, var(--read-bg)); }
+.bi .para.trans.active, .bi .para.active { background: var(--hl); }
+.pm-mini .pm-cover { display: grid !important; }

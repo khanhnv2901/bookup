@@ -49,7 +49,7 @@ const announce = () => emit('player-state', listenState());
 export function openPlayer() {
   if (open) return;
   open = true;
-  idx = Math.max(0, state.activePara >= 0 ? state.activePara : idx); rate = rateFromSettings(); tl = null; loadVoices(); warmUp(); startTicker();
+  idx = Math.max(0, state.activePara >= 0 ? state.activePara : state.visiblePara || 0); rate = store.get('rate', null) || rateFromSettings(); tl = null; loadVoices(); warmUp(); startTicker();
   paint();
 }
 export function togglePlayer() {
@@ -345,7 +345,7 @@ on('chapter-changed', (d) => {
   token++; haltAudio(); playing = false; idx = d.paragraph || 0; state.activePara = -1; side = null; paint(); announce();
 });
 on('mode-changed', () => { clearCache(); side = null; if (playing) playIndex(idx); else paint(); });
-on('translation-updated', () => { clearCache(); paint(); });
+on('translation-updated', () => { invalidate(); tick(); });   // khoá cache có cả nội dung đoạn nên không cần xoá (dịch cả sách bắn sự kiện này liên tục)
 
 // ---------- hẹn giờ tắt ----------
 function cancelSleep() { if (sleep?.timer) clearTimeout(sleep.timer); sleep = null; }
@@ -395,18 +395,19 @@ function syncMedia() {
 }
 
 // ---------- giao diện ----------
-const mkVoiceSel = (lang) => {
+const mkVoiceSel = (lang, labelled = false) => {
   const curV = voiceOverrides[lang] || '';
   const sysList = systemFor(voices?.system, lang);
   const groups = !voices ? []
     : lang === 'vi' ? groupVoices(voices.vieneu).map((g) => ({ label: `VieNeu · ${g.label}`, voices: g.voices }))
       : lang === 'en' ? groupKokoro(voices.kokoro).map((g) => ({ label: `Kokoro · ${g.label}`, voices: g.voices }))
         : [];
-  return h('select', { 'aria-label': `Giọng đọc (${lang})`, title: `Giọng đọc tiếng ${lang === 'vi' ? 'Việt' : lang === 'en' ? 'Anh' : lang}`,
+  const sel = h('select', { 'aria-label': `Giọng đọc (${lang})`, title: `Giọng đọc tiếng ${lang === 'vi' ? 'Việt' : lang === 'en' ? 'Anh' : lang}`,
     onchange: (e) => { voiceOverrides[lang] = e.target.value; clearCache(); e.target.blur(); if (playing) playIndex(idx); else paint(); } },
   h('option', { value: '' }, `Giọng mặc định (${lang})`),
   ...groups.map((g) => h('optgroup', { label: g.label }, g.voices.map((v) => h('option', { value: v.id, selected: v.id === curV }, v.label)))),
   ...(sysList.length ? [h('optgroup', { label: 'Giọng hệ thống' }, sysList.map((v) => h('option', { value: v.name, selected: v.name === curV }, `${v.name} (${v.lang})`)))] : []));
+  return labelled ? h('label', { class: 'pm-vsel' }, h('span', null, `${lang.toUpperCase()}:`), sel) : sel;
 };
 
 function applyVolume() { if (cur?.audio) cur.audio.volume = muted ? 0 : volume; }
@@ -417,7 +418,7 @@ const mkVolume = () => h('div', { class: 'pm-vol' },
     style: { '--pct': `${(muted ? 0 : volume) * 100}%` },
     oninput: (e) => { volume = clamp01(e.target.value); muted = volume === 0; store.set('volume', volume); store.set('muted', muted); e.target.style.setProperty('--pct', `${volume * 100}%`); applyVolume(); },
     onchange: (e) => { e.target.blur(); paint(); } }));
-const mkSpeed = () => h('select', { class: 'pm-speed', 'aria-label': 'Tốc độ', title: 'Tốc độ đọc', onchange: (e) => { rate = Number(e.target.value); if (cur?.audio) cur.audio.playbackRate = rate; invalidate(); e.target.blur(); tick(); } },
+const mkSpeed = () => h('select', { class: 'pm-speed', 'aria-label': 'Tốc độ', title: 'Tốc độ đọc', onchange: (e) => { rate = Number(e.target.value); store.set('rate', rate); if (cur?.audio) cur.audio.playbackRate = rate; invalidate(); e.target.blur(); tick(); } },
   RATES.map((r) => h('option', { value: r, selected: r === rate }, `${r}×`)));
 const mkSleepBtn = () => h('button', { class: 'btn btn-ghost pm-ibtn' + (sleep ? ' on' : ''), title: 'Hẹn giờ tắt', 'aria-label': 'Hẹn giờ tắt', 'aria-haspopup': 'menu', onclick: () => togglePop('sleep') },
   icon('timer'), sleep ? h('span', { class: 'pm-badge' }, sleepLabel()) : null);
@@ -452,7 +453,7 @@ function popover(len, chTitle) {
   if (pop === 'more') {
     return h('div', { class: 'pm-pop pm-pop-more', role: 'menu', 'aria-label': 'Thêm tuỳ chọn' },
       h('label', null, 'Tốc độ', mkSpeed()),
-      ...playerLangs().map((l) => h('label', null, `Giọng (${l})`, mkVoiceSel(l))),
+      ...playerLangs().map((l) => h('label', null, `Giọng ${l.toUpperCase()}`, mkVoiceSel(l))),
       h('label', null, 'Âm lượng', mkVolume()),
       h('div', { class: 'pm-more-row' }, mkSleepBtn(), 'Hẹn giờ tắt', mkListBtn(), 'Danh sách đoạn'),
       h('div', { class: 'pm-more-row' }, mkExport(true)));
@@ -463,7 +464,8 @@ function popover(len, chTitle) {
 export function paint() {
   const hostEl = $('#player-host');
   if (!hostEl) return;
-  if (!open || state.view === 'library' || !state.book) { clear(hostEl); return; }
+  if (!open || !state.book) { clear(hostEl); return; }
+  if (state.view !== 'reader') { paintMini(hostEl); return; }
   const len = chapterOriginal(state.chapter).length;
   const ci = Math.min(idx, Math.max(0, len - 1));
   const it = state.book ? ttsItem(state.chapter, ci, side) : { text: '', voice: '' };
@@ -494,12 +496,24 @@ export function paint() {
 
   const right = h('div', { class: 'pm-right' },
     h('div', { class: 'pm-opts' },
-      mkSpeed(), ...playerLangs().map(mkVoiceSel), mkVolume(), mkSleepBtn(), mkListBtn(), mkExport(false)),
+      mkSpeed(), ...playerLangs().map((l, _, a) => mkVoiceSel(l, a.length > 1)), mkVolume(), mkSleepBtn(), mkListBtn(), mkExport(false)),
     h('button', { class: 'btn btn-icon btn-ghost pm-morebtn' + (pop === 'more' ? ' on' : ''), title: 'Thêm', 'aria-label': 'Thêm tuỳ chọn', 'aria-haspopup': 'menu', onclick: () => togglePop('more') }, icon('more')),
     h('button', { class: 'btn btn-icon btn-ghost', title: 'Đóng trình phát', 'aria-label': 'Đóng trình phát', onclick: closePlayer }, icon('x')));
 
   clear(hostEl).append(h('div', { class: 'player pm', role: 'region', 'aria-label': 'Trình phát sách nói' }, popover(len, chTitle), left, mid, right));
   barSig = ''; tick(true); syncMedia();
+}
+
+/** Thanh thu gọn ở Thư viện/Cài đặt: nghe tiếp khi chuyển màn; bấm vào tên để quay lại đúng sách. */
+function paintMini(hostEl) {
+  const len = chapterOriginal(state.chapter).length;
+  clear(hostEl).append(h('div', { class: 'player pm-mini', role: 'region', 'aria-label': 'Trình phát sách nói (thu gọn)' },
+    h('button', { class: 'pm-mini-info', title: 'Quay lại sách đang nghe', onclick: () => emit('goto', { view: 'reader', scrollTo: state.activePara >= 0 ? state.activePara : undefined }) },
+      h('span', { class: 'pm-cover' }, icon('book', 18)),
+      h('span', { class: 'pm-meta' }, h('b', null, state.book.title), h('span', { class: 'pm-sub' }, `Chương ${state.chapter + 1} · đoạn ${Math.min(idx + 1, len)}/${len}`))),
+    h('button', { class: 'play', title: playing ? 'Tạm dừng' : 'Phát', 'aria-label': playing ? 'Tạm dừng' : 'Phát', onclick: playPause }, icon(playing ? 'pause' : 'play', 18)),
+    h('button', { class: 'btn btn-icon btn-ghost', title: 'Đóng trình phát', 'aria-label': 'Đóng trình phát', onclick: closePlayer }, icon('x'))));
+  syncMedia();
 }
 
 // ---------- thanh tiến độ ----------
@@ -556,12 +570,12 @@ function stopTicker() { if (ticker) clearInterval(ticker); ticker = null; }
 function paintBadge() { const b = $('.pm-badge'); if (b && sleep) b.textContent = sleepLabel(); }
 
 // ---------- xuất sách nói ----------
-async function exportMp3() {
-  if (!state.book) return;
-  const mode = state.mode; // original | translated | bilingual
+const exportMp3 = () => state.book && exportAudiobookFor(state.book.id, state.mode, targetLang());
+/** Xuất sách nói MP3: mode = original | translated | bilingual (dùng chung cho trình phát và hộp thoại Xuất). */
+export async function exportAudiobookFor(bookId, mode, lang) {
   try {
-    const dir = await api.exportAudiobook(state.book.id, mode, undefined, targetLang());
-    if (dir) { abJob = { chapter: 0, total: state.book.chapters.length, message: 'Đang bắt đầu…' }; paint(); }
+    const dir = await api.exportAudiobook(bookId, mode, undefined, lang);
+    if (dir) { abJob = { chapter: 0, total: state.book?.chapters.length || 0, message: 'Đang bắt đầu…' }; paint(); toast('Đang xuất sách nói; sẽ báo khi xong.'); }
   } catch (e) { toastError('Không xuất được sách nói', e); }
 }
 

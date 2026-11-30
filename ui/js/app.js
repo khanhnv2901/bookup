@@ -6,7 +6,7 @@ import { renderLibrary, setupDrop, addFile, importPaths } from './library.js';
 import { setupUpdates } from './updates.js';
 import { renderReader, openBook, leaveReader, setupTranslateEvents, stepChapter } from './reader.js';
 import { renderSettings } from './settings.js';
-import { setupPlayerEvents, paint as paintPlayer, stopPlayback, playPause, isPlayerOpen, seekBy, skipNext, skipPrev } from './player.js';
+import { setupPlayerEvents, paint as paintPlayer, playPause, isPlayerOpen, seekBy, skipNext, skipPrev } from './player.js';
 import { setupDisguise, toggleBoss, cycleSkin, exitSkin, isSkinActive } from './disguise.js';
 import { toastError, isTyping, $ } from './util.js';
 import { initComponents } from './components.js';
@@ -18,7 +18,7 @@ async function show(view, opts = {}) {
   if (view === 'settings' && leaving !== 'settings') state.prevView = leaving;
   state.view = view;
   const host = $('#app');
-  if (view === 'library') { stopPlayback(); await renderLibrary(host); }
+  if (view === 'library') await renderLibrary(host);   // đang nghe thì phát tiếp, thanh phát thu gọn (player.js)
   else if (view === 'reader') renderReader(host, opts);
   else if (view === 'settings') await renderSettings(host);
   paintPlayer();
