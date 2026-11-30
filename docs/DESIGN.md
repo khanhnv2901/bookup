@@ -170,7 +170,11 @@ struct Translation {
     chapters: Vec<Vec<Option<String>>>,
 }
 
-struct Progress { chapter: usize, paragraph: usize, updated_at: String }
+struct Progress {            // progress.json; trường thêm ở v0.2 đều #[serde(default)] nên file 0.1.x vẫn đọc được
+    chapter: usize, paragraph: usize, updated_at: String,   // updated_at: lần lưu vị trí đọc
+    opened_at: String,       // lần cuối mở/rời sách (trống = dùng updated_at)
+    mode: Option<String>,    // "read" | "listen": lần cuối đọc hay nghe (cho nút "Nghe tiếp")
+}
 
 struct BookMeta {            // dùng cho màn hình thư viện
     id, title, author, format, imported_at,
@@ -178,6 +182,8 @@ struct BookMeta {            // dùng cho màn hình thư viện
     target_lang: String,     // ngôn ngữ đích hiện hành của sách (riêng hoặc theo quy tắc mặc định)
     translations: Vec<(String /*lang*/, u8 /*% đã dịch*/)>,   // mỗi bản dịch một phần trăm
     progress: Option<Progress>,
+    chapter_paragraphs: Vec<usize>,   // số đoạn từng chương, để tính % đã đọc đúng (thiếu → UI ước lượng chia đều)
+    cover: Option<bool>,              // Some(true) có cover.jpg · Some(false) không có/không lấy được · None chưa thử
 }
 
 // Tùy chọn riêng từng cuốn, lưu ở books/<id>/prefs.json
@@ -204,7 +210,8 @@ Quy tắc:
    ├─ book.json
    ├─ translation.<lang>.json     (nhiều file: một bản dịch mỗi ngôn ngữ đích)
    ├─ prefs.json                  (ngôn ngữ đích riêng của sách; không có = theo quy tắc mặc định)
-   └─ progress.json
+   ├─ progress.json
+   └─ cover.jpg | cover.none      (ảnh bìa ≤360×540; cover.none = đã thử, không có bìa)
 ```
 
 - Ghi file theo kiểu atomic: ghi `*.json.tmp` rồi `rename`.
@@ -423,7 +430,11 @@ Tất cả trả `Result<T, String>` (thông điệp lỗi tiếng Việt, đọ
 | `list_books` | – | `BookMeta[]` | |
 | `pick_book_file` | – | `string \| null` | Hộp thoại mở, filter theo `SUPPORTED_EXTENSIONS` |
 | `pick_folder` | – | `string \| null` | Thư mục ảnh |
-| `import_book` | `path` | `BookMeta` | `spawn_blocking`; emit `import-progress` |
+| `import_book` | `path`, `skipPackPrompt?` | `BookMeta` | `spawn_blocking`; emit `import-progress`. Lưu bìa (`cover.jpg`) sau khi lưu sách. Bị `import_cancel` thì trả lỗi `Đã hủy nhập sách.` và không lưu gì |
+| `import_cancel` | – | `()` | Đặt cờ hủy; `import_file_cancellable` kiểm tra giữa các trang OCR (PDF scan, thư mục ảnh) |
+| `touch_book` | `id`, `mode?` (`read`\|`listen`) | `()` | Ghi `opened_at` (+ `mode`) vào `progress.json`; UI gọi khi mở sách và khi rời trình đọc |
+| `get_cover` | `id` | `string \| null` | Ảnh bìa đã lưu, dạng data URL JPEG |
+| `ensure_cover` | `id` | `string \| null` | Sách cũ chưa có bìa: tạo từ file gốc (EPUB: ảnh bìa trong OPF; PDF: render trang 1; ảnh) rồi trả; không lấy được thì ghi `cover.none` |
 | `get_book` | `id` | `Book` | |
 | `delete_book` | `id` | `()` | Frontend tự hỏi xác nhận trước |
 | `get_translation` | `id`, `lang?` | `Translation` | `lang` mặc định = ngôn ngữ đích hiện hành của sách; chưa dịch → bản rỗng |
@@ -524,10 +535,14 @@ Nguyên tắc chung:
 
 ### 9.2 Màn hình
 
-1. **Thư viện**
-   - Lưới thẻ sách: tên, tác giả, định dạng, số chương/từ, thanh % đã đọc, nhãn % đã dịch **theo từng ngôn ngữ** ("EN: 45%", "VI: đã dịch xong"; đích hiện hành đứng đầu), nhãn "OCR n trang".
+1. **Thư viện** (v0.2, `ui/js/library.js`; ảnh thử ở `docs/images/library-v2/`)
+   - **Dải "Tiếp tục đọc"** đầu trang: sách mở gần nhất mà chưa đọc xong (theo `opened_at`/`updated_at`), có tên chương đang đọc, thanh %, nút **Đọc tiếp** và **Nghe tiếp** (chỉ khi lần cuối đang nghe: `mode = "listen"`). `app.js` gọi `touch_book` khi mở sách và khi rời trình đọc.
+   - **Thanh công cụ:** ô tìm theo tên sách/tác giả (bỏ dấu, `đ`→`d`, mọi từ phải khớp; phím `/` hoặc Ctrl+F đưa con trỏ vào ô, Esc xóa rồi rời ô) · chip lọc **Tất cả · Đang đọc · Chưa đọc · Đã xong · Có bản dịch · Sách web · Có OCR** (kèm số lượng; `aria-pressed`) · sắp xếp **Mở gần đây · Thêm gần đây · Tên A–Z · Tiến độ** · chuyển **lưới / danh sách gọn**. Bộ lọc, sắp xếp, kiểu xem nhớ trong `localStorage` (`bookup.lib.filter|sort|view`); chữ tìm thì không. Không có kết quả → trạng thái rỗng "Không có sách nào phù hợp" + nút xóa tìm kiếm/bộ lọc. Dữ liệu dẫn xuất (đã bỏ dấu, %, thời điểm) tính một lần mỗi lần tải danh sách; gõ chữ chỉ vẽ lại vùng kết quả (debounce 120 ms) và thẻ dùng `content-visibility: auto` → 200 cuốn vẫn mượt (thử với mock: lọc/sắp xếp/tìm vài ms).
+   - **Thẻ sách:** bìa dáng đứng 2:3, **không lặp tên sách**: chỉ monogram (1–2 chữ cái đầu, tiếng Trung/Nhật/Hàn lấy 1 chữ), nhãn định dạng nhỏ, màu và hoa văn (4 kiểu) theo hash của id. Có ảnh bìa thật thì phủ lên: EPUB (ảnh bìa khai báo trong OPF), PDF (trang 1 render nhỏ), file ảnh/thư mục ảnh. Ảnh lưu lúc nhập (`cover.jpg`); sách cũ chưa có thì **tạo dần** khi thẻ lọt vào màn hình, **từng cuốn một**, nghỉ 150 ms giữa các cuốn, bỏ hàng đợi khi rời Thư viện; thất bại ghi `cover.none` để khỏi thử lại (file gốc mất thì không ghi, thử lại được sau). Còn lại như cũ: tên, tác giả, số chương/từ, nhãn dịch/OCR, thanh %, "Cập nhật chương mới" của sách web.
+   - **% đã đọc chính xác** (`readInfo`): số đoạn của các chương trước vị trí + đoạn hiện tại, tính trên `BookMeta.chapter_paragraphs`; "Đã xong" khi ở đoạn cuối của chương cuối. Dữ liệu cũ thiếu trường này thì ước lượng chia đều như trước.
    - Nút "Thêm sách" (chọn file), "Thêm thư mục ảnh", vùng kéo-thả toàn màn hình.
-   - Hộp tiến độ nhập (stage + thanh % + thông điệp), lỗi hiện rõ kèm gợi ý.
+   - **Nhập sách:** hộp tiến độ (stage + thanh % + thông điệp) có nút **Hủy nhập** — hủy xong không có sách dở (backend không ghi gì trước khi nhập xong; cờ kiểm tra giữa các trang OCR nên dừng sau trang đang xử lý) và hủy luôn các file còn chờ trong đợt. Lỗi hiện rõ kèm gợi ý.
+   - **Thả file/mở file khi đang đọc:** không còn đẩy về Thư viện. Nhập chạy nền, hiện thanh tiến độ nhỏ (góc dưới trái, có nút Hủy); xong thì toast "Đã thêm "…"" kèm nút **Mở**, người dùng vẫn ở trang đang đọc (trừ file mở từ hệ điều hành thì mở sách ngay).
    - Menu thẻ: Đọc, Xuất…, Xóa (hỏi xác nhận).
 2. **Đọc**
    - Thanh trái: mục lục (chương đã dịch có dấu ✓), thu gọn được.
