@@ -115,8 +115,29 @@ pub fn system_prompt(source: Option<&str>, target: &str) -> String {
     )
 }
 
+pub type HttpClient = reqwest::Client;
+
+/// Client HTTP dùng chung cho mọi lần dịch (giữ kết nối, DNS và TLS).
+pub fn shared_client() -> reqwest::Client {
+    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    CLIENT
+        .get_or_init(|| {
+            reqwest::Client::builder()
+                .timeout(Duration::from_secs(600))
+                .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) BookUp/0.1")
+                .build()
+                .expect("không tạo được HTTP client")
+        })
+        .clone()
+}
+
 impl Translator {
     pub fn from_settings(s: &Settings) -> Result<Self> {
+        Self::from_settings_with(s, shared_client())
+    }
+
+    /// Như `from_settings` nhưng dùng lại một `reqwest::Client` có sẵn (tránh bắt tay DNS/TLS lại mỗi lần dịch).
+    pub fn from_settings_with(s: &Settings, client: reqwest::Client) -> Result<Self> {
         let provider = match s.translator.as_str() {
             "claude" => {
                 let Some(key) = secrets::resolve(KeyId::Claude, &s.claude_api_key) else {
@@ -131,8 +152,9 @@ impl Translator {
                     },
                 }
             }
-            "claude-cli" | "gemini-cli" => {
-                let kind = crate::cli_ai::CliKind::parse(&s.translator).expect("đã khớp ở trên");
+            "google" | "" => Provider::Google,
+            other if other.ends_with("-cli") && crate::cli_ai::CliKind::parse(other).is_some() => {
+                let kind = crate::cli_ai::CliKind::parse(other).expect("đã kiểm tra ở nhánh này");
                 if !s.cli_allowed(kind.id()) {
                     bail!("Bạn chưa bật cho phép dùng {} để dịch. Hãy bật trong Cài đặt › Dịch › Dùng AI đã cài trên máy (hoặc chọn dịch vụ khác).", kind.name());
                 }
@@ -167,12 +189,10 @@ impl Translator {
                 }
                 Provider::Fake
             }
-            _ => Provider::Google,
+            other => bail!(
+                "Dịch vụ dịch \"{other}\" không hợp lệ. Hãy chọn lại trong Cài đặt › Dịch (văn bản sách không được gửi đi khi chưa chọn đúng dịch vụ)."
+            ),
         };
-        let client = reqwest::Client::builder()
-            .timeout(Duration::from_secs(600))
-            .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) BookUp/0.1")
-            .build()?;
         Ok(Self { provider, source: None, target: "vi".into(), client, system_override: None })
     }
 
@@ -207,6 +227,15 @@ impl Translator {
         match self.provider {
             Provider::Google => 4000,
             _ => 6000,
+        }
+    }
+
+    /// Số lô dịch cùng lúc. Chỉ dịch vụ chịu được tải song song (Claude, endpoint kiểu OpenAI gồm Ollama/LM Studio);
+    /// Google, Gemini bản miễn phí và CLI giữ 1 lô để không dính giới hạn tốc độ.
+    pub fn concurrency(&self) -> usize {
+        match self.provider {
+            Provider::Claude { .. } | Provider::OpenAi { .. } => 3,
+            _ => 1,
         }
     }
 
@@ -564,22 +593,59 @@ pub async fn translate_chapter(
     let total = items.len();
     let mut done = 0;
     on_progress(0, total);
-    for batch in translator.make_batches(items) {
+    let batches = translator.make_batches(items);
+    let width = translator.concurrency();
+    for group in batches.chunks(width) {
         if cancel.load(Ordering::Relaxed) {
             bail!("Đã hủy dịch (các đoạn đã dịch được giữ lại).");
         }
-        let texts: Vec<String> = batch.iter().map(|(_, t)| t.clone()).collect();
-        let out = translator.translate_batch(&texts).await?;
-        for ((idx, _), t) in batch.iter().zip(out) {
-            if *idx == TITLE {
-                translation.chapter_titles[chapter] = Some(t);
-            } else {
-                translation.chapters[chapter][*idx] = Some(t);
+        // Các lô trong nhóm chạy cùng lúc; kết quả áp dụng theo đúng thứ tự lô.
+        let mut set = tokio::task::JoinSet::new();
+        for (n, batch) in group.iter().enumerate() {
+            let t = translator.clone();
+            let texts: Vec<String> = batch.iter().map(|(_, t)| t.clone()).collect();
+            set.spawn(async move { (n, t.translate_batch(&texts).await) });
+        }
+        let mut results: Vec<Option<Result<Vec<String>>>> = (0..group.len()).map(|_| None).collect();
+        loop {
+            tokio::select! {
+                joined = set.join_next() => match joined {
+                    Some(Ok((n, r))) => results[n] = Some(r),
+                    Some(Err(e)) => bail!("tác vụ dịch bị gián đoạn: {e}"),
+                    None => break,
+                },
+                _ = tokio::time::sleep(Duration::from_millis(200)) => {
+                    if cancel.load(Ordering::Relaxed) {
+                        set.abort_all();
+                        bail!("Đã hủy dịch (các đoạn đã dịch được giữ lại).");
+                    }
+                }
+            }
+        }
+        // Lỗi một lô không làm mất các lô khác: lưu hết lô thành công, rồi mới báo lỗi đầu tiên.
+        let mut first_err: Option<anyhow::Error> = None;
+        for (batch, r) in group.iter().zip(results) {
+            match r.expect("mỗi lô đều có kết quả") {
+                Ok(out) => {
+                    for ((idx, _), t) in batch.iter().zip(out) {
+                        if *idx == TITLE {
+                            translation.chapter_titles[chapter] = Some(t);
+                        } else {
+                            translation.chapters[chapter][*idx] = Some(t);
+                        }
+                    }
+                    done += batch.len();
+                }
+                Err(e) => {
+                    first_err.get_or_insert(e);
+                }
             }
         }
         library.save_translation(&book.id, translation)?;
-        done += batch.len();
         on_progress(done, total);
+        if let Some(e) = first_err {
+            return Err(e);
+        }
     }
     Ok(())
 }
@@ -734,6 +800,127 @@ mod gemini_tests {
         assert!(!t.is_llm());
         let (m, d) = t.lookup_term("hello", "Hello there").await.unwrap();
         assert_eq!((m.as_str(), d.as_str()), ("[vi] hello", ""));
+    }
+
+    /// Mỗi giá trị `translator` mà UI cho chọn phải ra đúng nhà cung cấp; giá trị lạ phải báo lỗi (không rơi về Google).
+    #[test]
+    fn moi_gia_tri_translator_cua_ui_ra_dung_provider() {
+        let _g = crate::secrets::test_lock();
+        let cases = [
+            ("google", "Google Translate"),
+            ("gemini", "Gemini"),
+            ("claude", "Claude"),
+            ("openai", "OpenAI-compatible"),
+            ("claude-cli", "Claude CLI"),
+            ("agy-cli", "Antigravity CLI"),
+            ("gemini-cli", "Gemini CLI"),
+        ];
+        for (value, name) in cases {
+            let mut s = Settings {
+                translator: value.into(),
+                claude_api_key: "k-123456789".into(),
+                gemini_api_key: "k-123456789".into(),
+                openai_model: "m".into(),
+                ..Settings::default()
+            };
+            for k in crate::cli_ai::CliKind::ALL {
+                s.cli_consent.insert(k.id().to_string(), true);
+            }
+            let t = Translator::from_settings(&s).unwrap_or_else(|e| panic!("{value}: {e}"));
+            assert_eq!(t.provider_name(), name, "{value}");
+        }
+        let s = Settings { translator: "agy-cli".into(), ..Settings::default() };
+        assert!(Translator::from_settings(&s).err().unwrap().to_string().contains("Antigravity"));
+        let s = Settings { translator: "bing".into(), ..Settings::default() };
+        assert!(Translator::from_settings(&s).err().unwrap().to_string().contains("không hợp lệ"));
+    }
+
+    #[test]
+    fn so_lo_dich_cung_luc_theo_dich_vu() {
+        let mut t = translator("http://127.0.0.1:1");
+        assert_eq!(t.concurrency(), 1); // Gemini (khóa miễn phí)
+        t.provider = Provider::Google;
+        assert_eq!(t.concurrency(), 1);
+        t.provider = Provider::Cli(crate::cli_ai::CliKind::Claude);
+        assert_eq!(t.concurrency(), 1);
+        t.provider = Provider::OpenAi { base: "http://x".into(), key: String::new(), model: "m".into() };
+        assert_eq!(t.concurrency(), 3);
+        t.provider = Provider::Claude { key: "k".into(), model: "m".into() };
+        assert_eq!(t.concurrency(), 3);
+    }
+
+    /// Nhiều lô chạy cùng lúc (tối đa 3) nhưng kết quả vẫn đúng thứ tự dù lô sau xong trước.
+    #[tokio::test]
+    async fn dich_chuong_song_song_van_dung_thu_tu() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let (inflight, peak) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+        let (inf2, peak2) = (inflight.clone(), peak.clone());
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut sock, _)) = listener.accept().await else { return };
+                let (inf, peak) = (inf2.clone(), peak2.clone());
+                tokio::spawn(async move {
+                    let mut buf = Vec::new();
+                    let mut tmp = [0u8; 16384];
+                    let body = loop {
+                        let n = sock.read(&mut tmp).await.unwrap();
+                        buf.extend_from_slice(&tmp[..n]);
+                        let text = String::from_utf8_lossy(&buf).to_string();
+                        if let Some(i) = text.find("\r\n\r\n") {
+                            let len = text[..i]
+                                .lines()
+                                .find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse::<usize>().unwrap()))
+                                .unwrap_or(0);
+                            if buf.len() >= i + 4 + len {
+                                break text[i + 4..].to_string();
+                            }
+                        }
+                    };
+                    let v: Value = serde_json::from_str(&body).unwrap();
+                    let items: Vec<String> =
+                        serde_json::from_str(v.pointer("/messages/1/content").and_then(|c| c.as_str()).unwrap()).unwrap();
+                    let d = items[0].chars().next().unwrap().to_digit(10).unwrap() as u64;
+                    let now = inf.fetch_add(1, Ordering::SeqCst) + 1;
+                    peak.fetch_max(now, Ordering::SeqCst);
+                    tokio::time::sleep(Duration::from_millis((9 - d) * 40)).await; // lô sau xong trước
+                    inf.fetch_sub(1, Ordering::SeqCst);
+                    let out: Vec<String> = items.iter().map(|p| format!("T{}", &p[..1])).collect();
+                    let content = json!({"choices": [{"message": {"content": serde_json::to_string(&out).unwrap()}}]}).to_string();
+                    let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{content}", content.len());
+                    sock.write_all(resp.as_bytes()).await.unwrap();
+                });
+            }
+        });
+        let tmp = tempfile::tempdir().unwrap();
+        let lib = crate::library::Library::open(tmp.path()).unwrap();
+        let book = crate::model::Book {
+            id: "b1".into(),
+            title: "".into(), // không có tiêu đề: không thêm mục tiêu đề
+            author: None,
+            source_file: String::new(),
+            format: "txt".into(),
+            imported_at: String::new(),
+            ocr_pages: 0,
+            language: Some("en".into()),
+            chapters: vec![crate::model::Chapter {
+                title: String::new(),
+                paragraphs: (0..7).map(|i| format!("{i}{}", "x".repeat(3999))).collect(),
+            }],
+            web: None,
+        };
+        lib.save_book(&book).unwrap();
+        let mut tr = lib.load_translation(&book, "vi");
+        let mut t = translator(&base);
+        t.provider = Provider::OpenAi { base: base.clone(), key: String::new(), model: "m".into() };
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        translate_chapter(&lib, &book, &mut tr, 0, &t, &cancel, &|_, _| {}).await.unwrap();
+        let got: Vec<_> = tr.chapters[0].iter().map(|x| x.clone().unwrap()).collect();
+        assert_eq!(got, (0..7).map(|i| format!("T{i}")).collect::<Vec<_>>());
+        let p = peak.load(Ordering::SeqCst);
+        assert!((2..=3).contains(&p), "số lô đồng thời tối đa = {p}");
     }
 
     #[test]

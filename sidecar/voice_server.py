@@ -40,7 +40,13 @@ ENGINE_STATES = {"vieneu": STATE, "kokoro": KSTATE}
 LOAD_LOCK = threading.Lock()
 KOKORO = None       # đối tượng kokoro_onnx.Kokoro (None khi --fake)
 OUT_RATE = 24000    # mọi engine trả PCM 24 kHz
-SYNTH_LOCK = threading.Lock()
+# Mỗi engine một khóa: VieNeu và Kokoro tổng hợp song song được, không chặn nhau.
+VIENEU_LOCK = threading.Lock()
+KOKORO_LOCK = threading.Lock()
+ENGINE_LOCKS = {"vieneu": VIENEU_LOCK, "kokoro": KOKORO_LOCK}
+LAST_USED = {"vieneu": time.time(), "kokoro": time.time()}
+IDLE_UNLOAD_SECONDS = 20 * 60   # tự giải phóng engine không dùng (RAM)
+PRESETS = []        # danh sách giọng preset của VieNeu, cache một lần khi nạp model
 MODEL = None        # đối tượng Vieneu (None khi --fake)
 ARGS = None
 CUSTOM = {}         # tên giọng tự thêm -> tên file mẫu (trong voices-dir/custom)
@@ -158,9 +164,11 @@ def load_vieneu():
                 kwargs.update(backend="onnx", precision=ARGS.precision)
             MODEL = Vieneu(mode=ARGS.mode, **kwargs)
             STATE["sample_rate"] = int(MODEL.sample_rate)
+            PRESETS[:] = list(MODEL.list_preset_voices())  # trước enroll: chưa lẫn giọng tự thêm
             enroll_saved_voices()
         STATE["load_seconds"] = round(time.time() - t0, 2)
         STATE["progress"] = None
+        LAST_USED["vieneu"] = time.time()
         STATE["status"] = "ok"
         log(f"VieNeu sẵn sàng sau {STATE['load_seconds']} giây (mode={ARGS.mode}, sr={STATE['sample_rate']})")
     except Exception as e:  # noqa: BLE001
@@ -187,7 +195,7 @@ def vieneu_voices():
     if ARGS.fake:
         out += [vi_voice(n, n, False) for n, _ in FAKE_VOICES]
     elif MODEL is not None:
-        out += [vi_voice(vid, label, False) for label, vid in MODEL.list_preset_voices() if vid not in CUSTOM]
+        out += [vi_voice(vid, label, False) for label, vid in PRESETS if vid not in CUSTOM]
     out += [vi_voice(n, n, True) for n in CUSTOM]
     return out
 
@@ -243,6 +251,31 @@ def kokoro_installed():
     return True if ARGS.fake else find_kokoro_files() is not None
 
 
+def physical_cores():
+    """Xấp xỉ số nhân vật lý (psutil nếu có, không thì một nửa số luồng logic)."""
+    try:
+        import psutil
+        n = psutil.cpu_count(logical=False)
+        if n:
+            return int(n)
+    except Exception:  # noqa: BLE001
+        pass
+    return max(1, (os.cpu_count() or 2) // 2)
+
+
+def make_kokoro(Kokoro, model_path, voices_path):
+    """Kokoro với ONNX intra_op_num_threads ≈ số nhân vật lý (mặc định ORT dùng cả luồng logic, tranh nhau nhân)."""
+    try:
+        import onnxruntime as ort
+        so = ort.SessionOptions()
+        so.intra_op_num_threads = physical_cores()
+        sess = ort.InferenceSession(model_path, sess_options=so, providers=["CPUExecutionProvider"])
+        return Kokoro.from_session(sess, voices_path)
+    except Exception as e:  # noqa: BLE001  (phiên bản kokoro_onnx cũ không có from_session...)
+        log("Không đặt được số luồng ONNX cho Kokoro, dùng mặc định:", f"{type(e).__name__}: {e}")
+        return Kokoro(model_path, voices_path)
+
+
 def load_kokoro():
     global KOKORO
     t0 = time.time()
@@ -253,9 +286,10 @@ def load_kokoro():
                 KSTATE["status"] = "not_installed"
                 return
             from kokoro_onnx import Kokoro  # nhập muộn
-            KOKORO = Kokoro(files[0], files[1])
+            KOKORO = make_kokoro(Kokoro, files[0], files[1])
             KSTATE["model"] = os.path.basename(files[0])
         KSTATE["load_seconds"] = round(time.time() - t0, 2)
+        LAST_USED["kokoro"] = time.time()
         KSTATE["status"] = "ok"
         log(f"Kokoro sẵn sàng sau {KSTATE['load_seconds']} giây")
     except Exception as e:  # noqa: BLE001
@@ -279,6 +313,46 @@ def ensure_engine(engine):
             st["status"] = "loading"
             threading.Thread(target=load_vieneu, daemon=True).start()
         return st["status"]
+
+
+def unload_idle():
+    """Giải phóng engine không dùng quá IDLE_UNLOAD_SECONDS; lần gọi sau sẽ nạp lại (ensure_engine)."""
+    global MODEL, KOKORO
+    import gc
+    now = time.time()
+    for eng, st in ENGINE_STATES.items():
+        if ARGS.fake or st["status"] != "ok" or now - LAST_USED[eng] < IDLE_UNLOAD_SECONDS:
+            continue
+        if not ENGINE_LOCKS[eng].acquire(blocking=False):
+            continue  # đang tổng hợp
+        try:
+            with LOAD_LOCK:
+                if eng == "vieneu":
+                    MODEL = None
+                    PRESETS.clear()
+                else:
+                    KOKORO = None
+                st["status"], st["error"] = "idle", None
+            log(f"Giải phóng {eng} vì không dùng {IDLE_UNLOAD_SECONDS // 60} phút")
+        finally:
+            ENGINE_LOCKS[eng].release()
+    gc.collect()
+
+
+def idle_watcher():
+    while True:
+        time.sleep(60)
+        try:
+            unload_idle()
+        except Exception as e:  # noqa: BLE001
+            log("Lỗi giải phóng engine:", e)
+
+
+def wait_loaded(eng, timeout=300):
+    """Chờ engine nạp xong (sau khi bị giải phóng vì rảnh, lần dùng kế tiếp phải nạp lại)."""
+    t0 = time.time()
+    while ENGINE_STATES[eng]["status"] in ("loading", "downloading") and time.time() - t0 < timeout:
+        time.sleep(0.2)
 
 
 def engine_health():
@@ -350,7 +424,7 @@ def add_voice(name, filename, data):
     path = os.path.join(custom_dir(), fn)
     with open(path, "wb") as f:
         f.write(data)
-    with SYNTH_LOCK:
+    with VIENEU_LOCK:
         if not ARGS.fake:
             MODEL.add_voice(name, path)
         CUSTOM[name] = fn
@@ -450,6 +524,7 @@ class Handler(BaseHTTPRequestHandler):
         voice = str(req.get("voice") or "").strip()
         eng, _name = split_voice(voice)
         ensure_engine(eng)
+        wait_loaded(eng)
         if ENGINE_STATES[eng]["status"] != "ok":
             return self._error(*engine_error(eng))
         fallback = ""
@@ -458,8 +533,11 @@ class Handler(BaseHTTPRequestHandler):
             log(f"Giọng '{voice}' không có ở model này, dùng giọng mặc định")
             fallback, voice = voice, eng + ":"
         t0 = time.time()
-        with SYNTH_LOCK:
+        with ENGINE_LOCKS[eng]:
+            if ENGINE_STATES[eng]["status"] != "ok":  # bị giải phóng ngay trước khi lấy khóa
+                return self._error(*engine_error(eng))
             pcm = synthesize(text, voice, sr, speed)
+            LAST_USED[eng] = time.time()
         dur = len(pcm) / 2 / sr
         log(f"speech {len(text)} ký tự -> {dur:.1f}s audio trong {time.time() - t0:.2f}s (voice={voice or 'mặc định'}, speed={speed:g})")
         if not pcm:
@@ -557,6 +635,7 @@ def main():
     os.makedirs(ARGS.voices_dir, exist_ok=True)
     if ARGS.parent_pid:
         threading.Thread(target=watch_parent, args=(ARGS.parent_pid,), daemon=True).start()
+    threading.Thread(target=idle_watcher, daemon=True).start()
     srv = ThreadingHTTPServer((ARGS.host, ARGS.port), Handler)
     srv.daemon_threads = True
     log(f"Nghe tại http://{ARGS.host}:{ARGS.port} (fake={ARGS.fake})")

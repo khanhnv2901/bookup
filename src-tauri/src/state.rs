@@ -28,6 +28,8 @@ pub struct AppState {
     /// Đang di chuyển thư viện sang thư mục khác (chặn thao tác ghi song song).
     pub library_moving: AtomicBool,
     pub cancel_library_move: AtomicBool,
+    /// Client HTTP dùng chung cho dịch thuật (giữ kết nối, tránh bắt tay DNS/TLS mỗi lần).
+    pub http: bookup_core::translate::HttpClient,
 }
 
 impl AppState {
@@ -52,6 +54,7 @@ impl AppState {
             cancel_component: AtomicBool::new(false),
             library_moving: AtomicBool::new(false),
             cancel_library_move: AtomicBool::new(false),
+            http: bookup_core::translate::shared_client(),
         })
     }
 

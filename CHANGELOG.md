@@ -17,6 +17,15 @@ Ghi chú của mục khớp với phiên bản được dùng làm nội dung Re
 - Tab "Đánh dấu" ở mục lục thành **"Ghi chú"**: gộp đánh dấu trang, tô sáng và ghi chú theo chương, lọc theo "Có ghi chú" hoặc màu, bấm để nhảy tới đoạn. Nút "Xuất ghi chú (.md)" (cũng có ở menu ⋮) xuất cả ba loại.
 - Ghi chú cho cả đoạn: nút 💬 ở lề trái, dưới nút đánh dấu trang.
 
+### Sửa
+- **Chọn "Antigravity CLI" để dịch không còn gửi chữ của sách lên Google Dịch.** Trước đây giá trị `agy-cli` không được nhận ra nên rơi về Google dù bạn đã chọn AI trên máy. Giờ mọi AI cài trên máy đều được nhận đúng, còn giá trị cài đặt lạ sẽ báo lỗi rõ ràng thay vì lặng lẽ dùng Google.
+
+### Nhanh hơn
+- Dịch: dùng chung một kết nối HTTP cho mọi lần dịch; Claude và endpoint kiểu OpenAI (Ollama, LM Studio...) dịch 3 lô cùng lúc (thứ tự, nút Hủy và tiến độ giữ nguyên; lỗi một lô không làm mất các lô khác). Google, Gemini và AI cài trên máy vẫn 1 lô một lúc.
+- PDF: mở thẳng từ file thay vì chép cả file vào RAM; OCR Tesseract chạy song song 2–3 trang.
+- Sách nói: âm thanh qua IPC nhị phân (không base64), xuất MP3 mã hóa từng đoạn một nên không giữ cả chương trong RAM; sidecar giọng đọc tách khóa VieNeu/Kokoro, giới hạn luồng ONNX và tự giải phóng engine không dùng sau 20 phút.
+- Bản phát hành biên dịch với `codegen-units = 1`.
+
 ### Đổi
 - Bản dịch được làm lại mà chữ tô sáng không còn khớp thì không tô sai chỗ: mục đó ghi "không còn khớp" trong danh sách (dữ liệu vẫn còn).
 

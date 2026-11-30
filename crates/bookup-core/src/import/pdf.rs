@@ -27,7 +27,7 @@ pub fn import(path: &Path, ocr: &OcrSettings, progress: ProgressFn, cancel: &Ato
     let lo_pages = lo.as_ref().map(|d| d.get_pages().len()).unwrap_or(0);
 
     // Chỉ mở renderer (pdfium; Windows dự phòng WinRT) khi thật sự cần OCR trang scan.
-    let renderer = PdfRenderer::open_bytes(&bytes, Some(path));
+    let renderer = PdfRenderer::open(path);
     let render_pages = renderer.as_ref().ok().and_then(|r| r.page_count().ok()).unwrap_or(0) as usize;
 
     let page_count = pages.len().max(lo_pages).max(render_pages);
@@ -58,17 +58,10 @@ pub fn import(path: &Path, ocr: &OcrSettings, progress: ProgressFn, cancel: &Ato
         match Ocr::from_settings(ocr) {
             Ok(engine) => match renderer.as_ref() {
                 Ok(r) => {
-                    let total = need_ocr.len() + redo.len();
-                    for (n, &i) in need_ocr.iter().chain(redo.iter()).enumerate() {
-                        check_cancel(cancel)?;
-                        report(
-                            progress,
-                            "ocr",
-                            n,
-                            total,
-                            format!("OCR trang {} ({}/{}) bằng {}", i + 1, n + 1, total, engine.name()),
-                        );
-                        let fresh = r.render_png(i as u32, 2000).and_then(|png| engine.recognize_layout_png(&png));
+                    let order: Vec<usize> = need_ocr.iter().chain(redo.iter()).copied().collect();
+                    let total = order.len();
+                    let results = ocr_run(r, &engine, &order, progress, cancel)?;
+                    for (n, (&i, fresh)) in order.iter().zip(results).enumerate() {
                         if n < need_ocr.len() {
                             layouts[i] = Some(fresh?);
                             ocr_pages += 1;
@@ -132,6 +125,78 @@ pub fn import(path: &Path, ocr: &OcrSettings, progress: ProgressFn, cancel: &Ato
     };
 
     Ok(Imported { title, author, chapters, ocr_pages })
+}
+
+/// OCR các trang `order` (0-based). pdfium render tuần tự trên luồng này, PNG đi qua kênh có đệm tới các luồng
+/// worker (Tesseract chạy song song, mỗi tiến trình 1 luồng OpenMP). Kết quả trả về theo đúng thứ tự `order`;
+/// kiểm tra hủy trước mỗi trang, tiến độ báo theo số trang đã xong.
+fn ocr_run(
+    r: &PdfRenderer,
+    engine: &Ocr,
+    order: &[usize],
+    progress: ProgressFn,
+    cancel: &AtomicBool,
+) -> Result<Vec<Result<PageLayout>>> {
+    use std::sync::{mpsc, Arc, Mutex};
+    let total = order.len();
+    let width = engine.parallelism().min(total).max(1);
+    let parallel = width > 1;
+    let mut results: Vec<Option<Result<PageLayout>>> = (0..total).map(|_| None).collect();
+    let mut finished = 0usize;
+    let mut cancelled = false;
+    let name = engine.name();
+    std::thread::scope(|scope| {
+        let (job_tx, job_rx) = mpsc::sync_channel::<(usize, Vec<u8>)>(width);
+        let job_rx = Arc::new(Mutex::new(job_rx));
+        let (res_tx, res_rx) = mpsc::channel::<(usize, Result<PageLayout>)>();
+        for _ in 0..width {
+            let (job_rx, res_tx) = (job_rx.clone(), res_tx.clone());
+            scope.spawn(move || loop {
+                let job = job_rx.lock().unwrap_or_else(|e| e.into_inner()).recv();
+                let Ok((n, png)) = job else { break };
+                if res_tx.send((n, engine.recognize_layout_png_with(&png, parallel))).is_err() {
+                    break;
+                }
+            });
+        }
+        drop(res_tx);
+        let mut record = |(n, res): (usize, Result<PageLayout>), finished: &mut usize| {
+            results[n] = Some(res);
+            *finished += 1;
+            report(
+                progress,
+                "ocr",
+                *finished,
+                total,
+                format!("OCR trang {} ({}/{}) bằng {}", order[n] + 1, *finished, total, name),
+            );
+        };
+        for (n, &i) in order.iter().enumerate() {
+            if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+                cancelled = true;
+                break;
+            }
+            while let Ok(done) = res_rx.try_recv() {
+                record(done, &mut finished);
+            }
+            match r.render_png(i as u32, 2000) {
+                Ok(png) => {
+                    if job_tx.send((n, png)).is_err() {
+                        break;
+                    }
+                }
+                Err(e) => record((n, Err(e)), &mut finished),
+            }
+        }
+        drop(job_tx);
+        while let Ok(done) = res_rx.recv() {
+            record(done, &mut finished);
+        }
+    });
+    if cancelled {
+        check_cancel(cancel)?;
+    }
+    Ok(results.into_iter().map(|r| r.unwrap_or_else(|| Err(anyhow::anyhow!("trang OCR không có kết quả")))).collect())
 }
 
 /// Chia mỗi 10 trang một chương ("Trang 1–10"); `paragraphs(start, end)` trả các đoạn của trang [start, end) (0-based).

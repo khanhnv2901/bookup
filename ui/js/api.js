@@ -129,7 +129,13 @@ export const api = {
   componentRemove: (id) => call('component_remove', { id }),
   firstRun: () => call('first_run'),
   /** voice trống → backend chọn giọng theo `lang` (mã ISO, vd 'en', 'vi') từ cài đặt. */
-  ttsSpeak: (text, voice, lang) => call('tts_speak', { text, ...(voice ? { voice } : {}), ...(lang ? { lang } : {}) }),
+  ttsSpeak: async (text, voice, lang) => {
+    const r = await call('tts_speak', { text, ...(voice ? { voice } : {}), ...(lang ? { lang } : {}) });
+    if (r && r.mime) return r; // mock: { mime, bytes }
+    // Tauri thật: byte thô (ArrayBuffer) qua IPC nhị phân.
+    const bytes = r instanceof Uint8Array ? r : new Uint8Array(r);
+    return { mime: sniffAudioMime(bytes), bytes };
+  },
   /** Nội dung LICENSES/ trong gói giọng đọc: { installed, sections: [{ title, text }] }. */
   thirdPartyLicenses: () => call('third_party_licenses'),
   // ---- vị trí thư viện (DISTRIBUTION §5) ----
@@ -168,17 +174,22 @@ export const api = {
   onWebCaptured: (cb) => on('web-captured', cb),
 };
 
+/** Nhận ra định dạng âm thanh từ phần đầu file (WAV = "RIFF", Ogg = "OggS", còn lại MP3). */
+function sniffAudioMime(b) {
+  const tag = String.fromCharCode(b[0] || 0, b[1] || 0, b[2] || 0, b[3] || 0);
+  if (tag === 'RIFF') return 'audio/wav';
+  if (tag === 'OggS') return 'audio/ogg';
+  return 'audio/mpeg';
+}
+
 /**
- * Tạo đối tượng phát tiếng từ kết quả tts_speak { mime, base64 }.
+ * Tạo đối tượng phát tiếng từ kết quả tts_speak { mime, bytes: Uint8Array }.
  * Trả về thứ giống HTMLAudioElement: play() → Promise, pause(), onended, onerror, playbackRate.
  * Mock trả mime 'application/x-mock-speech' → phát bằng speechSynthesis (trong mock.js).
  */
 export async function makeAudio(res, keep = false) {
-  if (res.mime === 'application/x-mock-speech') return (await mock()).createMockAudio(res.base64);
-  const bin = atob(res.base64);
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  const url = URL.createObjectURL(new Blob([bytes], { type: res.mime }));
+  if (res.mime === 'application/x-mock-speech') return (await mock()).createMockAudio(res.bytes);
+  const url = URL.createObjectURL(new Blob([res.bytes], { type: res.mime }));
   const a = new Audio(url);
   a.preload = 'auto';
   a.preservesPitch = true; // đổi tốc độ bằng playbackRate nhưng giữ cao độ (VieNeu bỏ qua tham số speed)

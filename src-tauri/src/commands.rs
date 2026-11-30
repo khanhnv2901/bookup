@@ -100,12 +100,6 @@ struct VieneuSetupDone {
     error: Option<String>,
 }
 #[derive(Serialize)]
-pub struct Speech {
-    mime: String,
-    base64: String,
-}
-
-#[derive(Serialize)]
 pub struct LicenseSection {
     title: String,
     text: String,
@@ -785,12 +779,12 @@ fn resolve_lang(state: &AppState, book: &Book, lang: Option<String>) -> String {
 }
 
 /// Bộ dịch cho chiều (ngôn ngữ sách → `target`). Từ chối dịch sang chính ngôn ngữ của sách.
-fn translator_for(settings: &Settings, book: &Book, target: &str) -> Result<Translator, String> {
+fn translator_for(http: &bookup_core::translate::HttpClient, settings: &Settings, book: &Book, target: &str) -> Result<Translator, String> {
     let book_lang = book.detect_language();
     if book_lang.as_deref() == Some(target) {
         return Err(format!("Sách này đã là tiếng {}; hãy chọn ngôn ngữ đích khác.", translate::language_name(target)));
     }
-    Ok(Translator::from_settings(settings).map_err(aerr)?.with_langs(book_lang.as_deref(), target))
+    Ok(Translator::from_settings_with(settings, http.clone()).map_err(aerr)?.with_langs(book_lang.as_deref(), target))
 }
 
 #[tauri::command]
@@ -832,7 +826,7 @@ pub async fn translate_chapter(
     let settings = state.settings();
     let book = state.library.load_book(&id).map_err(aerr)?;
     let lang = resolve_lang(&state, &book, lang);
-    let translator = translator_for(&settings, &book, &lang)?;
+    let translator = translator_for(&state.http, &settings, &book, &lang)?;
     let mut tr = state.library.load_translation(&book, &lang);
     state.cancel_translate.store(false, Ordering::Relaxed);
     bookup_core::cli_ai::reset_cancel();
@@ -868,7 +862,7 @@ pub fn translate_book(app: AppHandle, state: State<'_, AppState>, id: String, la
     let settings = state.settings();
     let book = state.library.load_book(&id).map_err(aerr)?;
     let lang = resolve_lang(&state, &book, lang);
-    let translator = translator_for(&settings, &book, &lang)?;
+    let translator = translator_for(&state.http, &settings, &book, &lang)?;
     state.cancel_translate.store(false, Ordering::Relaxed);
     bookup_core::cli_ai::reset_cancel();
     tauri::async_runtime::spawn(async move {
@@ -941,23 +935,20 @@ pub async fn translate_text(
     lang: Option<String>,
 ) -> Res<String> {
     let target = lang.map(|l| bookup_core::text::lang_base(&l)).filter(|l| !l.is_empty()).unwrap_or_else(|| "vi".into());
-    let translator = Translator::from_settings(&state.settings()).map_err(aerr)?.with_langs(source.as_deref(), &target);
+    let translator = Translator::from_settings_with(&state.settings(), state.http.clone()).map_err(aerr)?.with_langs(source.as_deref(), &target);
     let out = translator.translate_batch(&[text]).await.map_err(aerr)?;
     out.into_iter().next().ok_or_else(|| "không nhận được bản dịch".to_string())
 }
 
 // ---------- sách nói ----------
 
-fn encode_audio(a: tts::Audio) -> Speech {
-    Speech { mime: a.mime.to_string(), base64: base64::engine::general_purpose::STANDARD.encode(&a.bytes) }
-}
-
 #[tauri::command]
-pub async fn tts_speak(state: State<'_, AppState>, text: String, voice: Option<String>, lang: Option<String>) -> Res<Speech> {
+pub async fn tts_speak(state: State<'_, AppState>, text: String, voice: Option<String>, lang: Option<String>) -> Res<tauri::ipc::Response> {
     let settings = state.settings();
     let audio =
         tts::synthesize(&settings, &state.vieneu, &text, voice.as_deref().unwrap_or(""), lang.as_deref()).await.map_err(aerr)?;
-    Ok(encode_audio(audio))
+    // Byte thô qua IPC nhị phân (không base64 trong JSON). Định dạng (WAV/MP3) do phía UI nhận ra từ phần đầu file.
+    Ok(tauri::ipc::Response::new(audio.bytes))
 }
 
 // ---------- xuất ----------

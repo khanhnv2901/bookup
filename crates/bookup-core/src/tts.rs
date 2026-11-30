@@ -230,7 +230,12 @@ pub async fn synthesize_long_with(
         bail!("không có chữ để đọc");
     }
     let speed = speed_of(settings.tts_rate);
-    let mut pcm: Vec<u8> = Vec::new();
+    let rate = vieneu::SAMPLE_RATE;
+    // Mã hóa MP3 từng đoạn một (trong spawn_blocking) nên không giữ cả chương ở PCM. Không mở được bộ mã hóa
+    // thì rơi về WAV như trước (khi đó mới phải gom PCM).
+    let mut enc = audio::Mp3Stream::new(rate).ok();
+    let mut mp3: Vec<u8> = Vec::new();
+    let mut pcm_fallback: Vec<u8> = Vec::new();
     for (n, (i, p)) in paras.iter().enumerate() {
         let lang = langs.get(*i).and_then(|l| l.as_deref());
         let v = pick_voice(settings, voice, lang)?;
@@ -238,19 +243,42 @@ pub async fn synthesize_long_with(
             Some((name, tag)) => system_pcm(settings, p, &name, tag).await?,
             None => neural_pcm(svc, p, &v, speed).await?.0,
         };
-        if !pcm.is_empty() {
-            pcm.extend_from_slice(&audio::silence(vieneu::SAMPLE_RATE, PARAGRAPH_GAP_MS));
+        let mut chunk = if n > 0 { audio::silence(rate, PARAGRAPH_GAP_MS) } else { Vec::new() };
+        chunk.extend_from_slice(&c);
+        drop(c);
+        match enc.take() {
+            Some(mut e) => {
+                let r = tokio::task::spawn_blocking(move || {
+                    let out = e.push(&chunk);
+                    (e, chunk, out)
+                })
+                .await
+                .map_err(|e| anyhow!("mã hóa MP3 bị gián đoạn: {e}"))?;
+                match r {
+                    (e, _, Ok(bytes)) => {
+                        mp3.extend_from_slice(&bytes);
+                        enc = Some(e);
+                    }
+                    (_, chunk, Err(_)) => {
+                        // Bộ mã hóa lỗi giữa chừng: bỏ MP3 đã có, các đoạn sau (và đoạn này) gom lại thành WAV.
+                        mp3.clear();
+                        pcm_fallback.extend_from_slice(&chunk);
+                    }
+                }
+            }
+            None => pcm_fallback.extend_from_slice(&chunk),
         }
-        pcm.extend_from_slice(&c);
         if !on_chunk(n + 1, paras.len()) {
             bail!("Đã hủy tạo sách nói.");
         }
     }
-    let rate = vieneu::SAMPLE_RATE;
-    match audio::pcm_to_mp3(&pcm, rate) {
-        Ok(bytes) => Ok(Audio { bytes, mime: "audio/mpeg" }),
-        Err(_) => Ok(Audio { bytes: audio::pcm_to_wav(&pcm, rate), mime: "audio/wav" }),
+    if let Some(e) = enc {
+        if let Ok(Ok(tail)) = tokio::task::spawn_blocking(move || e.finish()).await {
+            mp3.extend_from_slice(&tail);
+            return Ok(Audio { bytes: mp3, mime: "audio/mpeg" });
+        }
     }
+    Ok(Audio { bytes: audio::pcm_to_wav(&pcm_fallback, rate), mime: "audio/wav" })
 }
 
 pub async fn synthesize_long(settings: &Settings, svc: &VoiceService, paragraphs: &[String], voice: &str) -> Result<Audio> {

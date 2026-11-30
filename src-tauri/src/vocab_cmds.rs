@@ -68,7 +68,7 @@ pub async fn vocab_lookup(
     from: String,
     to: String,
 ) -> Res<LookupResult> {
-    let translator = Translator::from_settings(&state.settings()).map_err(err)?;
+    let translator = Translator::from_settings_with(&state.settings(), state.http.clone()).map_err(err)?;
     vocab::lookup(&translator, &term, sentence.as_deref().unwrap_or(""), &from, &to).await.map_err(err)
 }
 

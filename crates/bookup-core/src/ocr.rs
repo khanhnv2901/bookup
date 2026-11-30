@@ -23,6 +23,7 @@ pub const OCRS_RECOGNITION_MODEL: &str = "text-recognition";
 const MODEL_EXTS: [&str; 2] = ["onnx", "rten"];
 
 /// Cách chọn ngôn ngữ của Tesseract.
+#[derive(Clone)]
 pub enum LangState {
     /// Đã biết: truyền thẳng vào `-l`.
     Fixed(String),
@@ -369,8 +370,23 @@ impl Ocr {
     /// Nhận diện chữ trong ảnh PNG, trả về từng dòng kèm vị trí/cỡ chữ để dựng đoạn và chương
     /// (xem [`crate::layout`]).
     pub fn recognize_layout_png(&self, png: &[u8]) -> Result<PageLayout> {
+        self.recognize_layout_png_with(png, false)
+    }
+
+    /// Số trang nên OCR cùng lúc: chỉ Tesseract (tiến trình riêng) chạy song song an toàn.
+    pub fn parallelism(&self) -> usize {
         match &self.engine {
-            Engine::Tesseract { exe, tessdata, lang } => tesseract_auto(exe, tessdata.as_deref(), lang, png),
+            Engine::Tesseract { .. } => {
+                std::thread::available_parallelism().map_or(2, |n| n.get() / 2).clamp(1, 3)
+            }
+            _ => 1,
+        }
+    }
+
+    /// `parallel`: đang chạy nhiều trang cùng lúc nên mỗi tiến trình Tesseract chỉ dùng 1 luồng.
+    pub fn recognize_layout_png_with(&self, png: &[u8], parallel: bool) -> Result<PageLayout> {
+        match &self.engine {
+            Engine::Tesseract { exe, tessdata, lang } => tesseract_auto(exe, tessdata.as_deref(), lang, png, parallel),
             Engine::Ocrs { engine, .. } => ocrs_recognize(engine, png),
             #[cfg(windows)]
             Engine::System { lang } => crate::winrt::ocr_layout(png, lang),
@@ -413,26 +429,33 @@ fn ocrs_recognize(engine: &ocrs::OcrEngine, png: &[u8]) -> Result<PageLayout> {
 }
 
 /// Chạy Tesseract; với chế độ tự chọn thì đoán ngôn ngữ từ trang đầu rồi khóa lại cho các trang sau.
-fn tesseract_auto(exe: &Path, tessdata: Option<&Path>, lang: &Mutex<LangState>, png: &[u8]) -> Result<PageLayout> {
-    let mut state = lang.lock().unwrap_or_else(|e| e.into_inner());
-    match &*state {
-        LangState::Fixed(l) => tesseract(exe, tessdata, l, png),
+fn tesseract_auto(
+    exe: &Path,
+    tessdata: Option<&Path>,
+    lang: &Mutex<LangState>,
+    png: &[u8],
+    single_thread: bool,
+) -> Result<PageLayout> {
+    // Chỉ giữ khóa lúc đọc/ghi trạng thái ngôn ngữ, không giữ khi chạy Tesseract (để nhiều trang chạy song song).
+    let state = lang.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    match state {
+        LangState::Fixed(l) => tesseract(exe, tessdata, &l, png, single_thread),
         LangState::Detect(cands) => {
             let all = cands.join("+");
-            let page = tesseract(exe, tessdata, &all, png)?;
+            let page = tesseract(exe, tessdata, &all, png, single_thread)?;
             let chosen = crate::ocr_lang::detect_text(&page.plain_text())
                 .filter(|d| cands.iter().any(|c| c == d))
                 .map(str::to_string)
                 .or_else(|| cands.iter().find(|c| *c == "eng").cloned())
                 .unwrap_or_else(|| cands[0].clone());
-            let out = if chosen == all { page } else { tesseract(exe, tessdata, &chosen, png)? };
-            *state = LangState::Fixed(chosen);
+            let out = if chosen == all { page } else { tesseract(exe, tessdata, &chosen, png, single_thread)? };
+            *lang.lock().unwrap_or_else(|e| e.into_inner()) = LangState::Fixed(chosen);
             Ok(out)
         }
     }
 }
 
-fn tesseract(exe: &Path, tessdata: Option<&Path>, langs: &str, png: &[u8]) -> Result<PageLayout> {
+fn tesseract(exe: &Path, tessdata: Option<&Path>, langs: &str, png: &[u8], single_thread: bool) -> Result<PageLayout> {
     let mut tmp = tempfile::Builder::new().suffix(".png").tempfile()?;
     std::io::Write::write_all(&mut tmp, png)?;
     let mut cmd = hidden_command(exe);
@@ -441,6 +464,10 @@ fn tesseract(exe: &Path, tessdata: Option<&Path>, langs: &str, png: &[u8]) -> Re
         cmd.arg("--tessdata-dir").arg(td).env("TESSDATA_PREFIX", td);
     }
     cmd.args(["-l", langs, "--psm", "3", "tsv"]);
+    if single_thread {
+        // Nhiều tiến trình Tesseract chạy song song thì mỗi tiến trình một luồng OpenMP, tránh tranh nhân.
+        cmd.env("OMP_THREAD_LIMIT", "1");
+    }
     let out = cmd.output().with_context(|| format!("không chạy được {}", exe.display()))?;
     if !out.status.success() {
         bail!("Tesseract lỗi: {}", String::from_utf8_lossy(&out.stderr).trim());
