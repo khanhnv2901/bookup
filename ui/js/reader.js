@@ -3,7 +3,7 @@ import { api } from './api.js';
 import {
   state, emit, on, chapterOriginal, chapterTranslated, chapterTitle, isChapterTranslated, hasAnyTranslation,
 } from './state.js';
-import { h, clear, icon, toast, toastError, errMsg, debounce, store, $ } from './util.js';
+import { h, clear, icon, toast, toastError, errMsg, splitError, debounce, store, $ } from './util.js';
 import { themeButton, disguiseMenu, skinList } from './chrome.js';
 import { openExportDialog } from './exportdlg.js';
 import { togglePlayer, isPlayerOpen } from './player.js';
@@ -266,7 +266,8 @@ export function setupTranslateEvents() {
     if (state.book?.id === d.bookId) await refetchTranslation();
     if (state.view === 'reader') { paintTools(); paintProgress(); }
     if (d.ok) toast('Đã dịch xong cả sách.', { kind: 'ok' });
-    else toast(d.error || 'Việc dịch đã dừng.', { kind: /hủy/i.test(d.error || '') ? 'info' : 'error' });
+    else if (/hủy/i.test(d.error || '')) toast(splitError(d.error).human, { kind: 'info' });
+    else toastError('Việc dịch đã dừng', d.error || 'Không rõ lỗi');
   });
 }
 

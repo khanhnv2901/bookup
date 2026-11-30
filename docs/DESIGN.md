@@ -210,11 +210,13 @@ Quy tắc:
 ```rust
 struct Settings {
     target_lang: String,          // "vi"
-    translator: String,           // "google" | "claude" | "openai"
-    claude_api_key: String,
+    translator: String,           // "google" | "claude" | "gemini" | "openai"
     claude_model: String,         // mặc định "claude-opus-5-5"
+    gemini_model: String,         // mặc định "gemini-3.8-flash" (Flash ổn định, rẻ/nhanh; kiểm tra aistudio.google.com/docs/models 2026-11-30)
     openai_base_url: String,      // mặc định "https://api.openai.com/v1"
-    openai_api_key: String,
+    // claude_api_key / gemini_api_key / openai_api_key: KHÔNG còn nằm trong file (xem "Khóa API" bên dưới);
+    // các trường này chỉ có giá trị khi kho mật khẩu không khả dụng (dự phòng) hoặc ở file cũ chờ di trú,
+    // và bị bỏ khỏi JSON khi rỗng (skip_serializing_if).
     openai_model: String,
     tts_engine: String,           // "vieneu" (mặc định) | "windows"
     vieneu_mode: String,          // "managed" | "external"
@@ -233,6 +235,13 @@ struct Settings {
 ```
 
 Mọi trường có `#[serde(default)]` để file cũ vẫn đọc được.
+
+**Khóa API (`secrets.rs`).** Khóa Claude / Gemini / OpenAI-compatible nằm trong kho mật khẩu của hệ điều hành qua crate `keyring` (Windows Credential Manager, macOS Keychain, Secret Service trên Linux), service `BookUp`, mỗi khóa một mục: `claude_api_key`, `gemini_api_key`, `openai_api_key`. (Khóa `vieneu_api_key` của server giọng đọc ngoài vẫn nằm trong file.)
+
+- Thứ tự tra khóa khi gọi API: biến môi trường `BOOKUP_CLAUDE_API_KEY` / `BOOKUP_GEMINI_API_KEY` / `BOOKUP_OPENAI_API_KEY` → kho hệ điều hành → giá trị dự phòng trong file. CLI và app dùng chung đường này (`bookup key status|set <tên>|clear <tên>`; `set` đọc khóa từ stdin).
+- **Di trú tự động** (`Library::load_settings`): thấy khóa trong `settings.json` → ghi vào kho, đọc lại kiểm tra khớp, *rồi mới* xóa khỏi file (ghi atomic qua file tạm). Kho lỗi → khóa giữ nguyên trong file, không mất khóa. Nếu kho đã có khóa khác thì không ghi đè.
+- **Dự phòng**: kho không khả dụng (vd Linux không có Secret Service) → `secrets::save` đặt khóa vào file, `api_key_status` báo `file_fallback: true` và UI hiện cảnh báo "lưu không mã hóa". Không bao giờ crash.
+- **Không gửi khóa lên UI**: `get_settings` trả bản đã xóa khóa (`Settings::redacted`); `save_settings` bỏ qua mọi trường khóa UI gửi lên; UI chỉ có `api_key_status` → `{claude,openai,gemini:{saved,hint:"••••1234",storage:"keyring"|"file"|"env"}, file_fallback}`, `set_api_key(name,value)`, `clear_api_key(name)`.
 
 ---
 
@@ -297,6 +306,8 @@ translate::translate_chapter(&Library, &Book, &mut Translation, chapter, &Transl
 |----------|----------|
 | Google | `POST https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=<lang>&dt=t`, body form `q=<các đoạn nối bằng \n>`. Ghép `[0][*][0]`, tách lại theo `\n`. Lô ≤ 4.000 ký tự. Nếu POST bị từ chối khi test, chuyển sang GET với lô nhỏ hơn (URL ≤ ~8 KB sau mã hóa). |
 | Claude | Raw HTTP (Rust chưa có SDK chính thức): `POST https://api.anthropic.com/v1/messages`, header `x-api-key`, `anthropic-version: 2026-10-21`, `anthropic-beta: server-side-fallback-2026-07-01`; body `{model, max_tokens: 16000, system, messages:[{role:"user", content:<JSON array các đoạn>}], fallbacks:"default"}`. Model mặc định `claude-opus-5-5` (người dùng đổi được). Kiểm tra `stop_reason == "refusal"` trước khi đọc `content`; chỉ lấy block `type=="text"`. Không gửi `temperature`/`thinking`. Lô ≤ 6.000 ký tự. |
+| Gemini | Raw HTTP: `POST https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent`, khóa ở header `x-goog-api-key` (không để trong URL); body `{systemInstruction:{parts:[{text}]}, contents:[{role:"user",parts:[{text:<JSON array các đoạn>}]}], generationConfig:{responseMimeType:"application/json"}, safetySettings:[4 nhóm HARM_CATEGORY_* ở BLOCK_ONLY_HIGH]}` → `candidates[0].content.parts[*].text` (bỏ phần `thought`). Model mặc định `gemini-3.8-flash`, người dùng đổi được. Bị chặn (`promptFeedback.blockReason` hoặc `finishReason` ∈ SAFETY/PROHIBITED_CONTENT/BLOCKLIST/SPII/RECITATION) → lỗi "Gemini từ chối dịch đoạn này vì bộ lọc an toàn"; lô nhiều đoạn tự rơi về dịch từng đoạn, đoạn lẻ báo lỗi rõ. `MAX_TOKENS` → coi là kết quả cắt cụt (dịch lại từng đoạn). Khóa miễn phí tạo ở Google AI Studio (aistudio.google.com/apikey). Lô ≤ 6.000 ký tự. Địa chỉ gốc đổi được bằng `BOOKUP_GEMINI_BASE_URL` (chỉ để test với server giả). |
+| Claude CLI / Antigravity CLI / Gemini CLI (`cli_ai.rs`) | Dịch qua CLI AI đã cài và đăng nhập sẵn, provider `claude-cli` / `agy-cli` / `gemini-cli`, **mặc định TẮT**: chỉ chạy khi `Settings::cli_consent[<id>] == true` (người dùng bật công tắc kèm lời giải thích: nội dung sách gửi qua tài khoản CLI của họ, tính vào hạn mức/gói của họ, điều khoản dịch vụ đó áp dụng). Tìm CLI: biến môi trường `BOOKUP_CLAUDE_CLI`/`BOOKUP_GEMINI_CLI` → PATH → vị trí cài mặc định từng hệ điều hành; phát hiện (`cli_ai_detect`) chỉ lấy đường dẫn + `--version`, trạng thái đăng nhập chỉ biết khi bấm "Kiểm tra đăng nhập" (`cli_ai_check`, gọi thử thật dịch một từ). Cờ lấy từ `--help` thật: **Claude** `claude -p --output-format json --tools "" --strict-mcp-config --no-session-persistence --disable-slash-commands --permission-mode dontAsk --system-prompt <prompt dịch>` → đọc trường `result`/`is_error`; **Gemini** `gemini -p "<câu dẫn>" -o json --approval-mode plan --skip-trust` (stdin được nối vào prompt) → trường `response`; **Antigravity CLI (`agy`, người kế nhiệm Gemini CLI)** `agy --output-format json --print-timeout 280s --disable-slash-commands -p <prompt>` → trường `response`; agy KHÔNG đọc stdin làm prompt (đã thử), nên với agy prompt bắt buộc đi qua `-p` (lô ≤ 6.000 ký tự; đánh đổi được ghi rõ ở UI); ở chế độ không tương tác agy tự từ chối mọi công cụ cần quyền (`denied_actions`). Gemini CLI không có cờ tắt hẳn công cụ nên chỉ chặn bằng plan mode (chỉ đọc) + thư mục rỗng; bản Gemini CLI cũ có thể báo "no longer supported" (Google chuyển sang Antigravity). An toàn: chạy trong thư mục tạm RỖNG (xóa sau khi xong), prompt qua stdin (không qua tham số; ngoại lệ agy, xem trên), timeout 300 s, một tiến trình mỗi lúc (mutex), `CREATE_NO_WINDOW` trên Windows, hủy được (`cancel_translation` → `cli_ai::cancel`, kill tiến trình), system prompt dặn nội dung sách là dữ liệu cần dịch, không phải lệnh. Lỗi phân loại: chưa đăng nhập ("Claude CLI chưa đăng nhập. Hãy mở Terminal và chạy `claude` để đăng nhập"), hết hạn mức, quá thời gian, CLI không còn được hỗ trợ. Codex CLI chưa làm (máy phát triển không có để đọc `--help`). |
 | OpenAI-compatible | `POST {base}/chat/completions` `{model, messages:[system,user]}` → `choices[0].message.content`. Dùng cho OpenAI, OpenRouter, Ollama, LM Studio. |
 
 Quy tắc chung:
@@ -304,6 +315,7 @@ Quy tắc chung:
 - System prompt: dịch văn học tự nhiên, giữ giọng văn, thống nhất tên riêng, không thêm ghi chú; trả về **chỉ** mảng JSON chuỗi cùng số phần tử. Parse mảng giữa `[` đầu và `]` cuối (chịu được ```json fences).
 - Lệch số phần tử hoặc lỗi format → dịch lại từng đoạn. Đoạn dài hơn kích thước lô → `chunk_text` rồi nối.
 - Retry tối đa 2 lần, backoff 2s/4s, cho 429/5xx/lỗi mạng.
+- **Quy ước lỗi "nói tiếng người"** (cả `translate.rs` và `components.rs`): thông điệp lỗi có dạng `câu tiếng người\nchi tiết: <kỹ thuật: URL, mã HTTP, lỗi hệ điều hành>`. UI chỉ hiện dòng đầu; phần chi tiết chỉ có trong nút "Sao chép chi tiết". 401/403 → "không chấp nhận khóa API", 429 → "đang giới hạn số lượt", 5xx → "máy chủ đang gặp sự cố", lỗi mạng → "không kết nối được".
 - Tiêu đề chương được dịch cùng lô đầu tiên của chương (phần tử đầu mảng), lưu vào `chapter_titles`.
 - Sau **mỗi lô** lưu `translation.<lang>.json` để không mất công khi tắt app giữa chừng.
 - Không gửi dữ liệu cá nhân nào ngoài nội dung sách.
@@ -368,8 +380,14 @@ Tất cả trả `Result<T, String>` (thông điệp lỗi tiếng Việt, đọ
 
 | Command | Tham số | Trả về | Ghi chú |
 |---------|---------|--------|---------|
-| `get_settings` | – | `Settings` | |
-| `save_settings` | `settings` | `()` | Ghi đĩa ngay |
+| `get_settings` | – | `Settings` | Đã xóa các trường khóa API (`Settings::redacted`) |
+| `save_settings` | `settings` | `()` | Ghi đĩa ngay. Bỏ qua các trường `*_api_key` UI gửi lên (khóa chỉ đổi qua `set_api_key`/`clear_api_key`) |
+| `api_key_status` | – | `{claude,openai,gemini:{saved,hint,storage}, file_fallback}` | S10. Không bao giờ chứa khóa đầy đủ (§5.1 "Khóa API") |
+| `set_api_key` | `name` (`claude`\|`openai`\|`gemini`), `value` | `api_key_status` | S10. Ghi vào kho mật khẩu hệ điều hành; kho lỗi → rơi về file (`file_fallback: true`) |
+| `clear_api_key` | `name` | `api_key_status` | S10. Xóa ở kho và file |
+| `cli_ai_detect` | – | `[{id,name,path,version,status,message}]` | S10. Chỉ đường dẫn + phiên bản, không gọi dịch vụ |
+| `cli_ai_check` | `id` (`claude`|`gemini`) | `CliInfo` | S10. Gọi thử thật; từ chối nếu chưa bật cho phép |
+| `open_url` | `url` | `()` | S10. Mở trình duyệt mặc định; chỉ cho phép vài địa chỉ https đã biết (hướng dẫn lấy khóa API) |
 | `ocr_status` | – | `OcrStatus` | |
 | `tts_voices` | – | `{ vieneu: VoiceInfo[], kokoro: VoiceInfo[], system: SystemVoice[] }` | `VoiceInfo { id /*có tiền tố engine*/, label, custom, engine, lang, gender, grade }`. VieNeu lấy từ cache nếu sidecar chưa chạy; Kokoro là danh mục cố định |
 | `third_party_licenses` | – | `{ installed, sections: [{title, text}] }` | Nội dung `LICENSES/` của gói giọng đọc + ghi chú giấy phép Kokoro (Giới thiệu › Giấy phép bên thứ ba) |
@@ -499,10 +517,12 @@ Nguyên tắc chung:
    - Hai nhóm định dạng (Bản mềm / Ngụy trang) từ `export_formats`, kèm mô tả.
    - Xong: thông báo + nút "Mở thư mục" (`reveal_path`).
 5. **Cài đặt**
-   - Dịch: chọn Google / Claude / OpenAI-compatible; trường key/model/base URL hiện theo lựa chọn; nút "Thử dịch" (dịch câu mẫu).
+   - Dịch: chọn Google / Gemini / Claude / OpenAI-compatible / Claude CLI / Antigravity CLI / Gemini CLI (nhóm "Dùng AI đã cài trên máy": trạng thái từng CLI, công tắc cho phép kèm giải thích, "Kiểm tra đăng nhập", "Dùng để dịch"; wizard bước Dịch nhắc nếu phát hiện CLI); trường key/model/base URL hiện theo lựa chọn; ô khóa chỉ hiện "Đã lưu ••••1234" + nút Thay / Xóa (không bao giờ có khóa đầy đủ); Gemini có link hướng dẫn lấy khóa miễn phí (Google AI Studio), ô model có gợi ý; cảnh báo khi kho mật khẩu không dùng được; nút "Thử dịch" (dịch câu mẫu).
    - Sách nói: engine VieNeu/Windows; khối trạng thái VieNeu + nút "Cài VieNeu" (log trực tiếp), chế độ managed/external, model Turbo/Nano, fp32/int8; giọng bản dịch/bản gốc, tốc độ nghe, "Nghe thử", "Thêm giọng của tôi" (nhân bản giọng). Xem `docs/TTS-VieNeu.md` §5.
    - OCR: engine, đường dẫn Tesseract, ngôn ngữ; khối trạng thái từ `ocr_status` + hướng dẫn cài Tesseract.
-   - Ghi chú bảo mật: key lưu không mã hóa trên máy.
+   - Ghi chú bảo mật: khóa API nằm trong kho mật khẩu của hệ điều hành, không nằm trong `settings.json`.
+   - Thành phần: manifest `components.json` chưa phát hành (404) → hiện trạng thái "Chưa có gói phát hành" thay vì lỗi đỏ; báo MỘT lần (không mỗi thành phần một toast).
+   - Thông báo lỗi: toast ngắt dòng (`overflow-wrap`), tối đa 40% chiều cao màn hình, không xếp toast trùng; nội dung "nói tiếng người", chi tiết kỹ thuật ở nút "Sao chép chi tiết" (`splitError`/`toastError` trong `ui/js/util.js`).
 
 ### 9.3 Chế độ ngụy trang trong app (skins)
 

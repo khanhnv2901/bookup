@@ -7,6 +7,7 @@
 //! - [`export`]: xuất bản mềm (TXT/MD/HTML/EPUB) và các định dạng "ngụy trang"
 //! - [`library`]: lưu thư viện sách, bản dịch, tiến độ đọc, cài đặt
 
+pub mod cli_ai;
 pub mod components;
 pub mod export;
 pub mod import;
@@ -17,6 +18,7 @@ pub(crate) mod macos;
 pub mod model;
 pub mod ocr;
 pub mod pdf_render;
+pub mod secrets;
 pub mod settings;
 pub mod text;
 pub mod translate;

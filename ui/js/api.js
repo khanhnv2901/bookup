@@ -30,6 +30,15 @@ export const api = {
   // ---- cài đặt & môi trường ----
   getSettings: () => call('get_settings'),
   saveSettings: (settings) => call('save_settings', { settings }),
+  /** Trạng thái khóa API: { claude, openai, gemini: { saved, hint, storage }, file_fallback }. Không bao giờ có khóa đầy đủ. */
+  apiKeyStatus: () => call('api_key_status'),
+  setApiKey: (name, value) => call('set_api_key', { name, value }),
+  clearApiKey: (name) => call('clear_api_key', { name }),
+  openUrl: (url) => call('open_url', { url }),
+  /** CLI AI cài sẵn: [{ id, name, path, version, status: missing|unchecked|needs-login|ready|error, message }]. */
+  cliAiDetect: () => call('cli_ai_detect'),
+  /** Gọi thử thật (cần đã bật cho phép CLI đó và đã lưu cài đặt). */
+  cliAiCheck: (id) => call('cli_ai_check', { id }),
   ocrStatus: () => call('ocr_status'),
   ttsVoices: () => call('tts_voices'),
   // ---- thư viện ----

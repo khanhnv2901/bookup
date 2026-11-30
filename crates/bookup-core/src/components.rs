@@ -210,7 +210,7 @@ impl Manager {
             }
             Err(e) => match self.cached_manifest() {
                 Some(m) => Ok(m),
-                None => Err(e),
+                None => Err(manifest_unavailable(e)),
             },
         }
     }
@@ -259,7 +259,7 @@ impl Manager {
     async fn get_bytes(&self, url: &str) -> Result<Vec<u8>> {
         let r = self.http.get(url).timeout(Duration::from_secs(30)).send().await.map_err(net_err)?;
         if !r.status().is_success() {
-            bail!("máy chủ trả lỗi {} cho {url}", r.status());
+            bail!("{HTTP_ERR} {} cho {url}", r.status());
         }
         Ok(r.bytes().await.map_err(net_err)?.to_vec())
     }
@@ -496,7 +496,10 @@ impl Manager {
                 bail!("máy chủ không chấp nhận tiếp tục tải, sẽ tải lại từ đầu");
             }
             if !status.is_success() {
-                bail!("máy chủ trả lỗi {status}");
+                if status == reqwest::StatusCode::NOT_FOUND {
+                    bail!("Máy chủ chưa có gói này.\nchi tiết: {HTTP_ERR} {status} cho {url}");
+                }
+                bail!("Máy chủ tải đang gặp sự cố. Hãy thử lại sau ít phút.\nchi tiết: {HTTP_ERR} {status} cho {url}");
             }
             let resumed = status == reqwest::StatusCode::PARTIAL_CONTENT;
             if !resumed {
@@ -576,9 +579,28 @@ fn open_part(part: &Path, have: u64) -> Result<std::fs::File> {
 
 fn net_err(e: reqwest::Error) -> anyhow::Error {
     if e.is_connect() || e.is_timeout() {
-        anyhow!("không kết nối được mạng ({e})")
+        anyhow!("Không kết nối được mạng. Hãy kiểm tra Internet rồi thử lại.\nchi tiết: {e}")
     } else {
-        anyhow!("lỗi mạng: {e}")
+        anyhow!("Kết nối mạng bị gián đoạn. Hãy thử lại.\nchi tiết: {e}")
+    }
+}
+
+/// Tiền tố câu lỗi HTTP (dùng để nhận ra "máy chủ có phản hồi nhưng không có file").
+const HTTP_ERR: &str = "máy chủ trả lỗi";
+
+/// Tiền tố đánh dấu lỗi "chưa có gói phát hành" để UI hiện trạng thái thay vì lỗi đỏ.
+pub const NO_RELEASE_TAG: &str = "no-release:";
+
+/// Không lấy được manifest (và chưa có bản cache): câu tiếng người ở dòng đầu, chi tiết ở dòng sau.
+/// Máy chủ phản hồi lỗi HTTP (thường 404: chưa phát hành) → gắn thẻ `no-release:`.
+fn manifest_unavailable(e: anyhow::Error) -> anyhow::Error {
+    let detail = format!("{e:#}").replace('\n', " ");
+    if detail.contains(HTTP_ERR) {
+        anyhow!("{NO_RELEASE_TAG}Chưa có gói phát hành: máy chủ chưa có danh sách thành phần.\nchi tiết: {detail}")
+    } else if detail.contains("Không kết nối được mạng") || detail.contains("Kết nối mạng") {
+        anyhow!("Không kết nối được máy chủ tải thành phần. Hãy kiểm tra Internet rồi thử lại.\nchi tiết: {detail}")
+    } else {
+        anyhow!("Không đọc được danh sách thành phần.\nchi tiết: {detail}")
     }
 }
 

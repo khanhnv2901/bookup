@@ -1,6 +1,6 @@
 // Thành phần tải thêm (docs/DISTRIBUTION.md §4–6): trạng thái dùng chung, hộp thoại "cần tải", thẻ trong Cài đặt.
 import { api } from './api.js';
-import { h, clear, icon, toast, errMsg, confirmBox, $ } from './util.js';
+import { h, clear, icon, toast, toastError, errMsg, splitError, copyText, confirmBox, $ } from './util.js';
 
 export const VOICE_ID = 'voice-vieneu';
 export const KOKORO_ID = 'voice-en-kokoro';
@@ -13,7 +13,10 @@ export function needComponent(e) {
 export const OCR_ID = 'ocr-latin';
 
 /** Trạng thái dùng chung giữa wizard, hộp thoại và màn hình Thành phần. */
-export const comp = { list: [], installing: null, progress: null, error: null, platform: '', loaded: false };
+export const comp = { list: [], installing: null, progress: null, error: null, noRelease: false, platform: '', loaded: false };
+
+/** Lỗi "máy chủ chưa phát hành danh sách thành phần" (manifest 404): không phải lỗi đỏ, chỉ là trạng thái. */
+export const isNoRelease = (e) => /^no-release:/.test(String((e && e.message) || e || ''));
 const subs = new Set();
 const waiters = new Map(); // id -> [{ resolve }]
 let wired = false;
@@ -38,8 +41,8 @@ export async function initComponents() {
 export async function refreshComponents() {
   try {
     const r = await api.componentsList();
-    comp.list = r.components; comp.installing = r.installing; comp.platform = r.platform; comp.error = null;
-  } catch (e) { comp.error = errMsg(e); }
+    comp.list = r.components; comp.installing = r.installing; comp.platform = r.platform; comp.error = null; comp.noRelease = false;
+  } catch (e) { comp.error = errMsg(e); comp.noRelease = isNoRelease(e); }
   comp.loaded = true;
   notify();
 }
@@ -145,10 +148,11 @@ export function installDialog(id, { title, intro, okLabel = 'Tải ngay', altLab
             h('button', { class: 'btn', onclick: () => { api.componentCancel(); } }, 'Hủy tải'),
             h('button', { class: 'btn', onclick: () => close('cancel') }, 'Ẩn')));
       } else {
-        body.append(h('h2', null, 'Không tải được'),
-          h('p', { class: 'result err', style: { whiteSpace: 'pre-wrap' } }, friendly(errText)),
+        const noRel = isNoRelease(errText);
+        body.append(h('h2', null, noRel ? 'Chưa có gói phát hành' : 'Chưa tải được'),
+          h('p', noRel ? { class: 'note' } : { class: 'result err', style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } }, friendly(errText)),
           h('div', { class: 'modal-actions' },
-            h('button', { class: 'btn', onclick: () => { navigator.clipboard?.writeText(errText); toast('Đã sao chép chi tiết lỗi.'); } }, 'Sao chép chi tiết lỗi'),
+            h('button', { class: 'btn', onclick: () => copyText(errText.replace(/^no-release:/, '')) }, 'Sao chép chi tiết'),
             h('button', { class: 'btn', onclick: () => close('cancel') }, 'Đóng'),
             h('button', { class: 'btn btn-primary', onclick: start }, 'Thử lại')));
       }
@@ -167,10 +171,11 @@ function waitExisting(id) {
 /** Lỗi kỹ thuật → câu tiếng người; chi tiết đầy đủ vẫn nằm ở nút "Sao chép chi tiết lỗi". */
 function friendly(t) {
   const s = String(t || '');
-  if (/mạng|kết nối|dns|timed out|connect/i.test(s)) return 'Không tải được vì mất kết nối mạng. Hãy kiểm tra Internet rồi bấm Thử lại — phần đã tải sẽ được giữ lại và tiếp tục.';
-  if (/sha256/i.test(s)) return 'File tải về bị lỗi. Hãy bấm Thử lại.';
+  if (isNoRelease(s)) return 'Máy chủ chưa có gói phát hành nào để tải. Hãy thử lại sau, hoặc kiểm tra bản BookUp mới trong Cài đặt › Giới thiệu.';
   if (/chữ ký/i.test(s)) return 'Danh sách thành phần không đáng tin cậy nên BookUp từ chối tải. Hãy cập nhật BookUp lên bản mới nhất.';
-  return s.split('\n')[0] || 'Có lỗi xảy ra.';
+  const { human } = splitError(s);
+  if (/Không kết nối được mạng|Kết nối mạng/.test(human)) return `${human} Phần đã tải sẽ được giữ lại và tiếp tục.`;
+  return human;
 }
 
 // ---------- màn hình Thành phần (trong Cài đặt) ----------
@@ -185,7 +190,13 @@ export function componentsPanel() {
     clear(list);
     if (!comp.loaded) { list.append(h('div', { class: 'result' }, 'Đang tải danh sách…')); return; }
     if (comp.error && !comp.list.length) {
-      list.append(h('div', { class: 'result err' }, comp.error), h('button', { class: 'btn', onclick: refreshComponents }, 'Thử lại'));
+      const { human, detail } = splitError(comp.error);
+      list.append(comp.noRelease
+        ? h('div', { class: 'note' }, h('b', null, 'Chưa có gói phát hành. '), 'Máy chủ chưa có danh sách thành phần (giọng đọc, nhận diện chữ). Khi bản phát hành được đăng lên, bạn sẽ tải được ở đây.')
+        : h('div', { class: 'result err', style: { overflowWrap: 'anywhere' } }, human),
+      h('div', { class: 'row-inline', style: { marginTop: '8px' } },
+        h('button', { class: 'btn', onclick: refreshComponents }, 'Thử lại'),
+        detail ? h('button', { class: 'btn', onclick: () => copyText(detail.replace(/^no-release:/, '')) }, 'Sao chép chi tiết') : null));
       return;
     }
     let used = 0;
@@ -230,6 +241,6 @@ async function remove(c) {
   const extra = c.id === VOICE_ID ? ' Mô hình giọng đọc đã tải cũng bị xóa; giọng nhân bản của bạn được giữ nguyên.' : '';
   if (!await confirmBox('Gỡ thành phần?', `Gỡ “${c.title}” sẽ giải phóng khoảng ${fmtBytes(c.installedBytes)}.${extra} Bạn có thể tải lại bất cứ lúc nào.`, 'Gỡ', true)) return;
   try { const freed = await api.componentRemove(c.id); toast(`Đã gỡ, giải phóng ${fmtBytes(freed)}.`, { kind: 'ok' }); }
-  catch (e) { toast(errMsg(e), { kind: 'error' }); }
+  catch (e) { toastError('Không gỡ được', e); }
   await refreshComponents();
 }

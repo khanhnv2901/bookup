@@ -50,8 +50,15 @@ impl Library {
     }
 
     pub fn load_settings(&self) -> Settings {
-        let mut s: Settings = read_json(&self.root.join("settings.json")).unwrap_or_default();
+        let path = self.root.join("settings.json");
+        let mut s: Settings = read_json(&path).unwrap_or_default();
         s.normalize();
+        // Khóa API còn nằm trong file (bản cũ) → chuyển vào kho mật khẩu rồi ghi lại file (atomic) không còn khóa.
+        if path.exists() && crate::secrets::migrate(&mut s) {
+            if let Err(e) = write_json(&path, &s) {
+                eprintln!("BookUp: không ghi lại được settings.json sau khi di trú khóa API: {e:#}");
+            }
+        }
         s
     }
 

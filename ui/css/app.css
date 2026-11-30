@@ -226,11 +226,13 @@ a { color: var(--accent); }
 .done-box { background: var(--accent-soft); border: 1px solid var(--accent); border-radius: 10px; padding: 12px 14px; margin-top: 14px; word-break: break-all; }
 
 /* ---------- toast ---------- */
-#toasts { position: fixed; right: 18px; bottom: 18px; z-index: 300; display: flex; flex-direction: column; gap: 10px; max-width: min(420px, calc(100vw - 36px)); }
-.toast { position: relative; background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 10px; padding: 11px 36px 11px 14px; box-shadow: var(--shadow); font-size: 13.5px; }
+#toasts { position: fixed; right: 18px; bottom: 18px; z-index: 300; display: flex; flex-direction: column; gap: 10px; width: min(420px, calc(100vw - 36px)); max-height: calc(100vh - 36px); overflow-y: auto; }
+.toast { position: relative; flex: none; max-height: 40vh; overflow-y: auto; box-sizing: border-box; max-width: 100%; background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 10px; padding: 11px 36px 11px 14px; box-shadow: var(--shadow); font-size: 13.5px; }
 .toast-error { border-left-color: var(--danger); }
 .toast-ok { border-left-color: var(--ok); }
 .toast .link { margin-right: 10px; font-size: 13px; }
+.toast-msg { overflow-wrap: anywhere; word-break: break-word; white-space: pre-line; line-height: 1.45; }
+.toast-acts { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 2px 0; }
 .toast-detail { white-space: pre-wrap; margin: 8px 0 0; font: 12px/1.45 Consolas, monospace; color: var(--ink2); max-height: 160px; overflow: auto; }
 .toast-x { position: absolute; top: 8px; right: 8px; border: 0; background: none; cursor: pointer; color: var(--ink2); padding: 2px; }
 

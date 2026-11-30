@@ -99,27 +99,57 @@ export function errMsg(e) {
   return e.message || String(e);
 }
 
+/**
+ * Lỗi kỹ thuật → { human, detail }. Quy ước: backend trả "câu tiếng người
+chi tiết: ..."; dòng đầu hiện cho người dùng,
+ * phần còn lại (và lỗi thô không theo quy ước: URL, mã HTTP, lỗi hệ điều hành) chỉ có trong nút "Sao chép chi tiết".
+ */
+export function splitError(e) {
+  let raw = errMsg(e).trim();
+  raw = raw.replace(/^need-component:[\w-]+:/, '').replace(/^no-release:/, '');
+  const [first, ...rest] = raw.split('\n');
+  let human = first;
+  const technical = /https?:\/\/|\bHTTP \d{3}\b|os error|error sending request|dns error|tcp connect|connection (refused|reset|closed)|\b(404|403|401|429|50\d)\b.*(not found|forbidden|unauthorized|error)|(not found|forbidden).*\b(404|403)\b/i.test(first);
+  if (technical) {
+    if (/https?:\/\/|os error|error sending request|dns|tcp connect|connection|timed out|kết nối|mạng/i.test(first) && !/\b(40\d|50\d)\b/.test(first)) human = 'Không kết nối được mạng. Hãy kiểm tra Internet rồi thử lại.';
+    else if (/\b404\b|not found/i.test(first)) human = 'Máy chủ chưa có dữ liệu này.';
+    else if (/\b(401|403)\b|forbidden|unauthorized/i.test(first)) human = 'Bị từ chối truy cập. Hãy kiểm tra khóa API hoặc quyền truy cập.';
+    else if (/\b429\b/.test(first)) human = 'Dịch vụ đang giới hạn số lượt. Hãy chờ một lúc rồi thử lại.';
+    else if (/\b50\d\b/.test(first)) human = 'Máy chủ đang gặp sự cố. Hãy thử lại sau ít phút.';
+    else human = 'Có lỗi xảy ra khi kết nối. Hãy thử lại.';
+  }
+  const detail = technical || rest.length ? raw : '';
+  return { human: human || 'Có lỗi xảy ra.', detail };
+}
+
+export function copyText(text) {
+  const done = () => toast('Đã sao chép chi tiết lỗi.', { kind: 'ok', ms: 2500 });
+  try { navigator.clipboard.writeText(text).then(done, () => toast('Không sao chép được.', { kind: 'error' })); } catch { toast('Không sao chép được.', { kind: 'error' }); }
+}
+
 export function toast(message, opts = {}) {
   const host = $('#toasts');
   if (!host) return;
   const kind = opts.kind || 'info';
-  const el = h('div', { class: `toast toast-${kind}`, role: kind === 'error' ? 'alert' : 'status' });
+  // Cùng một nội dung đang hiện → không xếp thêm toast trùng.
+  if ([...host.children].some((t) => t.dataset.msg === message)) return;
+  const el = h('div', { class: `toast toast-${kind}`, role: kind === 'error' ? 'alert' : 'status', dataset: { msg: message } });
   el.append(h('div', { class: 'toast-msg' }, message));
-  if (opts.detail) {
-    const d = h('pre', { class: 'toast-detail', hidden: true }, opts.detail);
-    const btn = h('button', { class: 'link', onclick: () => { d.hidden = !d.hidden; btn.textContent = d.hidden ? 'Chi tiết' : 'Ẩn chi tiết'; } }, 'Chi tiết');
-    el.append(btn, d);
-  }
-  if (opts.action) el.append(h('button', { class: 'link', onclick: () => { opts.action.run(); el.remove(); } }, opts.action.label));
+  const acts = h('div', { class: 'toast-acts' });
+  if (opts.detail) acts.append(h('button', { class: 'link', onclick: () => copyText(opts.detail) }, 'Sao chép chi tiết'));
+  if (acts.firstChild) el.append(acts);
+  if (opts.action) acts.prepend(h('button', { class: 'link', onclick: () => { opts.action.run(); el.remove(); } }, opts.action.label));
+  if (acts.firstChild && !acts.isConnected) el.append(acts);
   const close = h('button', { class: 'toast-x', 'aria-label': 'Đóng', onclick: () => el.remove() }, icon('x', 14));
   el.append(close);
   host.append(el);
   if (kind !== 'error') setTimeout(() => el.remove(), opts.ms || 5000);
 }
 
-export function toastError(prefix, e) {
-  const m = errMsg(e);
-  toast(prefix ? `${prefix}: ${m.split('\n')[0]}` : m.split('\n')[0], { kind: 'error', detail: m.includes('\n') || m.length > 80 ? m : null });
+/** Toast lỗi "nói tiếng người": chỉ câu dễ hiểu; chi tiết kỹ thuật nằm sau nút "Sao chép chi tiết". */
+export function toastError(prefix, e, opts = {}) {
+  const { human, detail } = splitError(e);
+  toast(prefix ? `${prefix}: ${human}` : human, { kind: 'error', ...opts, detail: detail || null });
 }
 
 /** Hộp thoại xác nhận. Trả Promise<boolean>. */

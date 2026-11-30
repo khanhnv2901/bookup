@@ -1,7 +1,7 @@
 // Màn hình Cài đặt: Dịch · Sách nói · OCR · Ngụy trang · ghi chú bảo mật.
 import { api } from './api.js';
 import { state } from './state.js';
-import { h, clear, icon, toastError, toast, errMsg, store } from './util.js';
+import { h, clear, icon, toastError, toast, errMsg, splitError, store } from './util.js';
 import { topbar } from './chrome.js';
 import { groupVoices, groupKokoro, systemFor } from './voices.js';
 import { componentsPanel } from './components.js';
@@ -11,6 +11,10 @@ import { checkUpdateManually } from './updates.js';
 // Trạng thái cài đặt VieNeu giữ ngoài paint() để không mất khi vẽ lại.
 let vstat = null;
 let setupLog = [];
+// Trạng thái khóa API (chỉ "đã lưu ••••1234", không bao giờ có khóa đầy đủ).
+let keyStat = null;
+let cliList = null; // CLI AI cài sẵn: kết quả cli_ai_detect (+ trạng thái sau khi kiểm tra)
+const replacing = {};
 let unsubs = [];
 
 export async function renderSettings(host) {
@@ -20,10 +24,11 @@ export async function renderSettings(host) {
   host.append(body);
   let s, ocr, voices;
   try {
-    [s, ocr, voices, vstat] = await Promise.all([
+    [s, ocr, voices, vstat, keyStat] = await Promise.all([
       api.getSettings(), api.ocrStatus().catch(() => null),
       api.ttsVoices().catch(() => ({ vieneu: [], kokoro: [], system: [] })),
-      api.vieneuStatus().catch(() => null)]);
+      api.vieneuStatus().catch(() => null),
+      api.apiKeyStatus().catch(() => null)]);
   } catch (e) { toastError('Không tải được cài đặt', e); return; }
   state.settings = s;
   const inner = body.firstChild;
@@ -43,7 +48,7 @@ export async function renderSettings(host) {
   }).then((u) => unsubs.push(u));
   api.onVieneuSetupDone((d) => {
     if (d.ok) toast('Đã cài xong VieNeu. Mô hình sẽ được tải ở lần đọc đầu tiên.', { kind: 'ok' });
-    else { setupLog.push(`LỖI: ${d.error || ''}`); toast(d.error || 'Cài VieNeu thất bại.', { kind: 'error' }); }
+    else { setupLog.push(`LỖI: ${d.error || ''}`); toastError('Cài VieNeu thất bại', d.error || ''); }
     refresh();
   }).then((u) => unsubs.push(u));
 }
@@ -68,29 +73,114 @@ function paint(inner, s, ocr, voices) {
 
   // ---- Dịch ----
   const providerFields = h('div');
+  // Ô khóa API: khóa nằm trong kho mật khẩu của hệ điều hành; UI chỉ thấy "đã lưu ••••1234" + Thay/Xóa.
+  const warnBox = h('div');
+  const drawWarn = () => {
+    clear(warnBox);
+    // Kho mật khẩu của hệ điều hành không dùng được → khóa phải nằm trong file: cảnh báo rõ.
+    if (keyStat && keyStat.file_fallback) warnBox.append(h('div', { class: 'note', style: { margin: '8px 0', borderLeftColor: 'var(--danger)' } },
+      h('b', null, 'Cảnh báo: '), 'kho mật khẩu của hệ điều hành không dùng được trên máy này, nên khóa API đang được lưu ',
+      h('b', null, 'không mã hóa'), ' trong settings.json. Chỉ dùng trên máy cá nhân và đừng chia sẻ thư mục dữ liệu của BookUp.'));
+  };
+  drawWarn();
+  const keyField = (name, label, ph, hint) => {
+    const box = h('div');
+    const draw = () => {
+      clear(box);
+      const st = (keyStat && keyStat[name]) || { saved: false };
+      if (st.saved && !replacing[name]) {
+        const where = st.storage === 'env' ? ' (từ biến môi trường)' : st.storage === 'file' ? ' (trong file cài đặt, không mã hóa)' : '';
+        const editable = st.storage !== 'env';
+        box.append(h('div', { class: 'row-inline' },
+          h('span', { class: 'result ok', style: { margin: 0 } }, `Đã lưu ${st.hint}${where}`),
+          editable ? h('button', { class: 'btn btn-sm', onclick: () => { replacing[name] = true; draw(); } }, 'Thay') : null,
+          editable ? h('button', { class: 'btn btn-sm', onclick: async () => {
+            try { keyStat = await api.clearApiKey(name); draw(); drawWarn(); } catch (e) { toastError('Không xóa được khóa', e); }
+          } }, icon('trash', 14), 'Xóa') : null));
+      } else {
+        const inp = h('input', { type: 'password', placeholder: ph, autocomplete: 'off', spellcheck: 'false' });
+        const save = async () => {
+          if (!inp.value.trim()) { inp.focus(); return; }
+          try { keyStat = await api.setApiKey(name, inp.value); replacing[name] = false; inp.value = ''; draw(); drawWarn(); }
+          catch (e) { toastError('Không lưu được khóa', e); }
+        };
+        inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') save(); });
+        box.append(h('div', { class: 'row-inline' }, inp,
+          h('button', { class: 'btn btn-primary btn-sm', onclick: save }, 'Lưu khóa'),
+          st.saved ? h('button', { class: 'btn btn-sm', onclick: () => { replacing[name] = false; draw(); } }, 'Hủy') : null));
+      }
+    };
+    draw();
+    return field(label, box, hint);
+  };
+  const keyLink = (label, url) => h('a', { href: url, class: 'link', onclick: (e) => { e.preventDefault(); api.openUrl(url).catch((err) => toastError('Không mở được trình duyệt', err)); } }, label);
+  const GEMINI_MODELS = ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite'];
   const drawProvider = () => {
     clear(providerFields);
     if (s.translator === 'claude') providerFields.append(
-      field('Khóa API Claude', text(s, 'claude_api_key', 'password', 'sk-ant-…')),
+      keyField('claude', 'Khóa API Claude', 'sk-ant-…', h('span', null, 'Tạo khóa tại ', keyLink('console.anthropic.com', 'https://console.anthropic.com/settings/keys'), '.')),
       field('Model', text(s, 'claude_model', 'text', 'claude-opus-5-5')));
+    else if (s.translator === 'gemini') providerFields.append(
+      keyField('gemini', 'Khóa API Gemini', 'AIza…', h('span', null, 'Khóa miễn phí: mở ', keyLink('Google AI Studio › Get API key', 'https://aistudio.google.com/apikey'), ', đăng nhập tài khoản Google, bấm “Create API key” rồi dán vào đây. Gói miễn phí giới hạn số lượt mỗi phút nên sách dài có thể dịch chậm.')),
+      field('Model', h('div', null,
+        h('input', { type: 'text', list: 'gemini-models', value: s.gemini_model || '', placeholder: GEMINI_MODELS[0], autocomplete: 'off', spellcheck: 'false', oninput: (e) => { s.gemini_model = e.target.value; dirty(); } }),
+        h('datalist', { id: 'gemini-models' }, GEMINI_MODELS.map((m) => h('option', { value: m })))),
+      'Mặc định là model Flash ổn định, rẻ và nhanh. Có thể gõ tên model khác theo danh sách ở aistudio.google.com/docs/models.'));
     else if (s.translator === 'openai') providerFields.append(
       field('Base URL', text(s, 'openai_base_url', 'text', 'https://api.openai.com/v1'), 'Dùng được cho OpenAI, OpenRouter, Ollama, LM Studio.'),
-      field('Khóa API', text(s, 'openai_api_key', 'password', 'sk-…')),
+      keyField('openai', 'Khóa API', 'sk-…', 'Để trống nếu endpoint không cần khóa (vd Ollama, LM Studio).'),
       field('Model', text(s, 'openai_model')));
+    else if (s.translator.endsWith('-cli')) providerFields.append(h('div', { class: 'note' }, s.cli_consent?.[s.translator.replace('-cli', '')] ? 'Dịch qua AI đã cài trên máy. Có thể kiểm tra đăng nhập ở mục “Dùng AI đã cài trên máy” bên dưới.' : 'Hãy bật “Cho phép” ở mục “Dùng AI đã cài trên máy” bên dưới để dùng lựa chọn này.'));
     else providerFields.append(h('div', { class: 'note' }, 'Google miễn phí: không cần khóa. Phù hợp để dùng ngay, chất lượng ở mức khá.'));
   };
   const tryOut = h('div', { class: 'result' });
   const tryBtn = h('button', { class: 'btn', onclick: async () => {
     tryBtn.disabled = true; tryOut.className = 'result'; tryOut.textContent = 'Đang dịch câu mẫu…';
     try { await api.saveSettings(s); state.settings = s; const r = await api.translateText('The light is lit at dusk, whatever you think of the sea.'); tryOut.className = 'result ok'; tryOut.textContent = `Kết quả: ${r}`; }
-    catch (e) { tryOut.className = 'result err'; tryOut.textContent = errMsg(e); }
+    catch (e) { tryOut.className = 'result err'; tryOut.textContent = splitError(e).human; }
     finally { tryBtn.disabled = false; }
   } }, icon('globe'), 'Thử dịch');
   drawProvider();
+  s.cli_consent = s.cli_consent || {};
+  // ---- Dùng AI đã cài trên máy (CLI): mặc định TẮT, người dùng phải bật rõ ràng ----
+  const CLI_STATUS = { missing: ['Chưa cài', ''], unchecked: ['Đã cài (chưa kiểm tra đăng nhập)', ''], 'needs-login': ['Chưa đăng nhập', 'err'], ready: ['Sẵn sàng', 'ok'], error: ['Lỗi', 'err'] };
+  const cliBox = h('div', { class: 'subpanel', style: { marginTop: '16px' } });
+  const drawCli = () => {
+    clear(cliBox);
+    cliBox.append(h('h3', null, 'Dùng AI đã cài trên máy'),
+      h('p', { class: 'hint' }, 'Nếu máy bạn đã cài và đăng nhập Claude CLI hoặc Gemini CLI, BookUp có thể dịch qua đó thay cho khóa API. Tính năng này mặc định TẮT.'));
+    if (!cliList) { cliBox.append(h('div', { class: 'result' }, 'Đang tìm…')); return; }
+    for (const c of cliList) {
+      const [label, kind] = CLI_STATUS[c.status] || [c.status, ''];
+      const allowed = !!s.cli_consent[c.id];
+      const row = h('div', { class: 'status-box', style: { marginBottom: '8px' } },
+        h('div', null, h('b', null, c.name), ' ', h('span', { class: kind ? `result ${kind}` : '', style: { margin: 0 } }, label), c.version ? h('span', { class: 'hint', style: { marginLeft: '8px' } }, c.version) : null));
+      if (c.status === 'missing') row.append(h('div', { class: 'hint' }, `Không tìm thấy lệnh “${c.id}” trong PATH hay ở nơi cài mặc định.`));
+      else {
+        if (c.path) row.append(h('div', { class: 'hint', style: { overflowWrap: 'anywhere' } }, c.path));
+        if (c.message) row.append(h('div', { class: 'result err', style: { overflowWrap: 'anywhere' } }, splitError(c.message).human));
+        const cb = h('input', { type: 'checkbox', checked: allowed, onchange: (e) => { s.cli_consent[c.id] = e.target.checked; if (!e.target.checked && s.translator === `${c.id}-cli`) { s.translator = 'google'; } dirty(); repaint(); } });
+        row.append(h('label', { style: { display: 'flex', gap: '8px', alignItems: 'flex-start', margin: '8px 0', cursor: 'pointer' } }, cb,
+          h('span', null, h('b', null, `Cho phép BookUp dùng ${c.name} để dịch. `), 'Nội dung sách bạn dịch sẽ được gửi tới dịch vụ AI qua tài khoản ', c.name, ' của bạn, tính vào hạn mức hoặc gói của bạn, và điều khoản của dịch vụ đó áp dụng. BookUp chạy lệnh trong một thư mục tạm rỗng, tắt công cụ của CLI (nếu CLI cho phép) và chỉ gửi đoạn cần dịch.',
+            c.id === 'gemini' ? ' Lưu ý: Gemini CLI không có cờ tắt hẳn công cụ; BookUp dùng chế độ chỉ đọc (plan) trong thư mục rỗng.' : c.id === 'agy' ? ' Lưu ý: Antigravity CLI chỉ nhận prompt qua tham số dòng lệnh (không qua stdin) nên đoạn đang dịch có thể hiện trong danh sách tiến trình; ở chế độ không tương tác nó tự từ chối mọi công cụ.' : '')));
+        const out = h('span', { class: 'result' });
+        const chk = h('button', { class: 'btn btn-sm', disabled: !allowed, title: allowed ? '' : 'Hãy bật cho phép trước.', onclick: async () => {
+          chk.disabled = true; out.className = 'result'; out.textContent = 'Đang gọi thử… (vài giây, tốn một lượt rất nhỏ trong hạn mức của bạn)';
+          try { await api.saveSettings(s); state.settings = s; const r = await api.cliAiCheck(c.id); Object.assign(c, r); drawCli(); }
+          catch (e) { out.className = 'result err'; out.textContent = splitError(e).human; chk.disabled = false; }
+        } }, 'Kiểm tra đăng nhập');
+        const use = h('button', { class: 'btn btn-sm btn-primary', disabled: !allowed, onclick: () => { s.translator = `${c.id}-cli`; dirty(); repaint(); } }, s.translator === `${c.id}-cli` ? 'Đang dùng để dịch' : 'Dùng để dịch');
+        row.append(h('div', { class: 'row-inline' }, chk, use, out));
+      }
+      cliBox.append(row);
+    }
+  };
+  drawCli();
+  api.cliAiDetect().then((l) => { cliList = l; if (cliBox.isConnected) drawCli(); }).catch(() => { cliList = []; drawCli(); });
   const pTrans = h('section', { class: 'panel' }, h('h2', null, 'Dịch'),
     h('p', { class: 'desc' }, 'Chọn dịch vụ dịch sang Tiếng Việt. Bản dịch được lưu sau từng lô nên không mất công khi tắt app giữa chừng.'),
-    field('Dịch vụ', sel(s, 'translator', [['google', 'Google (miễn phí)'], ['claude', 'Claude (cần khóa API)'], ['openai', 'OpenAI-compatible']], drawProvider)),
-    providerFields,
+    field('Dịch vụ', sel(s, 'translator', [['google', 'Google (miễn phí, không cần khóa)'], ['gemini', 'Gemini (khóa miễn phí từ Google AI Studio)'], ['claude', 'Claude (cần khóa API)'], ['openai', 'OpenAI-compatible'], ['claude-cli', 'Claude CLI (AI đã cài trên máy)'], ['agy-cli', 'Antigravity CLI (AI đã cài trên máy)'], ['gemini-cli', 'Gemini CLI (AI đã cài trên máy)']], drawProvider)),
+    providerFields, warnBox, cliBox,
     h('div', { class: 'row-inline' }, tryBtn), tryOut);
 
   // ---- Sách nói ----
@@ -136,7 +226,7 @@ function paint(inner, s, ocr, voices) {
         const a = await makeAudio(await api.ttsSpeak(SAMPLES[lang] || SAMPLES.en, s.tts_voices[lang], lang));
         a.onended = () => { btn.disabled = false; out.textContent = ''; };
         await a.play(); out.textContent = 'Đang phát…';
-      } catch (e) { btn.disabled = false; out.className = 'result err'; out.textContent = errMsg(e).replace(/^need-component:[\w-]+:/, ''); }
+      } catch (e) { btn.disabled = false; out.className = 'result err'; out.textContent = splitError(e).human.replace(/^need-component:[\w-]+:/, ''); }
     } }, icon('headphones'), 'Nghe thử');
     return [h('div', { class: 'row-inline' }, btn), out];
   };
@@ -159,7 +249,7 @@ function paint(inner, s, ocr, voices) {
     startBtn.disabled = true; startOut.className = 'result';
     startOut.textContent = external ? 'Đang kiểm tra kết nối…' : 'Đang khởi động và nạp mô hình…';
     try { await api.saveSettings(s); state.settings = s; await api.vieneuStart(); await reload(); }
-    catch (e) { startOut.className = 'result err'; startOut.textContent = errMsg(e); startBtn.disabled = false; }
+    catch (e) { startOut.className = 'result err'; startOut.textContent = splitError(e).human; startBtn.disabled = false; }
   } }, external ? 'Kiểm tra kết nối' : 'Khởi động ngay');
   const logBox = h('pre', { id: 'vn-log', class: 'code', style: { display: setupLog.length ? 'block' : 'none', maxHeight: '180px', overflow: 'auto', whiteSpace: 'pre-wrap', margin: '8px 0', padding: '8px 10px' } }, setupLog.join('\n'));
   const vnBox = h('div', { class: 'status-box' },
@@ -192,7 +282,7 @@ function paint(inner, s, ocr, voices) {
       cloneOut.className = 'result ok';
       cloneOut.textContent = list.some((v) => v.id === name) ? `Đã thêm giọng “${name}”.` : 'Đã hủy.';
       await reload();
-    } catch (e) { cloneOut.className = 'result err'; cloneOut.textContent = errMsg(e); cloneBtn.disabled = false; }
+    } catch (e) { cloneOut.className = 'result err'; cloneOut.textContent = splitError(e).human; cloneBtn.disabled = false; }
   } }, icon('headphones'), 'Thêm giọng của tôi');
 
   // Khối Kokoro (tiếng Anh): trạng thái thành phần + nút tải
@@ -274,7 +364,7 @@ function paint(inner, s, ocr, voices) {
   const updBtn = h('button', { class: 'btn', onclick: async () => {
     updBtn.disabled = true; updOut.className = 'result'; updOut.textContent = 'Đang kiểm tra…';
     try { const has = await checkUpdateManually(); updOut.textContent = has ? '' : 'Bạn đang dùng bản mới nhất.'; }
-    catch (e) { updOut.className = 'result err'; updOut.textContent = errMsg(e).split(String.fromCharCode(10))[0]; }
+    catch (e) { updOut.className = 'result err'; updOut.textContent = splitError(e).human.split(String.fromCharCode(10))[0]; }
     finally { updBtn.disabled = false; }
   } }, 'Kiểm tra cập nhật');
   const pAbout = h('section', { class: 'panel' }, h('h2', null, 'Giới thiệu'),
@@ -283,8 +373,9 @@ function paint(inner, s, ocr, voices) {
     licensesBlock());
 
   const pSec = h('section', { class: 'panel' }, h('h2', null, 'Bảo mật'),
-    h('div', { class: 'note' }, 'Khóa API được lưu ',
-      h('b', null, 'không mã hóa'), ' trong file cài đặt trên máy bạn (settings.json). Chỉ dùng trên máy cá nhân, và không chia sẻ thư mục dữ liệu của BookUp.'),
+    h('div', { class: 'note' }, 'Khóa API được lưu trong ', h('b', null, 'kho mật khẩu của hệ điều hành'),
+      ' (Windows Credential Manager, macOS Keychain, Secret Service trên Linux), không nằm trong file cài đặt và không bao giờ hiện lại đầy đủ trên màn hình. Dòng lệnh cũng đọc khóa từ kho này; biến môi trường ',
+      h('span', { class: 'code' }, 'BOOKUP_CLAUDE_API_KEY'), ', ', h('span', { class: 'code' }, 'BOOKUP_GEMINI_API_KEY'), ', ', h('span', { class: 'code' }, 'BOOKUP_OPENAI_API_KEY'), ' được ưu tiên nếu có. Khóa của server giọng đọc ngoài (nếu dùng) vẫn nằm trong file cài đặt.'),
     h('div', { class: 'row-inline', style: { marginTop: '10px' } }, savedMsg));
 
   inner.append(h('h1', { style: { fontFamily: 'var(--font-read)', fontSize: '24px' } }, 'Cài đặt'), pTrans, pTts, libraryPanel(), componentsPanel(), pOcr, pDis, pAbout, pSec);
@@ -316,7 +407,7 @@ function licensesBlock() {
         box.append(h('details', { style: { margin: '6px 0' } }, h('summary', null, sec.title),
           h('pre', { class: 'code', style: { maxHeight: '260px', overflow: 'auto', whiteSpace: 'pre-wrap', padding: '8px 10px' } }, sec.text)));
       }
-    } catch (e) { loaded = false; clear(box).append(h('div', { class: 'result err' }, errMsg(e))); }
+    } catch (e) { loaded = false; clear(box).append(h('div', { class: 'result err' }, splitError(e).human)); }
   });
   return det;
 }

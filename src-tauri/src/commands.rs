@@ -9,6 +9,7 @@ use bookup_core::{
     library::{self, Library},
     model::resolve_content,
     ocr::{self, OcrStatus},
+    secrets::{self, KeyId},
     translate::{self, Translator},
     tts::{self, SystemVoice, VieneuStatus, VoiceInfo},
     Book, BookMeta, ContentMode, Settings, Translation,
@@ -116,11 +117,68 @@ pub struct Licenses {
 
 #[tauri::command]
 pub fn get_settings(state: State<'_, AppState>) -> Settings {
-    state.settings()
+    // Khóa API không bao giờ rời backend: UI chỉ nhận trạng thái qua `api_key_status`.
+    state.settings().redacted()
+}
+
+/// Trạng thái các khóa API (đã lưu chưa, 4 ký tự cuối, lưu ở đâu) — không chứa khóa đầy đủ.
+#[derive(Serialize)]
+pub struct ApiKeys {
+    claude: secrets::KeyStatus,
+    openai: secrets::KeyStatus,
+    gemini: secrets::KeyStatus,
+    /// Kho mật khẩu hệ điều hành không dùng được → khóa đang nằm trong settings.json (không mã hóa).
+    file_fallback: bool,
+}
+
+fn api_keys(state: &AppState) -> ApiKeys {
+    let mut s = state.settings();
+    let mut st = |id| secrets::status(id, s.key_field(id));
+    let (claude, openai, gemini) = (st(KeyId::Claude), st(KeyId::OpenAi), st(KeyId::Gemini));
+    let file_fallback = [&claude, &openai, &gemini].iter().any(|k| k.storage == Some(secrets::Storage::File));
+    ApiKeys { claude, openai, gemini, file_fallback }
 }
 
 #[tauri::command]
-pub fn save_settings(state: State<'_, AppState>, settings: Settings) -> Res<()> {
+pub fn api_key_status(state: State<'_, AppState>) -> ApiKeys {
+    api_keys(&state)
+}
+
+/// Lưu khóa mới vào kho mật khẩu (rơi về file nếu kho không dùng được).
+#[tauri::command]
+pub fn set_api_key(state: State<'_, AppState>, name: String, value: String) -> Res<ApiKeys> {
+    let id = KeyId::parse(&name).ok_or_else(|| "Tên khóa không hợp lệ.".to_string())?;
+    if value.trim().is_empty() {
+        return Err("Khóa trống. Hãy dán khóa API vào ô nhập.".into());
+    }
+    {
+        let mut s = state.settings.lock().unwrap_or_else(|p| p.into_inner());
+        secrets::save(id, &value, &mut s);
+        state.library.save_settings(&s).map_err(aerr)?;
+    }
+    Ok(api_keys(&state))
+}
+
+#[tauri::command]
+pub fn clear_api_key(state: State<'_, AppState>, name: String) -> Res<ApiKeys> {
+    let id = KeyId::parse(&name).ok_or_else(|| "Tên khóa không hợp lệ.".to_string())?;
+    {
+        let mut s = state.settings.lock().unwrap_or_else(|p| p.into_inner());
+        secrets::delete(id, &mut s);
+        state.library.save_settings(&s).map_err(aerr)?;
+    }
+    Ok(api_keys(&state))
+}
+
+#[tauri::command]
+pub fn save_settings(state: State<'_, AppState>, mut settings: Settings) -> Res<()> {
+    // UI không có khóa: giữ nguyên khóa dự phòng (nếu có) của bản đang chạy, không để UI ghi đè.
+    {
+        let mut cur = state.settings();
+        for id in KeyId::ALL {
+            *settings.key_field(id) = std::mem::take(cur.key_field(id));
+        }
+    }
     state.library.save_settings(&settings).map_err(aerr)?;
     state.vieneu.update_settings(&settings);
     *state.settings.lock().unwrap_or_else(|p| p.into_inner()) = settings;
@@ -305,7 +363,7 @@ fn busy(state: &AppState) -> Option<String> {
 
 #[tauri::command]
 pub async fn components_list(state: State<'_, AppState>) -> Res<ComponentsOut> {
-    let components = state.components.list().await.map_err(|e| format!("Không lấy được danh sách thành phần: {e:#}"))?;
+    let components = state.components.list().await.map_err(|e| format!("{e:#}"))?;
     Ok(ComponentsOut { components, installing: busy(&state), platform: bookup_core::components::platform_key() })
 }
 
@@ -596,6 +654,7 @@ pub async fn translate_chapter(app: AppHandle, state: State<'_, AppState>, id: S
     let translator = Translator::from_settings(&settings).map_err(aerr)?;
     let mut tr = state.library.load_translation(&book, &settings.target_lang);
     state.cancel_translate.store(false, Ordering::Relaxed);
+    bookup_core::cli_ai::reset_cancel();
     let book_id = id.clone();
     let handle = app.clone();
     translate::translate_chapter(
@@ -629,6 +688,7 @@ pub fn translate_book(app: AppHandle, state: State<'_, AppState>, id: String) ->
     let book = state.library.load_book(&id).map_err(aerr)?;
     let translator = Translator::from_settings(&settings).map_err(aerr)?;
     state.cancel_translate.store(false, Ordering::Relaxed);
+    bookup_core::cli_ai::reset_cancel();
     tauri::async_runtime::spawn(async move {
         let state = app.state::<AppState>();
         let result = run_translate_book(&app, &state, &book, &settings, &translator).await;
@@ -688,6 +748,7 @@ async fn run_translate_book(
 #[tauri::command]
 pub fn cancel_translation(state: State<'_, AppState>) {
     state.cancel_translate.store(true, Ordering::Relaxed);
+    bookup_core::cli_ai::cancel();
 }
 
 #[tauri::command]
@@ -869,6 +930,40 @@ pub fn cancel_audiobook(state: State<'_, AppState>) {
 }
 
 // ---------- hệ thống ----------
+
+/// Tìm các CLI AI cài sẵn (đường dẫn + phiên bản); chưa gọi dịch vụ nào.
+#[tauri::command]
+pub async fn cli_ai_detect() -> Vec<bookup_core::cli_ai::CliInfo> {
+    bookup_core::cli_ai::detect().await
+}
+
+/// Gọi thử thật ngắn để biết đã đăng nhập chưa. Chỉ chạy khi người dùng đã bật cho phép CLI đó.
+#[tauri::command]
+pub async fn cli_ai_check(state: State<'_, AppState>, id: String) -> Res<bookup_core::cli_ai::CliInfo> {
+    let kind = bookup_core::cli_ai::CliKind::parse(&id).ok_or_else(|| "Tên CLI không hợp lệ.".to_string())?;
+    let s = state.settings();
+    if !s.cli_allowed(kind.id()) {
+        return Err(format!("Bạn chưa bật cho phép dùng {} để dịch.", kind.name()));
+    }
+    bookup_core::cli_ai::reset_cancel();
+    Ok(bookup_core::cli_ai::check(kind, &translate::system_prompt(&s.target_lang)).await)
+}
+
+/// Mở trang hướng dẫn lấy khóa API trong trình duyệt mặc định. Chỉ cho phép vài địa chỉ https đã biết.
+#[tauri::command]
+pub fn open_url(url: String) -> Res<()> {
+    const ALLOWED: [&str; 3] = ["https://aistudio.google.com/", "https://console.anthropic.com/", "https://platform.openai.com/"];
+    if !ALLOWED.iter().any(|a| url.starts_with(a)) || url.contains(char::is_whitespace) {
+        return Err("Địa chỉ này không được phép mở từ BookUp.".into());
+    }
+    #[cfg(windows)]
+    let r = std::process::Command::new("explorer").arg(&url).spawn();
+    #[cfg(target_os = "macos")]
+    let r = std::process::Command::new("open").arg(&url).spawn();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let r = std::process::Command::new("xdg-open").arg(&url).spawn();
+    r.map(|_| ()).map_err(|e| format!("Không mở được trình duyệt: {e}"))
+}
 
 #[tauri::command]
 pub fn reveal_path(path: String) -> Res<()> {
