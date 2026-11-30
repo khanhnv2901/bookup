@@ -158,9 +158,10 @@ a { color: var(--accent); }
 .toc { width: 270px; flex: none; border-right: 1px solid var(--line); background: var(--surface); overflow: auto; padding: 10px 8px; }
 .toc.collapsed { display: none; }
 .toc h3 { font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: var(--ink2); padding: 6px 10px; }
-.toc a { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; border-radius: 8px; color: var(--ink); text-decoration: none; cursor: pointer; line-height: 1.35; }
-.toc a:hover { background: var(--surface2); }
-.toc a.cur { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.toc .toc-item { width: 100%; border: 0; background: none; font: inherit; text-align: left; }
+.toc a, .toc .toc-item { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; border-radius: 8px; color: var(--ink); text-decoration: none; cursor: pointer; line-height: 1.35; }
+.toc a:hover, .toc .toc-item:hover { background: var(--surface2); }
+.toc a.cur, .toc .toc-item.cur { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .toc .num { color: var(--ink2); min-width: 22px; font-size: 12.5px; padding-top: 1px; }
 .toc .chk { margin-left: auto; color: var(--ok); }
 .read-scroll { flex: 1; overflow: auto; background: var(--read-bg); scroll-behavior: smooth; }

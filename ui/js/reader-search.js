@@ -3,6 +3,7 @@
 import { state, on, chapterOriginal, chapterTranslated } from './state.js';
 import { h, icon, $, debounce } from './util.js';
 import { goChapter } from './reader.js';
+import { paraText, wrapRange } from './reader-notes.js';
 
 const MAX_HITS = 5000;      // quá số này thì dừng đếm, hiện "5000+"
 const SLICE_MS = 12;        // mỗi lát làm việc tối đa ~12ms rồi nhường luồng
@@ -148,7 +149,7 @@ function clearMarks() {
   const marks = col.querySelectorAll('mark.hit');
   if (!marks.length) return;
   const parents = new Set();
-  marks.forEach((m) => { parents.add(m.parentNode); m.replaceWith(document.createTextNode(m.textContent)); });
+  marks.forEach((m) => { parents.add(m.parentNode); m.replaceWith(...m.childNodes); });   // gỡ vỏ, giữ phần tử con (tô sáng lồng bên trong)
   parents.forEach((p) => p.normalize());
 }
 export const clearSearchMarks = clearMarks;
@@ -172,21 +173,16 @@ export function applyHighlights() {
     const text = texts.get(key);
     const [pi, side] = [Number(key.split('|')[0]), key.split('|')[1]];
     const el = text != null ? paraEl(col, pi, side) : null;
-    const node = el && [...el.childNodes].find((n) => n.nodeType === 3);
-    if (!node || node.nodeValue !== text) continue;
+    if (!el || paraText(el) !== text) continue;
     const { map } = fold(text, true);
-    const frag = document.createDocumentFragment();
     let pos = 0;
     for (const i of idxs) {
       const x = hits[i];
       const a = map[x.s]; const b = map[x.s + x.len];
       if (a < pos) continue;
-      if (a > pos) frag.append(text.slice(pos, a));
-      frag.append(h('mark', { class: 'hit' + (i === cur ? ' cur' : '') }, text.slice(a, b)));
+      wrapRange(el, a, b, () => h('mark', { class: 'hit' + (i === cur ? ' cur' : '') }));   // xuyên qua cả <mark> tô sáng
       pos = b;
     }
-    if (pos < text.length) frag.append(text.slice(pos));
-    node.replaceWith(frag);
   }
 }
 

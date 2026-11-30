@@ -7,6 +7,7 @@ import { openExportDialog } from './exportdlg.js';
 import { installDialog, installManyDialog, needOcrPack, OCR_ID } from './components.js';
 import { linkBar, setupLinkPaste, updateWebBook } from './weblink.js';
 import { listenParagraph } from './player.js';
+import { refreshVocab, vocabDueCard } from './vocab-store.js';
 
 const FMT_LABEL = { pdf: 'PDF', epub: 'EPUB', docx: 'DOCX', txt: 'TXT', md: 'MD', html: 'HTML', image: 'Ảnh', images: 'Thư mục ảnh', web: 'Web' };
 const STAGE_LABEL = { read: 'Đọc file', extract: 'Trích xuất', ocr: 'Nhận diện chữ (OCR)', layout: 'Dựng chương' };
@@ -27,7 +28,7 @@ export async function renderLibrary(host) {
   host.append(topbar({ view: 'library' }));
   const body = h('div', { class: 'lib-body', id: 'lib-body' });
   host.append(body);
-  await refreshBooks();
+  await Promise.all([refreshBooks(), refreshVocab()]);
   paint();
 }
 
@@ -42,6 +43,7 @@ function paint() {
   body.append(linkBar({ refresh: async () => { await refreshBooks(); if (state.view === 'library') paint(); } }));
   const resume = continueStrip();
   if (resume) body.append(resume);
+  body.append(vocabDueCard());
   if (!n) {
     body.append(h('div', { class: 'empty' },
       h('h2', null, 'Thư viện còn trống'),
