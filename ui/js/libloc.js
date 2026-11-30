@@ -1,7 +1,7 @@
 // Vị trí thư viện (docs/DISTRIBUTION.md §5 bước 2): hiện đường dẫn, đổi/di chuyển sang thư mục khác.
 // Dùng ở wizard (bước "Thư viện") và Cài đặt › Thư viện.
 import { api } from './api.js';
-import { h, clear, icon, toast, toastError, confirmBox, errMsg, splitError, $ } from './util.js';
+import { h, clear, icon, toast, toastError, confirmBox, splitError, openModal } from './util.js';
 import { fmtBytes } from './components.js';
 
 /** Khóa localStorage để wizard tiếp tục đúng bước sau khi app khởi động lại. */
@@ -30,36 +30,49 @@ export async function chooseAndMoveLibrary(info, { beforeRestart } = {}) {
 function runMove(dir, beforeRestart) {
   return new Promise((resolve) => {
     let phase = 'copy'; let prog = null; let result = null;
-    const body = h('div');
-    const back = h('div', { class: 'modal-back' }, h('div', { class: 'modal modal-sm', role: 'dialog', 'aria-modal': 'true' }, body));
     const offs = [];
-    const close = (v) => { offs.forEach((o) => { try { o(); } catch { /* bỏ qua */ } }); back.remove(); resolve(v); };
+    const m = openModal({
+      title: 'Đang chuyển thư viện',
+      onClose: (v) => {
+        offs.forEach((o) => { try { o(); } catch { /* bỏ qua */ } });
+        if (!result && v === undefined) Promise.resolve(api.libraryMoveCancel()).catch(() => {}); // Esc khi đang chép = hủy chuyển
+        resolve(v === true);
+      },
+    });
     const paint = () => {
-      clear(body);
       if (!result) {
         const pct = prog && prog.bytesTotal > 0 ? Math.min(100, Math.floor((prog.bytesDone * 100) / prog.bytesTotal)) : 0;
         const label = { copy: 'Đang chép dữ liệu', verify: 'Đang kiểm tra bản chép', cleanup: 'Đang dọn thư mục cũ' }[phase] || 'Đang xử lý';
-        body.append(h('h2', null, 'Đang chuyển thư viện'),
-          h('div', { class: 'comp-prog' },
+        m.set({
+          title: 'Đang chuyển thư viện',
+          // Chỉ hủy được ở giai đoạn chép; các giai đoạn sau không được ngắt giữa chừng.
+          closeGuard: () => (phase === 'copy'
+            ? { title: 'Hủy chuyển thư viện?', text: 'Dữ liệu cũ vẫn còn nguyên, phần đã chép sẽ bị bỏ.', okLabel: 'Hủy chuyển', danger: true }
+            : { block: true }),
+          content: [h('div', { class: 'comp-prog' },
             h('div', { class: 'bar' + (phase === 'copy' && pct ? '' : ' indet') }, h('i', { style: { width: phase === 'copy' ? pct + '%' : '' } })),
             h('div', { class: 'msg' }, `${label}${prog ? ` · ${prog.filesDone}/${prog.filesTotal} file · ${fmtBytes(prog.bytesDone)}/${fmtBytes(prog.bytesTotal)}` : '…'}`)),
-          h('p', { class: 'hint' }, 'Đừng tắt BookUp trong lúc chuyển. Nếu có lỗi, dữ liệu cũ vẫn còn nguyên.'),
-          h('div', { class: 'modal-actions' },
-            phase === 'copy' ? h('button', { class: 'btn', onclick: () => api.libraryMoveCancel() }, 'Hủy') : null));
+          h('p', { class: 'hint' }, 'Đừng tắt BookUp trong lúc chuyển. Nếu có lỗi, dữ liệu cũ vẫn còn nguyên.')],
+          actions: phase === 'copy' ? [{ label: 'Hủy', onClick: () => api.libraryMoveCancel() }] : [],
+        });
       } else if (result.ok) {
-        body.append(h('h2', null, 'Đã chuyển xong'),
-          h('p', null, `Thư viện giờ nằm ở ${result.root}. BookUp cần khởi động lại để dùng thư mục mới.`),
-          h('p', { class: 'hint', hidden: !result.leftover }, `Còn ${result.leftover} mục ở thư mục cũ chưa xóa được (đang được chương trình khác dùng); bạn có thể xóa tay sau.`),
-          h('div', { class: 'modal-actions' },
-            h('button', { class: 'btn btn-primary', onclick: async () => { try { beforeRestart?.(); await api.restartApp(); } catch (e) { toastError('Không khởi động lại được', e); } } }, 'Khởi động lại BookUp')));
+        m.set({
+          title: 'Đã chuyển xong',
+          closeGuard: () => ({ block: true }), // bắt buộc khởi động lại để dùng thư mục mới
+          content: [h('p', null, `Thư viện giờ nằm ở ${result.root}. BookUp cần khởi động lại để dùng thư mục mới.`),
+            h('p', { class: 'hint', hidden: !result.leftover }, `Còn ${result.leftover} mục ở thư mục cũ chưa xóa được (đang được chương trình khác dùng); bạn có thể xóa tay sau.`)],
+          actions: [{ label: 'Khởi động lại BookUp', kind: 'primary', onClick: async () => { try { beforeRestart?.(); await api.restartApp(); } catch (e) { toastError('Không khởi động lại được', e); } } }],
+        });
       } else {
-        body.append(h('h2', null, 'Chưa chuyển được'),
-          h('p', { class: 'result err', style: { whiteSpace: 'pre-wrap' } }, result.error || 'Không rõ lỗi'),
-          h('p', { class: 'hint' }, 'Thư viện cũ vẫn nguyên vẹn và vẫn đang được dùng.'),
-          h('div', { class: 'modal-actions' }, h('button', { class: 'btn btn-primary', onclick: () => close(false) }, 'Đóng')));
+        m.set({
+          title: 'Chưa chuyển được', closeGuard: null,
+          content: [h('p', { class: 'result err', style: { whiteSpace: 'pre-wrap' } }, result.error || 'Không rõ lỗi'),
+            h('p', { class: 'hint' }, 'Thư viện cũ vẫn nguyên vẹn và vẫn đang được dùng.')],
+          actions: [{ label: 'Đóng', kind: 'primary', onClick: (mm) => mm.close(false) }],
+        });
       }
+      m.focusFirst();
     };
-    $('#modals').append(back);
     paint();
     Promise.all([
       api.onLibraryMoveProgress((p) => { phase = p.phase; prog = p; paint(); }),

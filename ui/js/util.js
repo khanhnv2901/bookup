@@ -152,20 +152,131 @@ export function toastError(prefix, e, opts = {}) {
   toast(prefix ? `${prefix}: ${human}` : human, { kind: 'error', ...opts, detail: detail || null });
 }
 
+// ---------- hộp thoại dùng chung ----------
+let modalSeq = 0;
+const modalStack = []; // các hộp thoại đang mở, cái cuối cùng là trên cùng
+let modalWired = false;
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type=hidden]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
+
+const topModal = () => {
+  // Bỏ các hộp thoại đã bị gỡ khỏi DOM từ bên ngoài (vd bật skin ngụy trang).
+  while (modalStack.length && !modalStack[modalStack.length - 1].back.isConnected) modalStack.pop();
+  return modalStack[modalStack.length - 1] || null;
+};
+function focusables(root) {
+  return $$(FOCUSABLE, root).filter((el) => !el.closest('[hidden], [inert]') && el.getClientRects().length > 0);
+}
+function syncInert() {
+  const shell = $('#shell');
+  const live = modalStack.filter((m) => m.back.isConnected);
+  if (shell && !document.querySelector('#skin-layer:not([hidden])')) shell.inert = live.length > 0;
+  live.forEach((m, i) => { m.back.inert = i < live.length - 1; }); // chỉ hộp thoại trên cùng nhận tương tác
+}
+function wireModals() {
+  if (modalWired) return;
+  modalWired = true;
+  document.addEventListener('keydown', (e) => {
+    const m = topModal();
+    if (!m) return;
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); m.requestClose(); return; }
+    if (e.key !== 'Tab') return;
+    const list = focusables(m.dialog);
+    if (!list.length) { e.preventDefault(); m.dialog.focus(); return; }
+    const first = list[0];
+    const last = list[list.length - 1];
+    if (!m.dialog.contains(document.activeElement)) { e.preventDefault(); first.focus(); }
+    else if (e.shiftKey && (document.activeElement === first || document.activeElement === m.dialog)) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  }, true);
+}
+
+/**
+ * Hộp thoại dùng chung: giữ focus bên trong, đặt `inert` cho phần nền, aria-labelledby, Esc để đóng,
+ * trả focus về nút đã mở. Nội dung vẽ lại được bằng `modal.set({ title, content, actions })`.
+ *
+ *   actions: [{ label, kind: 'primary'|'danger', icon, disabled, onClick(modal) }]  (hoặc node có sẵn)
+ *   closeGuard(): null → đóng thẳng; { block: true } → bỏ qua Esc; { title, text, okLabel } → hỏi trước khi đóng
+ *   onClose(value): gọi đúng một lần khi đóng (value = đối số của modal.close(value); Esc/× cho undefined)
+ *   dismissible=false: Esc/× không đóng (chỉ nút trong hộp thoại)   closable: hiện nút × ở góc
+ */
+export function openModal({ title, content, actions, onClose, size = 'sm', cls = '', backdropClose = false, closable = false, dismissible = true, closeGuard = null } = {}) {
+  wireModals();
+  const id = `modal-${++modalSeq}`;
+  const opener = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
+  const titleEl = h('h2', { id: `${id}-t` });
+  const bodyEl = h('div', { class: 'modal-body' });
+  const actsEl = h('div', { class: 'modal-actions' });
+  const dialog = h('div', { class: `modal ${size === 'sm' ? 'modal-sm ' : ''}${cls}`.trim(), role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': `${id}-t`, tabindex: '-1' });
+  const xBtn = closable ? h('button', { class: 'btn btn-ghost btn-icon modal-x', 'aria-label': 'Đóng', title: 'Đóng (Esc)', onclick: () => m.requestClose() }, icon('x')) : null;
+  dialog.append(xBtn, titleEl, bodyEl, actsEl);
+  const back = h('div', { class: 'modal-back', onmousedown: (e) => { if (e.target === back && backdropClose) m.requestClose(); } }, dialog);
+  let closed = false;
+  let asking = false;
+  const entry = { back, dialog, requestClose: () => m.requestClose() };
+  const m = {
+    el: dialog,
+    set({ title: t, content: c, actions: a, closeGuard: g } = {}) {
+      if (g !== undefined) closeGuard = g;
+      if (t !== undefined) titleEl.textContent = t;
+      if (c !== undefined) { clear(bodyEl); append(bodyEl, [c]); }
+      if (a !== undefined) {
+        clear(actsEl);
+        for (const act of [].concat(a || [])) {
+          if (!act) continue;
+          if (act instanceof Node) { actsEl.append(act); continue; }
+          actsEl.append(h('button', { class: `btn${act.kind ? ' btn-' + act.kind : ''}`, disabled: !!act.disabled, onclick: () => act.onClick?.(m) }, act.icon ? icon(act.icon) : null, act.label));
+        }
+        actsEl.hidden = !actsEl.firstChild;
+      }
+    },
+    /** Đóng ngay (không hỏi). */
+    close(value) {
+      if (closed) return;
+      closed = true;
+      const i = modalStack.indexOf(entry);
+      if (i >= 0) modalStack.splice(i, 1);
+      back.remove();
+      syncInert();
+      if (opener && opener.isConnected && !opener.closest('[inert]')) { try { opener.focus({ preventScroll: true }); } catch { /* bỏ qua */ } }
+      try { onClose?.(value); } catch (e) { console.error(e); }
+    },
+    /** Esc / × / bấm nền: tôn trọng dismissible và closeGuard. */
+    async requestClose() {
+      if (closed || asking || !dismissible) return;
+      const g = closeGuard ? closeGuard() : null;
+      if (g && g.block) return;
+      if (g) {
+        asking = true;
+        const ok = await confirmBox(g.title, g.text, g.okLabel || 'Đóng', !!g.danger);
+        asking = false;
+        if (!ok) return;
+      }
+      m.close(undefined);
+    },
+    focusFirst() {
+      const pick = dialog.querySelector('[data-autofocus]') || dialog.querySelector('.modal-actions .btn-primary, .modal-actions .btn-danger') || focusables(bodyEl)[0] || focusables(actsEl)[0];
+      (pick || dialog).focus({ preventScroll: true });
+    },
+  };
+  m.set({ title: title ?? '', content, actions });
+  modalStack.push(entry);
+  $('#modals').append(back);
+  syncInert();
+  m.focusFirst();
+  return m;
+}
+
 /** Hộp thoại xác nhận. Trả Promise<boolean>. */
 export function confirmBox(title, text, okLabel = 'Đồng ý', danger = false) {
   return new Promise((resolve) => {
-    const done = (v) => { back.remove(); resolve(v); };
-    const back = h('div', { class: 'modal-back', onclick: (e) => { if (e.target === back) done(false); } },
-      h('div', { class: 'modal modal-sm', role: 'dialog', 'aria-modal': 'true' },
-        h('h2', null, title),
-        h('p', null, text),
-        h('div', { class: 'modal-actions' },
-          h('button', { class: 'btn', onclick: () => done(false) }, 'Hủy'),
-          h('button', { class: 'btn ' + (danger ? 'btn-danger' : 'btn-primary'), onclick: () => done(true) }, okLabel))));
-    $('#modals').append(back);
-    back.querySelector('.btn-primary, .btn-danger').focus();
-    back.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); done(false); } });
+    openModal({
+      title, content: h('p', null, text), backdropClose: true,
+      actions: [
+        { label: 'Hủy', onClick: (m) => m.close(false) },
+        { label: okLabel, kind: danger ? 'danger' : 'primary', onClick: (m) => m.close(true) },
+      ],
+      onClose: (v) => resolve(v === true),
+    });
   });
 }
 

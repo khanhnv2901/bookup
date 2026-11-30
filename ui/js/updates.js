@@ -1,6 +1,6 @@
 // Cập nhật app (docs/DISTRIBUTION.md §7): hộp thoại khi có bản mới + nút "Kiểm tra cập nhật" trong Cài đặt.
 import { api } from './api.js';
-import { h, clear, toast, errMsg, splitError, $ } from './util.js';
+import { h, toast, splitError, openModal } from './util.js';
 import { fmtBytes } from './components.js';
 
 let open = false;
@@ -21,39 +21,49 @@ export function showUpdateDialog(info) {
   if (open) return;
   open = true;
   let off = () => {};
-  const body = h('div');
-  const back = h('div', { class: 'modal-back' }, h('div', { class: 'modal modal-sm', role: 'dialog', 'aria-modal': 'true' }, body));
-  const close = () => { off(); open = false; back.remove(); };
+  const m = openModal({
+    title: `Có bản mới ${info.version}`,
+    onClose: () => { off(); open = false; },
+  });
+  const close = () => m.close();
 
   const ask = () => {
-    clear(body);
-    body.append(h('h2', null, `Có bản mới ${info.version}`),
-      h('p', null, `Bạn đang dùng ${info.currentVersion}.`),
-      info.notes ? h('pre', { class: 'code', style: { whiteSpace: 'pre-wrap', maxHeight: '200px', overflow: 'auto', padding: '8px 10px' } }, info.notes) : null,
-      h('div', { class: 'modal-actions' },
-        h('button', { class: 'btn', onclick: close }, 'Để sau'),
-        h('button', { class: 'btn', onclick: async () => { try { await api.skipUpdateVersion(info.version); } catch { /* bỏ qua */ } close(); } }, 'Bỏ qua bản này'),
-        h('button', { class: 'btn btn-primary', onclick: start }, 'Cập nhật & khởi động lại')));
+    m.set({
+      title: `Có bản mới ${info.version}`, closeGuard: null,
+      content: [h('p', null, `Bạn đang dùng ${info.currentVersion}.`),
+        info.notes ? h('pre', { class: 'code', style: { whiteSpace: 'pre-wrap', maxHeight: '200px', overflow: 'auto', padding: '8px 10px' } }, info.notes) : null],
+      actions: [
+        { label: 'Để sau', onClick: close },
+        { label: 'Bỏ qua bản này', onClick: async () => { try { await api.skipUpdateVersion(info.version); } catch { /* bỏ qua */ } close(); } },
+        { label: 'Cập nhật & khởi động lại', kind: 'primary', onClick: start },
+      ],
+    });
+    m.focusFirst();
   };
   const progress = (p) => {
     const pct = p?.total ? Math.floor((p.downloaded / p.total) * 100) : null;
     const txt = !p ? 'Đang chuẩn bị…' : p.phase === 'installing' ? 'Đang cài đặt…' : p.phase === 'done' ? 'Xong, đang khởi động lại…'
       : `Đang tải ${pct != null ? pct + '%' : fmtBytes(p.downloaded)}`;
-    clear(body);
-    body.append(h('h2', null, `Đang cập nhật lên ${info.version}`),
-      h('div', { class: 'comp-prog' }, h('div', { class: 'bar' + (pct == null ? ' indet' : '') }, h('i', { style: { width: pct == null ? '' : pct + '%' } })), h('div', { class: 'msg' }, txt)),
-      h('p', { class: 'hint' }, 'BookUp sẽ tự khởi động lại khi cài xong.'));
+    m.set({
+      title: `Đang cập nhật lên ${info.version}`,
+      closeGuard: () => ({ block: true }), // đang cài đặt: không ngắt giữa chừng
+      content: [h('div', { class: 'comp-prog' }, h('div', { class: 'bar' + (pct == null ? ' indet' : '') }, h('i', { style: { width: pct == null ? '' : pct + '%' } })), h('div', { class: 'msg', role: 'status' }, txt)),
+        h('p', { class: 'hint' }, 'BookUp sẽ tự khởi động lại khi cài xong.')],
+      actions: [],
+    });
   };
   const start = async () => {
     progress(null);
     api.onUpdateProgress(progress).then((u) => { off = u; });
     try { await api.installUpdate(); }
     catch (e) {
-      clear(body);
-      body.append(h('h2', null, 'Không cập nhật được'), h('p', { class: 'result err', style: { whiteSpace: 'pre-wrap' } }, splitError(e).human),
-        h('div', { class: 'modal-actions' }, h('button', { class: 'btn', onclick: close }, 'Đóng'), h('button', { class: 'btn btn-primary', onclick: start }, 'Thử lại')));
+      m.set({
+        title: 'Không cập nhật được', closeGuard: null,
+        content: h('p', { class: 'result err', style: { whiteSpace: 'pre-wrap' } }, splitError(e).human),
+        actions: [{ label: 'Đóng', onClick: close }, { label: 'Thử lại', kind: 'primary', onClick: start }],
+      });
+      m.focusFirst();
     }
   };
-  $('#modals').append(back);
   ask();
 }
