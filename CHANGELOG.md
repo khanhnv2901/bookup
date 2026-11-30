@@ -5,6 +5,14 @@ Ghi chú của mục khớp với phiên bản được dùng làm nội dung Re
 
 ## [Chưa phát hành]
 
+### Mới
+- **Tô sáng và ghi chú**: bôi đen chữ rồi bấm "Tô sáng" (4 màu: vàng, xanh lá, xanh dương, hồng) hoặc "Ghi chú" (Ctrl+Enter để lưu). Bấm vào chữ đã tô để đổi màu, sửa ghi chú, sao chép trích dẫn hoặc xóa; rê chuột vào chữ có ghi chú để xem. Tô được cả trên bản gốc lẫn bản dịch, không giới hạn độ dài, và vẫn đúng chỗ khi đổi Gốc/Dịch/Song ngữ. Mọi thứ lưu trong thư mục thư viện (`annotations.json`), không gửi gì lên mạng.
+- Tab "Đánh dấu" ở mục lục thành **"Ghi chú"**: gộp đánh dấu trang, tô sáng và ghi chú theo chương, lọc theo "Có ghi chú" hoặc màu, bấm để nhảy tới đoạn. Nút "Xuất ghi chú (.md)" (cũng có ở menu ⋮) xuất cả ba loại.
+- Ghi chú cho cả đoạn: nút 💬 ở lề trái, dưới nút đánh dấu trang.
+
+### Đổi
+- Bản dịch được làm lại mà chữ tô sáng không còn khớp thì không tô sai chỗ: mục đó ghi "không còn khớp" trong danh sách (dữ liệu vẫn còn).
+
 ## [0.1.2]
 
 ### Mới

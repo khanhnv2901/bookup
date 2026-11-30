@@ -114,6 +114,26 @@ pub struct Bookmark {
     pub created_at: String,
 }
 
+/// Một tô sáng / ghi chú (lưu ở `annotations.json`). `start`/`end` tính theo UTF-16 code unit trong đoạn (khớp JS), lõi không diễn giải.
+/// Ghi chú cho cả đoạn: `start = end = 0`, `quote` rỗng.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Annotation {
+    pub id: String,
+    pub chapter: usize,
+    pub paragraph: usize,
+    /// "orig" | "trans:<lang>"
+    pub layer: String,
+    pub start: usize,
+    pub end: usize,
+    pub quote: String,
+    /// "yellow" | "green" | "blue" | "pink"
+    pub color: String,
+    pub note: String,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Progress {
