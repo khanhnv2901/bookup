@@ -3,7 +3,7 @@
 //
 //   node scripts/sync-version.mjs            ghi version sang src-tauri/tauri.conf.json
 //   node scripts/sync-version.mjs --check    chỉ kiểm tra, thoát mã 1 nếu lệch (dùng trong CI)
-//   node scripts/sync-version.mjs --tag v0.2.0   kiểm tra tag khớp version (dùng trong release.yml)
+//   node scripts/sync-version.mjs --tag v0.2.0   kiểm tra tag khớp version (dùng trong release.yml của bookup-release)
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";

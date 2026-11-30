@@ -46,9 +46,9 @@ Thiết kế CI hỗ trợ cả hai trường hợp: nếu secret ký số có m
 
 ## 3. Trang tải (download page)
 
-- Trang tĩnh trong `site/` của repo, xuất bản bằng GitHub Pages (miễn phí, `https://<user>.github.io/bookup`).
+- Trang tĩnh trong `site/` của repo nguồn (private), xuất bản bằng GitHub Pages của repo công khai `bookup-release` (miễn phí, `https://khanhnv2901.github.io/bookup-release/`) qua workflow `pages.yml` (§8.0).
 - JS nhận diện OS + kiến trúc (`navigator.userAgentData.getHighEntropyValues(["architecture","platform"])`, rơi về `navigator.userAgent`) → một nút lớn đúng bản; bên dưới "Bản khác" liệt kê tất cả file.
-- Link file lấy từ GitHub Releases API (`/repos/<owner>/bookup/releases/latest`) lúc tải trang, có dự phòng link tĩnh `releases/latest`.
+- Link file lấy từ GitHub Releases API (`/repos/khanhnv2901/bookup-release/releases/latest`) lúc tải trang, có dự phòng link tĩnh `releases/latest`.
 - Có: ảnh chụp màn hình, tính năng chính, "Cần gì để chạy", hướng dẫn mở lần đầu khi chưa ký số (theo OS), câu hỏi thường gặp.
 - Tiếng Việt mặc định, có English.
 
@@ -68,7 +68,7 @@ Thiết kế CI hỗ trợ cả hai trường hợp: nếu secret ký số có m
 
 ### 4.2 Manifest
 
-`components.json` + `components.json.sig` được CI (`voice-pack.yml`) xuất bản như asset của Release có tag cố định `components` (URL mặc định: `https://github.com/khanhnv2901/bookup/releases/download/components/components.json`). App tải về và **xác minh chữ ký**: định dạng **minisign** (ed25519, cùng loại với khóa updater của Tauri — `tauri signer sign` tạo ra `.sig` là base64 của file chữ ký minisign; hỗ trợ cả `Ed` lẫn `ED` băm trước BLAKE2b). Khóa công khai nhúng trong app (`crates/bookup-core/src/components.pub`) **chính là khóa công khai updater** trong `tauri.conf.json`; khóa riêng là secret `TAURI_SIGNING_PRIVATE_KEY` (+ `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`). Chưa kiểm tra "trusted comment" (chữ ký toàn cục) — chỉ chữ ký trên nội dung manifest. Thiếu hoặc sai chữ ký → app từ chối manifest (dùng bản cache đã xác minh nếu có).
+`components.json` + `components.json.sig` được CI (`components.yml` ở repo `bookup-release`) xuất bản như asset của Release có tag cố định `components` (URL mặc định: `https://github.com/khanhnv2901/bookup-release/releases/download/components/components.json`). App tải về và **xác minh chữ ký**: định dạng **minisign** (ed25519, cùng loại với khóa updater của Tauri — `tauri signer sign` tạo ra `.sig` là base64 của file chữ ký minisign; hỗ trợ cả `Ed` lẫn `ED` băm trước BLAKE2b). Khóa công khai nhúng trong app (`crates/bookup-core/src/components.pub`) **chính là khóa công khai updater** trong `tauri.conf.json`; khóa riêng là secret `TAURI_SIGNING_PRIVATE_KEY` (+ `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`). Chưa kiểm tra "trusted comment" (chữ ký toàn cục) — chỉ chữ ký trên nội dung manifest. Thiếu hoặc sai chữ ký → app từ chối manifest (dùng bản cache đã xác minh nếu có).
 
 ```json
 {
@@ -114,7 +114,7 @@ Cài `pip install vieneu` trên máy người dùng dễ hỏng (thiếu Python,
 
 Trên máy người dùng: app tải gói → giải nén vào `<data>/components/voice-vieneu/` → chạy `<pack>/python/bin/python3 voice_server.py` (Windows: `python\python.exe`; app luôn chạy bản `voice_server.py` nhúng trong app, không phải bản trong gói, để cập nhật sidecar không cần dựng lại gói). Mô hình tải từ Hugging Face ngay sau khi cài gói (pha `model` của `component-progress`), vào `<data>/vieneu/hf` (`HF_HOME`). Sidecar báo tiến độ qua `/health` → `{"status":"downloading","progress":0.42}`: nó theo dõi dung lượng cache HF so với `--size-hint-mb` (Turbo 450, Nano 282), không phụ thuộc cách `vieneu` tải.
 
-**Triển khai (`voice-pack.yml` + `.github/scripts/build_pack.py`, `make_manifest.py`):**
+**Triển khai (`components.yml` ở `bookup-release` + `.github/scripts/build_pack.py`, `make_manifest.py`):**
 - Python: python-build-standalone 3.12 `install_only` (bản mới nhất của release `astral-sh/python-build-standalone`); pip cài `vieneu==3.8.5`. macOS Intel ghim thêm `numba==0.62.1 llvmlite==0.45.1` vì numba mới nhất không còn wheel x86_64.
 - Gói runtime còn có `kokoro-onnx==0.6.1` (cùng Python với `vieneu`; engine Kokoro: S8, `TTS-Kokoro.md`). Smoke test `import kokoro_onnx` và phiên âm bằng espeak-ng đi kèm wheel `espeakng-loader` (không cần cài gì vào hệ thống) trên cả 4 nền tảng. Thư mục `LICENSES/` trong gói: báo cáo `pip-licenses` (md + json), file LICENSE từng gói, và `espeak-ng.COPYING.txt` (GPL-3.0-or-later; wheel không kèm giấy phép nên CI tải từ nguồn chính thức).
 - Thành phần `voice-en-kokoro` (`build_pack.py kokoro`): tải 2 file mô hình từ release `model-files-v1.1` của kokoro-onnx, kiểm sha256 ghim sẵn trong script (lệch → CI lỗi), đóng `tar.zst` mirror trên Release của BookUp, cài vào `components/voice-en-kokoro/`; khóa nền tảng `any`.
@@ -182,26 +182,46 @@ Danh sách thẻ: tên, mô tả một dòng, trạng thái (Chưa tải / Đang
 
 ## 7. Tự cập nhật app
 
-- `tauri-plugin-updater`, endpoint `https://github.com/<owner>/bookup/releases/latest/download/latest.json` (do CI sinh).
+- `tauri-plugin-updater`, endpoint `https://github.com/khanhnv2901/bookup-release/releases/latest/download/latest.json` (repo công khai, §8.0) (do CI sinh).
 - Kiểm tra lúc khởi động (tối đa 1 lần/ngày) và nút "Kiểm tra cập nhật" trong Cài đặt › Giới thiệu.
 - Hộp thoại: phiên bản mới + ghi chú phát hành (tiếng Việt) + [Cập nhật & khởi động lại] [Để sau] [Bỏ qua bản này].
-- Gói cập nhật ký bằng khóa updater (khóa riêng chỉ nằm trong GitHub Secret `TAURI_SIGNING_PRIVATE_KEY`).
+- Gói cập nhật ký bằng khóa updater (khóa riêng chỉ nằm trong GitHub Secret `TAURI_SIGNING_PRIVATE_KEY` của repo `bookup-release`).
 - Thành phần tải thêm cập nhật độc lập theo `components.json`.
 
 ## 8. Build & phát hành (CI/CD)
+
+### 8.0 Kiến trúc hai repo
+
+Mã nguồn ở repo **private** `khanhnv2901/bookup`; mọi thứ người dùng tải về ở repo **public** `khanhnv2901/bookup-release`. Lý do: (1) người dùng tải bộ cài, `latest.json`, `components.json`, gói thành phần không cần đăng nhập (repo private trả 404 cho app); (2) GitHub Actions ở repo public miễn phí, repo private bị giới hạn hạn mức thanh toán.
+
+```
+ bookup (PRIVATE)                    bookup-release (PUBLIC)                       Người dùng
+ ┌──────────────────┐  deploy key    ┌───────────────────────────────┐
+ │ mã nguồn, site/, │  chỉ-đọc (SSH) │ workflow_dispatch (thủ công): │
+ │ scripts, ci.yml  │ ─────────────► │  release.yml    ─► Release nháp ──► (Publish) ─► releases/latest/download/latest.json (updater)
+ │ (CI test nội bộ) │  checkout      │  components.yml ─► Release `components` ───────► components.json + gói (app tải)
+ └──────────────────┘                │  pages.yml      ─► GitHub Pages ───────────────► trang tải (site/)
+                                     └───────────────────────────────┘
+```
+
+- Workflow ở repo public **chỉ** có trigger `workflow_dispatch` (không `push`/`pull_request`) nên fork/PR từ ngoài không chạy được; `permissions:` tối thiểu, action ghim SHA đầy đủ, không in secret.
+- Checkout mã nguồn private: `actions/checkout` với `repository: khanhnv2901/bookup`, `ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}` (deploy key **chỉ-đọc**), đường dẫn `source/`.
+- Secret đặt ở repo public: `SOURCE_DEPLOY_KEY`, `TAURI_SIGNING_PRIVATE_KEY` (+ `_PASSWORD`), tùy chọn Apple/Azure (README của `bookup-release`).
+- Repo private chỉ còn `ci.yml` (fmt/clippy/test). Quy trình phát hành: tag trong repo private → `gh workflow run release.yml -R khanhnv2901/bookup-release -f source_ref=vX.Y.Z` → kiểm tra Release nháp → Publish.
 
 ### 8.1 `ci.yml` — mỗi push/PR
 
 Ma trận `windows-latest`, `macos-latest`, `ubuntu-22.04`: `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `cargo build -p bookup-app`. Linux cài `libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev` (+ `espeak-ng`). **Đã làm (S5)**: workflow tải pdfium bằng `scripts/fetch-pdfium.sh` và đặt `BOOKUP_PDFIUM_DIR`; thêm bước `cargo test -p bookup-core --test scan_pdf -- --ignored` (PDF scan qua pdfium + ocrs, tải mô hình ~12 MB). Repo có `rustfmt.toml` (`max_width = 130`).
 
-### 8.2 `release.yml` — khi push tag `v*`
+### 8.2 `release.yml` (repo `bookup-release`) — chạy tay, input `source_ref`
 
+- Checkout `source_ref` của repo private bằng deploy key; tag Release = version trong `tauri.conf.json` (script `sync-version.mjs` kiểm khớp); Release nằm ở repo public.
 - Dùng `tauri-apps/tauri-action` (CI được phép dùng Tauri CLI/Node; máy dev vẫn chỉ cần cargo).
 - Ma trận: Windows x64 (+ ARM64), macOS universal (`--target universal-apple-darwin`), Linux x64.
 - Ký số nếu có secret (`WINDOWS_*`/Azure Trusted Signing, `APPLE_CERTIFICATE`, `APPLE_ID`, `APPLE_TEAM_ID`...), notarize macOS.
 - Sinh `latest.json` cho updater; tạo GitHub Release **dạng nháp** với ghi chú từ `CHANGELOG.md`; người điều phối kiểm tra rồi mới publish.
 
-### 8.3 `voice-pack.yml` — thủ công hoặc khi đổi phiên bản `vieneu`
+### 8.3 `components.yml` (repo `bookup-release`) — chạy tay
 
 Ma trận 4 nền tảng (`windows-x86_64`, `macos-aarch64`, `macos-x86_64`, `linux-x86_64`), dựng gói theo §4.4, upload asset, cập nhật và ký `components.json`. Thêm (S13): job `tesseract` (Windows + Linux, `build_pack.py tesseract --platform …`) và job `tessdata` (16 gói ngôn ngữ, `build_pack.py tessdata`); `make_manifest.py` tự đưa `ocr-tesseract` và mọi `tessdata-*.json` trong `dist/` vào manifest.
 
@@ -241,8 +261,8 @@ Mở file bằng "Mở bằng BookUp" → app nhận đường dẫn qua tham s�
 - Updater: `tauri-plugin-updater` + `tauri-plugin-single-instance` (đăng ký đầu tiên). Hợp đồng UI ở `DESIGN.md` §7.3–7.4 (`open-files`, `take_pending_open_files`, `check_update`, `install_update`, `update-available`, `update-progress`). Chưa nối UI: S7/UI cần gọi `take_pending_open_files` lúc khởi động, nghe `open-files`, và dựng hộp thoại cập nhật.
 - Khóa updater: khóa công khai trong config; khóa riêng chỉ ở GitHub Secret. Mất khóa thì mọi bản đã cài không cập nhật được nữa, phải cài lại tay.
 - Phiên bản: `scripts/sync-version.mjs` (`--check` / `--tag`), ghi chú từ `scripts/changelog-notes.mjs`.
-- Chưa có bản Windows ARM64 trong `release.yml` (thêm một dòng ma trận khi cần); trang tải ghi x64 chạy giả lập trên Windows ARM.
-- Trang tải: `site/`, workflow `pages.yml` (cần bật Pages nguồn "GitHub Actions"). Ảnh trong §2.1 hướng dẫn mở lần đầu là hình minh họa vẽ SVG, không phải ảnh chụp thật.
+- Chưa có bản Windows ARM64 trong `release.yml` của `bookup-release` (thêm một dòng ma trận khi cần); trang tải ghi x64 chạy giả lập trên Windows ARM.
+- Trang tải: `site/`, workflow `pages.yml` của `bookup-release` (cần bật Pages nguồn "GitHub Actions"). Ảnh trong §2.1 hướng dẫn mở lần đầu là hình minh họa vẽ SVG, không phải ảnh chụp thật.
 
 ## 10. Chia việc (sau khi PR VieNeu của S4 được merge)
 

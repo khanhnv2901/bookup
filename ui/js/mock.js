@@ -309,10 +309,10 @@ export async function invoke(cmd, args = {}) {
     };
     case 'components_list':
       // ?mock=norelease: giả lập máy chủ chưa phát hành manifest (404).
-      if (/mock=norelease/.test(location.search)) throw new Error('no-release:Chưa có gói phát hành: máy chủ chưa có danh sách thành phần.\nchi tiết: máy chủ trả lỗi 404 Not Found cho https://github.com/khanhnv2901/bookup/releases/download/components/components.json');
+      if (/mock=norelease/.test(location.search)) throw new Error('no-release:Chưa có gói phát hành: máy chủ chưa có danh sách thành phần.\nchi tiết: máy chủ trả lỗi 404 Not Found cho https://github.com/khanhnv2901/bookup-release/releases/download/components/components.json');
       return { components: clone(comps), installing: compBusy, platform: 'windows-x86_64' };
     case 'component_install':
-      if (/mock=norelease/.test(location.search)) { const id = args.id; compBusy = id; setTimeout(() => { compBusy = null; emit('component-done', { id, ok: false, error: 'no-release:Chưa có gói phát hành: máy chủ chưa có danh sách thành phần.\nchi tiết: máy chủ trả lỗi 404 Not Found cho https://github.com/khanhnv2901/bookup/releases/download/components/components.json', cancelled: false }); }, 400); return null; }
+      if (/mock=norelease/.test(location.search)) { const id = args.id; compBusy = id; setTimeout(() => { compBusy = null; emit('component-done', { id, ok: false, error: 'no-release:Chưa có gói phát hành: máy chủ chưa có danh sách thành phần.\nchi tiết: máy chủ trả lỗi 404 Not Found cho https://github.com/khanhnv2901/bookup-release/releases/download/components/components.json', cancelled: false }); }, 400); return null; }
       if (compBusy) throw new Error(`Đang tải "${compBusy}", vui lòng chờ xong hoặc hủy trước.`);
       compBusy = args.id; compCancel = false; compInstallMock(args.id); return null;
     case 'component_cancel': compCancel = true; return null;

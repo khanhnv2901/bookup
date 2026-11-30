@@ -139,7 +139,7 @@ Ghi chú: RTF dưới 1 nghĩa là tổng hợp nhanh hơn thời gian thực; 0
 
 ### 10.3 Chưa kiểm chứng
 
-- Chưa chạy gói CI **mới** (có `kokoro-onnx` + `LICENSES/` dựng sẵn) trên macOS/Linux; CI `voice-pack.yml` sẽ kiểm khi chạy.
+- Chưa chạy gói CI **mới** (có `kokoro-onnx` + `LICENSES/` dựng sẵn) trên macOS/Linux; CI `components.yml` (repo bookup-release) sẽ kiểm khi chạy.
 - Chưa thử trên máy Windows "sạch" hoàn toàn (không có Visual C++ runtime…); chỉ xác nhận không có `espeak-ng` hệ thống trên máy đo.
 - Màn "Giấy phép bên thứ ba" chỉ kiểm bằng mock; với `LICENSES/` thật cần gói CI mới.
 - Giọng hệ thống macOS/Linux trong sách nói song ngữ (phần của S5) chưa chạy thật ở đây.
