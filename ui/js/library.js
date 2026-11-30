@@ -1,6 +1,6 @@
 // Màn hình Thư viện + hộp tiến độ nhập + hộp thoại Xuất.
 import { api } from './api.js';
-import { state, emit, langVi } from './state.js';
+import { state, emit, on, langVi } from './state.js';
 import { h, clear, icon, toast, toastError, errMsg, splitError, copyText, confirmBox, fmtNum, hash, store, debounce, isTyping, $ } from './util.js';
 import { topbar } from './chrome.js';
 import { openExportDialog } from './exportdlg.js';
@@ -14,6 +14,7 @@ const COVERS = ['#8a3b22', '#2f5d62', '#4b4a7a', '#6b5b2a', '#3d6b45', '#7a3a58'
 
 let imp = null;        // { stage, current, total, message } | { error, hint } | null
 let importing = false;
+let cancelled = false;  // người dùng bấm Hủy trong đợt nhập này
 let root = null;
 
 export async function refreshBooks() {
@@ -37,7 +38,7 @@ function paint() {
   const n = state.books.length;
   body.append(h('div', { class: 'lib-head' }, h('h1', null, 'Thư viện'),
     h('span', { class: 'sub' }, n ? `${n} cuốn sách` : '')));
-  body.append(importBox());
+  body.append(h('div', { id: 'imp-host' }, importBox()));
   body.append(linkBar({ refresh: async () => { await refreshBooks(); if (state.view === 'library') paint(); } }));
   const resume = continueStrip();
   if (resume) body.append(resume);
@@ -228,17 +229,55 @@ function importBox() {
   if (imp.error) {
     return h('div', { class: 'import-box err' },
       h('div', { class: 'head' }, 'Không nhập được sách',
-        h('button', { class: 'btn btn-sm btn-ghost', style: { marginLeft: 'auto' }, onclick: () => { imp = null; paint(); } }, 'Đóng')),
+        h('button', { class: 'btn btn-sm btn-ghost', style: { marginLeft: 'auto' }, onclick: () => { imp = null; syncImport(); } }, 'Đóng')),
       h('div', { class: 'errtxt', style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } }, splitError(imp.error).human),
       imp.hint ? h('div', { class: 'hint' }, imp.hint) : null,
       splitError(imp.error).detail ? h('button', { class: 'btn btn-sm', style: { marginTop: '8px' }, onclick: () => copyText(imp.error) }, 'Sao chép chi tiết') : null);
   }
   const pct = imp.total ? Math.round((imp.current / imp.total) * 100) : 0;
-  return h('div', { class: 'import-box' },
-    h('div', { class: 'head' }, h('span', { class: 'spinner' }), `Đang nhập: ${STAGE_LABEL[imp.stage] || imp.stage || '…'}`),
+  return h('div', { class: 'import-box', role: 'status' },
+    h('div', { class: 'head' }, h('span', { class: 'spinner' }), `Đang nhập: ${STAGE_LABEL[imp.stage] || imp.stage || '…'}`, cancelButton()),
     h('div', { class: 'bar' }, h('i', { style: { width: pct + '%' } })),
-    h('div', { class: 'msg' }, imp.message || ''));
+    h('div', { class: 'msg' }, imp.cancelling ? 'Đang hủy… (dừng sau trang đang xử lý)' : (imp.message || '')));
 }
+
+function cancelButton() {
+  return h('button', { class: 'btn btn-sm', style: { marginLeft: 'auto' }, disabled: !!imp?.cancelling, onclick: cancelImport }, imp?.cancelling ? 'Đang hủy…' : 'Hủy nhập');
+}
+
+/** Dừng lần nhập đang chạy (và các file còn chờ trong cùng đợt). Backend kiểm tra cờ giữa các trang OCR, không tạo sách dở. */
+function cancelImport() {
+  if (!importing || !imp || imp.error || imp.cancelling) return;
+  cancelled = true;
+  imp = { ...imp, cancelling: true };
+  syncImport();
+  api.importCancel().catch(() => {});
+}
+
+const isCancelled = (e) => /Đã hủy nhập sách/.test(errMsg(e));
+
+/** Thanh tiến độ nhỏ góc dưới-trái khi đang ở màn hình khác (đang đọc, Cài đặt…). */
+function miniBox() {
+  if (!imp || imp.error || state.view === 'library') return null;
+  const pct = imp.total ? Math.round((imp.current / imp.total) * 100) : 0;
+  return h('div', { class: 'import-mini', id: 'import-mini', role: 'status' },
+    h('div', { class: 'row' }, h('span', { class: 'spinner' }),
+      h('span', { class: 'txt' }, `Đang nhập sách: ${STAGE_LABEL[imp.stage] || imp.stage || '…'}`),
+      cancelButton()),
+    h('div', { class: 'bar' }, h('i', { style: { width: pct + '%' } })),
+    h('div', { class: 'msg' }, imp.cancelling ? 'Đang hủy…' : (imp.message || '')));
+}
+
+/** Vẽ lại phần tiến độ: hộp lớn trong Thư viện, thanh nhỏ ở màn hình khác. Không vẽ lại cả lưới. */
+function syncImport() {
+  const host = $('#imp-host');
+  if (host && state.view === 'library') host.replaceChildren(importBox());
+  const mini = miniBox();
+  const cur = document.getElementById('import-mini');
+  if (mini) { if (cur) cur.replaceWith(mini); else document.body.append(mini); } else if (cur) cur.remove();
+}
+// Đổi màn hình giữa chừng (vd mở Thư viện khi đang nhập): chuyển giữa hộp lớn và thanh nhỏ.
+for (const evt of ['goto', 'open-book']) on(evt, () => setTimeout(syncImport, 60));
 
 function hintFor(msg) {
   if (/tesseract|ocr/i.test(msg)) return 'Gợi ý: mở Cài đặt › Nhận diện chữ (OCR) và bấm Tải Tesseract cùng gói ngôn ngữ của sách.';
@@ -416,10 +455,12 @@ export async function addFolder() {
 export async function importPaths(paths, { openAfter = false } = {}) {
   if (importing) { toast('Đang nhập một sách khác, vui lòng đợi.'); return; }
   importing = true;
-  if (state.view !== 'library') emit('goto', { view: 'library' });
+  cancelled = false;
+  // Không chuyển màn hình: nhập chạy nền, người dùng ở nguyên trang đang đọc (có thanh tiến độ nhỏ + toast khi xong).
   for (const p of paths) {
+    if (cancelled) break;
     imp = { stage: 'read', current: 0, total: 1, message: 'Đang bắt đầu…' };
-    paint();
+    syncImport();
     try {
       let m;
       try { m = await api.importBook(p); }
@@ -427,41 +468,45 @@ export async function importPaths(paths, { openAfter = false } = {}) {
         const need = needOcrPack(e);
         if (need) {
           // Sách scan mà thiếu Tesseract / gói ngôn ngữ → gợi ý tải đúng lúc, tải xong nhập lại ngay.
-          imp = null; paint();
+          imp = null; syncImport();
           const r = await installManyDialog(need.ids, { message: need.message });
           if (r === 'cancel') throw new Error('Đã hủy tải. Sách chưa được nhập.');
-          imp = { stage: 'ocr', current: 0, total: 1, message: r === 'done' ? 'Đang nhập lại…' : 'Đang nhập bằng engine có sẵn…' }; paint();
+          imp = { stage: 'ocr', current: 0, total: 1, message: r === 'done' ? 'Đang nhập lại…' : 'Đang nhập bằng engine có sẵn…' }; syncImport();
           m = await api.importBook(p, r !== 'done');
         } else if (/ocr-latin|mô hình nhận diện chữ/i.test(errMsg(e))) {
           // Sách scan mà chưa có gói nhận diện chữ → gợi ý tải rồi nhập lại ngay.
-          imp = null; paint();
+          imp = null; syncImport();
           const r = await installDialog(OCR_ID, { intro: 'Sách này là bản scan nên BookUp cần gói nhận diện chữ (khoảng vài chục MB) để đọc được chữ. Tải xong BookUp sẽ nhập sách luôn.' });
           if (r !== 'done') throw e;
-          imp = { stage: 'ocr', current: 0, total: 1, message: 'Đang nhập lại…' }; paint();
+          imp = { stage: 'ocr', current: 0, total: 1, message: 'Đang nhập lại…' }; syncImport();
           m = await api.importBook(p);
         } else throw e;
       }
       imp = null;
       await refreshBooks();
+      if (state.view === 'library') paint();
       if (openAfter && p === paths[paths.length - 1]) { emit('open-book', { id: m.id }); continue; }
-      toast(`Đã nhập "${m.title}".`, { kind: 'ok', action: { label: 'Đọc ngay', run: () => emit('open-book', { id: m.id }) } });
+      toast(`Đã thêm "${m.title}"`, { kind: 'ok', ms: 8000, action: { label: 'Mở', run: () => emit('open-book', { id: m.id }) } });
     } catch (e) {
-      const msg = errMsg(e);
-      imp = { error: msg, hint: hintFor(msg) };
+      if (isCancelled(e)) {
+        cancelled = true;
+        imp = null;
+        toast('Đã hủy nhập sách. Không có sách nào được thêm.');
+      } else {
+        const msg = errMsg(e);
+        if (state.view === 'library') imp = { error: msg, hint: hintFor(msg) };
+        else { imp = null; toastError('Không nhập được sách', e); }
+      }
     }
-    paint();
+    syncImport();
   }
   importing = false;
 }
 
 export function onImportProgress(p) {
   if (!importing || !imp || imp.error) return;
-  imp = { ...p };
-  if (state.view === 'library') {
-    // cập nhật nhẹ, không vẽ lại cả lưới
-    const box = document.querySelector('.import-box');
-    if (box) box.replaceWith(importBox()); else paint();
-  }
+  imp = { ...p, cancelling: imp.cancelling };
+  syncImport();
 }
 
 /** Gắn một lần: vùng kéo-thả toàn màn hình (hiệu ứng DOM) + sự kiện file-dropped. */

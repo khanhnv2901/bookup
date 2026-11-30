@@ -398,3 +398,10 @@ details[open] > summary { margin-bottom: 6px; font-weight: 600; }
 .grid.is-list .card-upd { margin-top: 0; flex: none; }
 .grid.is-list .card-menu { top: 50%; transform: translateY(-50%); }
 @media (max-width: 900px) { .grid.is-list .card-side { flex-basis: 170px; } }
+
+/* nhập sách chạy nền: thanh tiến độ nhỏ khi không ở Thư viện */
+.import-mini { position: fixed; left: 18px; bottom: 18px; z-index: 250; width: min(340px, calc(100vw - 36px)); padding: 10px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 6px; }
+.import-mini .row { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 13px; }
+.import-mini .txt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.import-mini .msg { color: var(--ink2); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+body:has(#skin-layer:not([hidden])) .import-mini { display: none; }
