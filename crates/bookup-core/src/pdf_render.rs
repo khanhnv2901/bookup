@@ -158,6 +158,36 @@ impl PdfRenderer {
     }
 }
 
+/// Một đoạn chữ của pdfium: văn bản và hộp bao (toạ độ PDF, gốc ở góc dưới trái).
+struct Seg {
+    text: String,
+    left: f32,
+    right: f32,
+    top: f32,
+    bottom: f32,
+}
+
+/// `seg.text()` của pdfium lấy mọi ký tự chạm vào hộp của đoạn nên kéo theo chữ đầu của từ kế bên ("is l" + "like",
+/// "A f" + "few", chữ cái đầu to + thân đoạn). Hai hộp chồng nhau trên cùng hàng mà đuôi đoạn trước lặp lại đúng
+/// đầu đoạn sau thì cắt phần lặp (tối đa 3 ký tự) khỏi đoạn trước.
+fn dedupe_overlaps(segs: &mut [Seg]) {
+    for k in 0..segs.len().saturating_sub(1) {
+        let (a, b) = (&segs[k], &segs[k + 1]);
+        let same_row = a.top.min(b.top) - a.bottom.max(b.bottom) > 0.5 * (a.top - a.bottom).min(b.top - b.bottom);
+        if !(same_row && a.right > b.left && b.right > a.left) {
+            continue;
+        }
+        let (ac, bc): (Vec<char>, Vec<char>) = (a.text.chars().collect(), b.text.chars().collect());
+        let max = 3.min(ac.len().saturating_sub(1)).min(bc.len());
+        if let Some(n) =
+            (1..=max).rev().find(|&n| ac[ac.len() - n..] == bc[..n] && !ac[ac.len() - n..].iter().all(|c| c.is_whitespace()))
+        {
+            let keep: String = ac[..ac.len() - n].iter().collect();
+            segs[k].text = keep.trim_end().to_string();
+        }
+    }
+}
+
 impl PdfRenderer {
     /// Các dòng chữ của lớp chữ trang `index` (0-based) kèm vị trí, để dựng đoạn/chương như trang OCR.
     /// Chỉ pdfium có; `None` nếu trang không có chữ hoặc backend không hỗ trợ.
@@ -166,16 +196,28 @@ impl PdfRenderer {
         let page = d.pages().get(index as _).ok()?;
         let text = page.text().ok()?;
         let height = page.height().value;
-        let mut lines = Vec::new();
+        // `seg.text()` lấy mọi ký tự chạm vào hộp của đoạn nên kéo theo chữ đầu của từ kế bên ("is l" + "like",
+        // "A f" + "few", chữ cái đầu to + thân đoạn). Hai hộp chồng nhau trên cùng hàng mà đuôi đoạn trước lặp lại
+        // đúng đầu đoạn sau thì cắt phần lặp khỏi đoạn trước.
+        let mut segs: Vec<Seg> = Vec::new();
         for seg in text.segments().iter() {
-            let t = seg.text();
-            let t = t.trim();
-            if t.is_empty() {
+            let t = seg.text().replace(['\r', '\n', '\t'], " ");
+            let b = seg.bounds();
+            segs.push(Seg {
+                text: t.trim().to_string(),
+                left: b.left().value,
+                right: b.right().value,
+                top: b.top().value,
+                bottom: b.bottom().value,
+            });
+        }
+        dedupe_overlaps(&mut segs);
+        let mut lines = Vec::new();
+        for s in segs {
+            if s.text.is_empty() {
                 continue;
             }
-            let b = seg.bounds();
-            let (left, right, top, bottom) = (b.left().value, b.right().value, b.top().value, b.bottom().value);
-            lines.push(crate::layout::LayoutLine::new(t, left, height - top, right - left, top - bottom));
+            lines.push(crate::layout::LayoutLine::new(s.text, s.left, height - s.top, s.right - s.left, s.top - s.bottom));
         }
         (!lines.is_empty()).then_some(crate::layout::PageLayout { width: page.width().value, height, lines })
     }
@@ -266,6 +308,28 @@ mod tests {
     #[test]
     fn thu_muc_tim_kiem_co_du_lieu_app() {
         assert!(search_dirs().last().unwrap().ends_with("pdfium"));
+    }
+
+    fn seg(text: &str, left: f32, right: f32) -> Seg {
+        Seg { text: text.into(), left, right, top: 40.0, bottom: 30.0 }
+    }
+
+    #[test]
+    fn lop_chu_khong_lap_chu_dau_cua_tu_ke_ben() {
+        // Dữ liệu thật của sách scan Internet Archive: hộp đoạn trước chồng lên đoạn sau nên chữ đầu bị lặp.
+        let mut segs = vec![
+            seg("is l", 129.5, 138.4),
+            seg("like", 138.3, 154.7),
+            seg("A f", 224.5, 233.2),
+            seg("few", 230.3, 248.1),
+            seg("📌 Lưu ý: K", 108.1, 156.9),
+            seg("Không cần mở port", 156.8, 534.2),
+            seg("ll", 10.0, 20.0),
+            seg("l", 30.0, 40.0), // hộp không chồng nhau: chữ lặp là thật, giữ nguyên
+        ];
+        dedupe_overlaps(&mut segs);
+        let texts: Vec<&str> = segs.iter().map(|s| s.text.as_str()).collect();
+        assert_eq!(texts, ["is", "like", "A", "few", "📌 Lưu ý:", "Không cần mở port", "ll", "l"]);
     }
 
     #[test]

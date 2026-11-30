@@ -46,25 +46,39 @@ pub fn import(path: &Path, ocr: &OcrSettings, progress: ProgressFn) -> Result<Im
     let need_ocr: Vec<usize> =
         (0..page_count).filter(|&i| pages[i].chars().filter(|c| !c.is_whitespace()).count() < min_chars).collect();
 
+    // Trang có lớp chữ nhưng quá tệ (OCR sẵn của bản scan, thường là bìa/hoa văn): OCR lại nếu có engine.
+    let redo: Vec<usize> =
+        (0..page_count).filter(|i| !need_ocr.contains(i) && layouts[*i].as_ref().is_some_and(layout::needs_reocr)).collect();
+
     let mut ocr_pages = 0;
-    if !need_ocr.is_empty() {
+    if !need_ocr.is_empty() || !redo.is_empty() {
         let mostly_scanned = need_ocr.len() * 2 > page_count;
         match Ocr::from_settings(ocr) {
             Ok(engine) => match renderer.as_ref() {
                 Ok(r) => {
-                    for (n, &i) in need_ocr.iter().enumerate() {
+                    let total = need_ocr.len() + redo.len();
+                    for (n, &i) in need_ocr.iter().chain(redo.iter()).enumerate() {
                         report(
                             progress,
                             "ocr",
                             n,
-                            need_ocr.len(),
-                            format!("OCR trang {} ({}/{}) bằng {}", i + 1, n + 1, need_ocr.len(), engine.name()),
+                            total,
+                            format!("OCR trang {} ({}/{}) bằng {}", i + 1, n + 1, total, engine.name()),
                         );
-                        let png = r.render_png(i as u32, 2000)?;
-                        layouts[i] = Some(engine.recognize_layout_png(&png)?);
-                        ocr_pages += 1;
+                        let fresh = r.render_png(i as u32, 2000).and_then(|png| engine.recognize_layout_png(&png));
+                        if n < need_ocr.len() {
+                            layouts[i] = Some(fresh?);
+                            ocr_pages += 1;
+                        } else if let Ok(new) = fresh {
+                            // Trang đã có lớp chữ: chỉ thay khi kết quả OCR rõ ràng tốt hơn.
+                            let old_q = layouts[i].as_ref().map_or(0.0, |l| layout::layout_quality(l).1);
+                            if layout::layout_quality(&new).1 > old_q + 0.1 {
+                                layouts[i] = Some(new);
+                                ocr_pages += 1;
+                            }
+                        }
                     }
-                    report(progress, "ocr", need_ocr.len(), need_ocr.len(), "Đã OCR xong");
+                    report(progress, "ocr", total, total, "Đã OCR xong");
                 }
                 Err(e) if mostly_scanned => bail!("Không render được trang PDF để OCR: {e:#}"),
                 Err(_) => {}
