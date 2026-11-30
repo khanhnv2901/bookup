@@ -245,7 +245,7 @@ impl Library {
             let Ok(book) = self.load_book(&id) else { continue };
             out.push(self.meta_with(&book, &settings));
         }
-        out.sort_by(|a, b| last_used(b).cmp(&last_used(a)));
+        out.sort_by_key(|m| std::cmp::Reverse(last_used(m)));
         Ok(out)
     }
 
