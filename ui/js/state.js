@@ -10,6 +10,7 @@ export const state = {
   translation: null,      // Translation (lang đích) của sách đang đọc
   target: null,           // ngôn ngữ đích hiện hành của sách đang đọc (riêng từng cuốn)
   chapter: 0,
+  visiblePara: 0,         // đoạn đầu tiên đang thấy trong vùng đọc (trình phát mở từ đây khi chưa phát gì)
   activePara: -1,         // đoạn đang được đọc to (chỉ số trong chương)
   mode: store.get('mode', 'original'),     // original | translated | bilingual
   theme: store.get('theme', 'light'),      // light | sepia | dark
@@ -74,10 +75,10 @@ export const langNative = (c) => LANGS.find(([k]) => k === c)?.[1] || String(c |
 export const langVi = (c) => LANGS.find(([k]) => k === c)?.[2] || `ngôn ngữ ${String(c || '').toUpperCase()}`;
 
 /** Văn bản + ngôn ngữ + giọng cho TTS của đoạn i, theo chế độ đang xem. `voice` rỗng = backend chọn theo `lang`. */
-export function ttsItem(ci, i) {
+export function ttsItem(ci, i, side) {
   const o = chapterOriginal(ci)[i];
   const t = chapterTranslated(ci)[i];
-  const translated = state.mode !== 'original' && !!t;
+  const translated = state.mode !== 'original' && !!t && side !== 'orig';  // side 'orig': ép đọc bản gốc (khối gốc ở chế độ song ngữ)
   const lang = translated ? targetLang() : originalLang();
   return {
     text: translated ? t : o,

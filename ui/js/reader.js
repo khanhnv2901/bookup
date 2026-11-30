@@ -7,7 +7,7 @@ import {
 import { h, clear, icon, toast, toastError, errMsg, splitError, debounce, store, $ } from './util.js';
 import { themeButton, disguiseMenu, skinList } from './chrome.js';
 import { openExportDialog } from './exportdlg.js';
-import { togglePlayer, isPlayerOpen } from './player.js';
+import { togglePlayer, isPlayerOpen, closePlayer, listenParagraph, listenState } from './player.js';
 
 let host = null;
 let observer = null;
@@ -15,6 +15,9 @@ let visible = new Map();
 let visiblePara = 0;
 let chapterBusy = false;       // đang "Dịch chương này"
 let lastRefetch = 0;
+let renderedTr = [];           // đoạn nào của chương đang vẽ ra bản dịch (để cập nhật tại chỗ khi dịch cả sách)
+let renderedAny = false;       // lúc vẽ chương đã có ít nhất một đoạn dịch (bố cục song ngữ / không banner)
+let detached = false;          // người dùng đang tự cuộn: không kéo về đoạn đang đọc, hiện nút "Về đoạn đang đọc"
 
 const saveProgress = debounce(() => {
   if (!state.book) return;
@@ -25,6 +28,7 @@ export function flushProgress() { saveProgress.flush(); }
 
 // ---------- mở sách ----------
 export async function openBook(id, chapter, paragraph) {
+  if (state.book && state.book.id !== id && isPlayerOpen()) closePlayer();   // đang nghe sách khác: dừng, không đọc nhầm sách mới
   try {
     const [book, meta] = await Promise.all([api.getBook(id), api.listBooks().catch(() => [])]);
     state.book = book;
@@ -33,6 +37,7 @@ export async function openBook(id, chapter, paragraph) {
     const prog = meta.find((m) => m.id === id)?.progress;
     state.chapter = clamp(chapter ?? prog?.chapter ?? 0);
     visiblePara = paragraph ?? (chapter == null ? prog?.paragraph : 0) ?? 0;
+    state.visiblePara = visiblePara;
     state.activePara = -1;
     state.translating = null;
     emit('goto', { view: 'reader', scrollTo: visiblePara });
@@ -46,7 +51,7 @@ export async function goChapter(ci, opts = {}) {
   ci = clamp(ci);
   if (ci === state.chapter && !opts.force) return;
   state.chapter = ci;
-  visiblePara = 0;
+  visiblePara = 0; state.visiblePara = 0;
   state.activePara = -1;
   saveProgress();
   emit('chapter-changed', { chapter: ci, paragraph: opts.paragraph || 0, fromPlayer: !!opts.fromPlayer });
@@ -82,10 +87,36 @@ export function renderReader(el, opts = {}) {
   el.append(h('div', { id: 'rd-tools' }), h('div', { id: 'rd-prog' }),
     h('div', { class: 'reader-main' },
       h('nav', { class: 'toc' + (state.tocOpen ? '' : ' collapsed'), id: 'rd-toc', 'aria-label': 'Mục lục' }),
-      h('div', { class: 'read-scroll', id: 'rd-scroll' }, h('div', { class: 'read-col', id: 'rd-col' }))));
+      h('div', { class: 'read-scroll', id: 'rd-scroll' }, h('div', { class: 'read-col', id: 'rd-col' }),
+        h('div', { class: 'follow-wrap' }, h('button', { id: 'rd-follow', class: 'follow-btn', type: 'button', hidden: true, onclick: () => { detached = false; markActive(state.activePara, true); } }, icon('headphones', 15), 'Về đoạn đang đọc')))));
   paintTools(); paintToc(); paintProgress();
+  detached = false;
+  bindUserScroll($('#rd-scroll'));
   paintChapter(opts.scrollTo ?? visiblePara, false, true);
 }
+
+/** Nút tai nghe ở góc trên bên phải của một đoạn: bấm để nghe từ đoạn này. */
+function listenBtn(i, sd) {
+  const b = h('button', { class: 'para-listen', type: 'button', title: 'Nghe đoạn này', 'aria-label': 'Nghe đoạn này', dataset: { i, side: sd },
+    onclick: (e) => { e.stopPropagation(); detached = false; listenParagraph(i, sd); } });
+  paintListen(b, listenState());
+  return b;
+}
+function paintListen(b, ls) {
+  const i = Number(b.dataset.i);
+  const here = ls.active && ls.chapter === state.chapter && ls.index === i && (state.mode !== 'bilingual' || ls.side === b.dataset.side);
+  const now = here && ls.playing;
+  b.classList.toggle('on', here);
+  b.setAttribute('aria-pressed', String(here));
+  const label = now ? 'Tạm dừng' : here ? 'Tiếp tục nghe' : 'Nghe đoạn này';
+  b.title = label; b.setAttribute('aria-label', label);
+  const want = now ? 'pause' : 'headphones';
+  if (b.dataset.ico !== want) { b.replaceChildren(icon(want, now ? 14 : 16)); b.dataset.ico = want; }
+}
+on('player-state', (ls) => {
+  document.querySelectorAll('.para-listen').forEach((b) => paintListen(b, ls));
+  $('#btn-listen')?.classList.toggle('on', isPlayerOpen());
+});
 
 function busyTranslating() { return chapterBusy || (state.translating && state.translating.bookId === state.book?.id); }
 
@@ -116,7 +147,7 @@ function paintTools() {
       h('button', { class: 'btn btn-icon', title: 'Giảm cỡ chữ', 'aria-label': 'Giảm cỡ chữ', onclick: () => fontStep(-1) }, h('span', { style: { fontSize: '13px', fontWeight: 600 } }, 'A-')),
       h('button', { class: 'btn btn-icon', title: 'Tăng cỡ chữ', 'aria-label': 'Tăng cỡ chữ', onclick: () => fontStep(1) }, h('span', { style: { fontSize: '17px', fontWeight: 600 } }, 'A+')),
       themeButton()),
-    h('button', { class: 'btn' + (isPlayerOpen() ? ' on' : ''), title: 'Sách nói', onclick: () => { togglePlayer(); paintTools(); } }, icon('headphones'), 'Nghe'),
+    h('button', { id: 'btn-listen', class: 'btn' + (isPlayerOpen() ? ' on' : ''), title: 'Sách nói', onclick: () => { togglePlayer(); paintTools(); } }, icon('headphones'), 'Nghe'),
     h('button', { class: 'btn', onclick: () => openExportDialog(b.id, b.title) }, icon('download'), 'Xuất…'),
     dm,
     h('button', { class: 'btn btn-icon', title: 'Cài đặt', 'aria-label': 'Cài đặt', onclick: () => emit('goto', { view: 'settings' }) }, icon('gear'))));
@@ -179,17 +210,18 @@ function paintChapter(scrollTo = 0, toTop = false, instant = false) {
   orig.forEach((p, i) => {
     if (state.mode === 'bilingual' && anyTr) {
       kids.push(h('div', { class: 'bi' },
-        h('p', { class: 'para', dataset: { i }, lang: originalLang() }, p),
-        tr[i] ? h('p', { class: 'para trans', dataset: { i }, lang: targetLang() }, tr[i]) : null));
+        h('p', { class: 'para', dataset: { i }, lang: originalLang() }, p, listenBtn(i, 'orig')),
+        tr[i] ? h('p', { class: 'para trans', dataset: { i }, lang: targetLang() }, tr[i], listenBtn(i, 'trans')) : null));
     } else {
       const text = wantTr && tr[i] ? tr[i] : p;
-      kids.push(h('p', { class: 'para', dataset: { i }, lang: wantTr && tr[i] ? targetLang() : originalLang() }, text));
+      kids.push(h('p', { class: 'para', dataset: { i }, lang: wantTr && tr[i] ? targetLang() : originalLang() }, text, listenBtn(i, wantTr && tr[i] ? 'trans' : 'orig')));
     }
   });
   kids.push(h('div', { class: 'chapter-nav' },
     h('button', { class: 'btn', disabled: ci === 0, onclick: () => stepChapter(-1) }, icon('back'), 'Chương trước'),
     h('button', { class: 'btn', disabled: ci >= total - 1, onclick: () => stepChapter(1) }, 'Chương sau', icon('next'))));
   col.replaceChildren(...kids);
+  renderedTr = orig.map((_, i) => !!tr[i]); renderedAny = anyTr;
 
   const sc = $('#rd-scroll');
   if (sc) {
@@ -202,6 +234,33 @@ function paintChapter(scrollTo = 0, toTop = false, instant = false) {
   if (state.activePara >= 0) markActive(state.activePara, false);
 }
 
+/** Dịch cả sách báo tiến độ liên tục: chỉ cập nhật những đoạn vừa có bản dịch, không vẽ lại cả chương (giữ vùng bôi đen và vị trí cuộn). */
+function patchChapter() {
+  const col = $('#rd-col');
+  if (!col || state.mode === 'original') return;
+  const ci = state.chapter; const tr = chapterTranslated(ci);
+  const changed = [];
+  chapterOriginal(ci).forEach((_, i) => { if (tr[i] && !renderedTr[i]) changed.push(i); });
+  if (!changed.length) return;
+  if (!renderedAny) { paintChapter(visiblePara); return; }   // đoạn dịch đầu tiên: bố cục đổi (bỏ banner), vẽ lại một lần
+  for (const i of changed) {
+    if (state.mode === 'bilingual') {
+      const bi = col.querySelectorAll('.bi')[i];
+      if (!bi || bi.querySelector('.trans')) continue;
+      const p = h('p', { class: 'para trans' + (state.activePara === i ? ' active' : ''), dataset: { i }, lang: targetLang() }, tr[i], listenBtn(i, 'trans'));
+      bi.append(p);
+    } else {
+      const p = col.querySelector(`.para[data-i="${i}"]`);
+      if (!p) continue;
+      const node = [...p.childNodes].find((n) => n.nodeType === 3);
+      if (node) node.nodeValue = tr[i]; else p.prepend(tr[i]);
+      p.lang = targetLang();
+      const b = p.querySelector('.para-listen'); if (b) { b.dataset.side = 'trans'; paintListen(b, listenState()); }
+    }
+    renderedTr[i] = true;
+  }
+}
+
 function setupObserver() {
   observer?.disconnect();
   visible = new Map();
@@ -210,7 +269,7 @@ function setupObserver() {
   observer = new IntersectionObserver((entries) => {
     for (const e of entries) visible.set(Number(e.target.dataset.i), e.isIntersecting);
     const first = [...visible.entries()].filter(([, v]) => v).map(([i]) => i).sort((a, b) => a - b)[0];
-    if (first != null && first !== visiblePara) { visiblePara = first; saveProgress(); }
+    if (first != null && first !== visiblePara) { visiblePara = first; state.visiblePara = first; saveProgress(); }
   }, { root: sc, threshold: 0.01 });
   sc.querySelectorAll('.para:not(.trans)').forEach((p) => observer.observe(p));
 }
@@ -222,9 +281,33 @@ function markActive(i, scroll = true) {
   col.querySelectorAll('.para.active').forEach((p) => p.classList.remove('active'));
   const els = col.querySelectorAll(`.para[data-i="${i}"]`);
   els.forEach((p) => p.classList.add('active'));
-  if (scroll && els[0]) els[0].scrollIntoView({ block: 'center', behavior: 'smooth' });
+  if (scroll && els[0]) {
+    if (detached) updateFollow();
+    else els[0].scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }
+  updateFollow();
 }
-on('active-para', ({ index }) => { if (state.view === 'reader') markActive(index); });
+/** Nút "Về đoạn đang đọc": chỉ hiện khi đang nghe, người dùng tự cuộn đi và đoạn đang đọc nằm ngoài khung nhìn. */
+function updateFollow() {
+  const btn = $('#rd-follow'); const sc = $('#rd-scroll');
+  if (!btn || !sc) return;
+  const el = state.activePara >= 0 ? $(`#rd-col .para.active`) : null;
+  let off = false;
+  if (el && detached) { const r = el.getBoundingClientRect(); const s = sc.getBoundingClientRect(); off = r.bottom < s.top || r.top > s.bottom; if (!off) detached = false; }
+  btn.hidden = !(el && detached && off);
+}
+function bindUserScroll(sc) {
+  const mark = () => { if (isPlayerOpen() && state.activePara >= 0) { detached = true; updateFollow(); } };
+  ['wheel', 'touchmove'].forEach((ev) => sc.addEventListener(ev, mark, { passive: true }));
+  sc.addEventListener('pointerdown', (e) => { if (e.target === sc) mark(); });   // kéo thanh cuộn
+  sc.addEventListener('keydown', (e) => { if (['PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown'].includes(e.key)) mark(); });
+  sc.addEventListener('scroll', () => { if (detached) updateFollow(); }, { passive: true });
+}
+on('active-para', ({ index, user }) => {
+  if (state.view !== 'reader') return;
+  if (user) detached = false;
+  markActive(index);
+});
 
 // ---------- dịch ----------
 export async function translateCurrent() {
@@ -267,7 +350,7 @@ async function refetchTranslation() {
   try {
     state.translation = await api.getTranslation(state.book.id, state.target);
     lastRefetch = Date.now();
-    if (state.view === 'reader') { paintToc(); paintChapter(visiblePara); }
+    if (state.view === 'reader') { paintToc(); patchChapter(); }
     emit('translation-updated', {});
   } catch { /* bỏ qua; lần sau thử lại */ }
 }
