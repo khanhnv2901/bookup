@@ -42,7 +42,7 @@ Mã nguồn ở repo riêng `bookup`; mọi thứ người dùng tải về nằ
 3. Chạy workflow `release` của repo công khai: `gh workflow run release.yml -R khanhnv2901/bookup-release -f source_ref=vx.y.z`. Nó build Windows, macOS (universal), Linux và tạo **Release nháp** kèm `latest.json`.
 4. Kiểm tra Release nháp rồi bấm **Publish**. Trang tải và updater lấy bản "latest" đã publish. Cập nhật trang tải: workflow `pages`; gói thành phần: workflow `components`.
 
-Secret (đặt ở repo công khai) và cách cấu hình: xem README của `bookup-release`, mục "Dành cho người bảo trì".
+Secret (đặt ở repo công khai), cấu hình và lệnh chạy: [`docs/RELEASING.md`](docs/RELEASING.md).
 
 Build trình cài ở máy dev (cần Node): `npx @tauri-apps/cli@2 build --bundles nsis` (đặt `TAURI_SIGNING_PRIVATE_KEY` trỏ tới file khóa riêng nếu `createUpdaterArtifacts` bật).
 

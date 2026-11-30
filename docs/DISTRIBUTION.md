@@ -206,7 +206,7 @@ Mã nguồn ở repo **private** `khanhnv2901/bookup`; mọi thứ người dùn
 
 - Workflow ở repo public **chỉ** có trigger `workflow_dispatch` (không `push`/`pull_request`) nên fork/PR từ ngoài không chạy được; `permissions:` tối thiểu, action ghim SHA đầy đủ, không in secret.
 - Checkout mã nguồn private: `actions/checkout` với `repository: khanhnv2901/bookup`, `ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}` (deploy key **chỉ-đọc**), đường dẫn `source/`.
-- Secret đặt ở repo public: `SOURCE_DEPLOY_KEY`, `TAURI_SIGNING_PRIVATE_KEY` (+ `_PASSWORD`), tùy chọn Apple/Azure (README của `bookup-release`).
+- Secret đặt ở repo public: `SOURCE_DEPLOY_KEY`, `TAURI_SIGNING_PRIVATE_KEY` (+ `_PASSWORD`), tùy chọn Apple/Azure. Bảng secret, cấu hình một lần, lệnh chạy và quy trình: [`docs/RELEASING.md`](RELEASING.md) (cố ý không đặt ở repo public).
 - Repo private chỉ còn `ci.yml` (fmt/clippy/test). Quy trình phát hành: tag trong repo private → `gh workflow run release.yml -R khanhnv2901/bookup-release -f source_ref=vX.Y.Z` → kiểm tra Release nháp → Publish.
 
 ### 8.1 `ci.yml` — mỗi push/PR
