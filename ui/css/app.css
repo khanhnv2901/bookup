@@ -238,7 +238,7 @@ a { color: var(--accent); }
 .modal-x { position: absolute; top: 12px; right: 12px; width: 32px; height: 32px; }
 .modal:has(.modal-x) h2 { padding-right: 36px; }
 .modal p { margin: 0 0 16px; color: var(--ink2); white-space: pre-line; }
-.modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; position: sticky; bottom: -22px; background: var(--surface); padding: 12px 0 0; margin-bottom: -4px; }
+.modal-actions { display: flex; flex-wrap: wrap-reverse; justify-content: flex-end; gap: 10px; margin-top: 18px; position: sticky; bottom: -22px; background: var(--surface); padding: 12px 0 0; margin-bottom: -4px; }
 .modal-actions[hidden] { display: none; }
 .fmt-group { margin-top: 14px; }
 .fmt-group h3 { font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: var(--ink2); margin-bottom: 8px; }
