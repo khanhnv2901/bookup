@@ -2,13 +2,17 @@
 
 use bookup_core::{components::Manager, library::Library, tts::VieneuService, Settings};
 use std::sync::atomic::AtomicBool;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 pub struct AppState {
     pub library: Library,
     pub settings: Mutex<Settings>,
     pub cancel_translate: AtomicBool,
     pub cancel_audiobook: AtomicBool,
+    /// Dừng tác vụ "Đọc từ link" đang chạy.
+    pub cancel_web: Arc<AtomicBool>,
+    /// Đang có tác vụ "Đọc từ link" (chỉ một tại một thời điểm).
+    pub web_busy: AtomicBool,
     pub vieneu: VieneuService,
     /// Đang cài môi trường VieNeu (chặn cài song song).
     pub vieneu_installing: AtomicBool,
@@ -33,6 +37,8 @@ impl AppState {
             settings: Mutex::new(settings),
             cancel_translate: AtomicBool::new(false),
             cancel_audiobook: AtomicBool::new(false),
+            cancel_web: Arc::new(AtomicBool::new(false)),
+            web_busy: AtomicBool::new(false),
             vieneu,
             vieneu_installing: AtomicBool::new(false),
             components,
