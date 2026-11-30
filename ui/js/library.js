@@ -210,7 +210,7 @@ function continueStrip() {
     if (state.book?.id === b.id) listenParagraph(state.visiblePara || b.progress.paragraph || 0);
   };
   return h('section', { class: 'resume', 'aria-label': 'Tiếp tục đọc' },
-    cover(b),
+    cover(b, { eager: true }),
     h('div', { class: 'resume-info' },
       h('div', { class: 'resume-kicker' }, 'Tiếp tục đọc'),
       h('h2', { class: 'resume-title' }, b.title),
@@ -246,10 +246,80 @@ function hintFor(msg) {
   return 'Kiểm tra file còn nguyên vẹn, không bị khóa mật khẩu, rồi thử lại.';
 }
 
-function cover(b) {
-  return h('div', { class: 'cover', style: { background: COVERS[hash(b.id) % COVERS.length] } },
+/** Chữ cái đầu của tên sách: 2 chữ (từ đầu + từ thứ hai), hoặc 1 chữ với tiếng Trung/Nhật/Hàn và tên một từ. */
+export function monogram(title) {
+  const words = String(title || '').replace(/[^\p{L}\p{N}\s]/gu, ' ').trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return '?';
+  const first = [...words[0]][0];
+  if (words.length === 1 || /[㐀-鿿぀-ヿ가-힯]/.test(first)) return first.toLocaleUpperCase('vi');
+  return (first + [...words[1]][0]).toLocaleUpperCase('vi');
+}
+
+// Bìa ảnh thật: nạp khi thẻ lọt vào màn hình; sách cũ chưa có bìa thì tạo dần, từng cuốn một.
+const coverCache = new Map();   // id -> data URL | null
+const ensureQ = [];
+let ensuring = false;
+const io = typeof IntersectionObserver === 'function'
+  ? new IntersectionObserver((entries) => {
+    for (const e of entries) {
+      if (!e.isIntersecting) continue;
+      io.unobserve(e.target);
+      loadCover(e.target);
+    }
+  }, { rootMargin: '300px' })
+  : null;
+
+function setCoverImg(el, url) {
+  if (!el.isConnected || el.querySelector('img')) return;
+  el.classList.add('has-img');
+  el.prepend(h('img', { class: 'cover-img', src: url, alt: '', decoding: 'async', draggable: 'false' }));
+}
+
+async function loadCover(el) {
+  const b = el._book;
+  if (!b) return;
+  const hit = coverCache.get(b.id);
+  if (hit !== undefined) { if (hit) setCoverImg(el, hit); return; }
+  if (b.cover === false) { coverCache.set(b.id, null); return; }
+  if (b.cover === true) {
+    try {
+      const url = await api.getCover(b.id);
+      coverCache.set(b.id, url || null);
+      if (url) setCoverImg(el, url);
+    } catch { /* giữ monogram */ }
+    return;
+  }
+  ensureQ.push(el);
+  pumpEnsure();
+}
+
+async function pumpEnsure() {
+  if (ensuring) return;
+  ensuring = true;
+  while (ensureQ.length) {
+    const el = ensureQ.shift();
+    const b = el._book;
+    if (state.view !== 'library') { ensureQ.length = 0; break; }   // rời thư viện: bỏ hàng đợi, vào lại sẽ tự nạp
+    if (!el.isConnected || coverCache.has(b.id)) { if (coverCache.get(b.id)) setCoverImg(el, coverCache.get(b.id)); continue; }
+    try {
+      const url = await api.ensureCover(b.id);
+      coverCache.set(b.id, url || null);
+      b.cover = !!url;
+      if (url) setCoverImg(el, url);
+    } catch { coverCache.set(b.id, null); }
+    await new Promise((r) => setTimeout(r, 150));   // nghỉ giữa các cuốn để máy không bị treo
+  }
+  ensuring = false;
+}
+
+function cover(b, { eager = false } = {}) {
+  const hv = hash(b.id);
+  const el = h('div', { class: `cover pat-${hv % 4}`, style: { background: COVERS[hv % COVERS.length] }, 'aria-hidden': 'true' },
     h('span', { class: 'cfmt' }, b.web ? `🌐 ${b.web.site || 'Web'}` : (FMT_LABEL[b.format] || b.format)),
-    h('span', { class: 'ct' }, b.title));
+    h('span', { class: 'mono' }, monogram(b.title)));
+  el._book = b;
+  if (eager || !io) loadCover(el); else io.observe(el);
+  return el;
 }
 
 function card(b) {
@@ -283,12 +353,14 @@ function card(b) {
   const el = h('article', { class: 'card', tabindex: '0', onclick: () => open(b), onkeydown: (e) => { if (e.target === el && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); open(b); } } },
     cover(b), wrap,
     h('div', { class: 'card-body' },
-      h('div', { class: 'card-title' }, b.title),
-      h('div', { class: 'card-meta' }, b.author || 'Không rõ tác giả'),
-      h('div', { class: 'card-meta' }, `${b.chapters} chương · ${fmtNum(b.words)} từ`),
-      tags,
-      h('div', { class: 'bar', title: `Đã đọc ${readPct}%` }, h('i', { style: { width: readPct + '%' } })),
-      h('div', { class: 'card-meta' }, readPct ? `Đã đọc ${readPct}%` : 'Chưa đọc'),
+      h('div', { class: 'card-main' },
+        h('div', { class: 'card-title' }, b.title),
+        h('div', { class: 'card-meta' }, b.author || 'Không rõ tác giả'),
+        h('div', { class: 'card-meta' }, `${b.chapters} chương · ${fmtNum(b.words)} từ`)),
+      h('div', { class: 'card-side' },
+        tags,
+        h('div', { class: 'bar', title: `Đã đọc ${readPct}%` }, h('i', { style: { width: readPct + '%' } })),
+        h('div', { class: 'card-meta' }, readPct >= 100 ? 'Đã đọc xong' : readPct ? `Đã đọc ${readPct}%` : 'Chưa đọc')),
       canUpdate ? h('button', { class: 'btn btn-sm card-upd', onclick: doUpdate }, icon('refresh', 14), 'Cập nhật chương mới') : null));
   return el;
 }
