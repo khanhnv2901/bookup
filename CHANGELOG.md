@@ -17,6 +17,12 @@ Ghi chú của mục khớp với phiên bản được dùng làm nội dung Re
 - Tab "Đánh dấu" ở mục lục thành **"Ghi chú"**: gộp đánh dấu trang, tô sáng và ghi chú theo chương, lọc theo "Có ghi chú" hoặc màu, bấm để nhảy tới đoạn. Nút "Xuất ghi chú (.md)" (cũng có ở menu ⋮) xuất cả ba loại.
 - Ghi chú cho cả đoạn: nút 💬 ở lề trái, dưới nút đánh dấu trang.
 
+### Nhanh hơn
+- **Mở thư viện nhanh hơn nhiều khi có nhiều sách hoặc truyện dài.** Đo trên thư viện giả 100 sách (262 MB: 12 truyện web 800 chương, 8 sách lớn có bản dịch 4–7 MB), bản release: mở thư viện từ **1.724 ms → 41 ms** (trong app thật: 38 ms), dán lại link truyện đã nhập từ **478 ms → 24 ms**. Cách làm: mỗi cuốn có `meta.json` nhỏ (số chương/đoạn/từ, % bản dịch, khóa link web), tự tạo ở lần mở đầu cho sách cũ và luôn dựng lại được từ sách; các thao tác đọc/ghi sách chạy ngoài luồng giao diện, nên cửa sổ không đứng khi đọc file lớn.
+- **Mở sách gọn hơn**: một lần gọi thay cho liệt kê cả thư viện + 3 lần đọc sách, và 3 cuốn gần nhất được giữ trong bộ nhớ. Phần chuyển nội dung sách lớn sang giao diện (sách 7 MB + bản dịch 4 MB ≈ 0,45 s ở bản release) vẫn còn, chưa đổi.
+- **Dịch cả sách không còn tải lại toàn bộ bản dịch** mỗi 2,5 giây: app gửi riêng các đoạn vừa dịch và giao diện tự thêm vào. File bản dịch được ghi gộp (tối đa 3 giây một lần, và luôn ghi nốt khi hết chương, khi bấm Hủy hoặc khi lỗi), nên dịch truyện dài không còn ghi lại cả file sau mỗi lô. Nếu tắt máy giữa chừng chỉ mất vài giây dịch cuối.
+- **Bìa sách nạp lười qua giao thức riêng** `bookup://` thay cho chuỗi base64 giữ trong bộ nhớ: thư viện nhiều sách nhẹ hơn và cuộn mượt hơn.
+
 ### Đổi
 - Bản dịch được làm lại mà chữ tô sáng không còn khớp thì không tô sai chỗ: mục đó ghi "không còn khớp" trong danh sách (dữ liệu vẫn còn).
 

@@ -32,6 +32,23 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        // Ảnh bìa: <img src="bookup://localhost/cover/<id>"> (Windows/Android: http://bookup.localhost/cover/<id>) nạp lười, không qua base64.
+        .register_asynchronous_uri_scheme_protocol("bookup", |ctx, request, responder| {
+            let lib = ctx.app_handle().state::<state::AppState>().library.clone();
+            let path = request.uri().path().to_string();
+            std::thread::spawn(move || {
+                let resp = match commands::serve_cover(&lib, &path) {
+                    Some(jpg) => tauri::http::Response::builder()
+                        .status(200)
+                        .header("Content-Type", "image/jpeg")
+                        .header("Cache-Control", "max-age=3600")
+                        .header("Access-Control-Allow-Origin", "*")
+                        .body(jpg),
+                    None => tauri::http::Response::builder().status(404).header("Access-Control-Allow-Origin", "*").body(Vec::new()),
+                };
+                responder.respond(resp.expect("phản hồi bìa hợp lệ"));
+            });
+        })
         .manage(state)
         .manage(open_files::OpenFiles::default())
         .manage(updater::PendingUpdate::default())
@@ -73,6 +90,8 @@ pub fn run() {
             commands::library_move_cancel,
             commands::restart_app,
             commands::list_books,
+            commands::get_book_meta,
+            commands::open_book_bundle,
             commands::pick_book_file,
             commands::pick_folder,
             commands::import_book,

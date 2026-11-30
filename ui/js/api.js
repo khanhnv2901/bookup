@@ -26,6 +26,14 @@ async function on(event, cb) {
   return (await mock()).listen(event, cb);
 }
 
+const WIN_LIKE = typeof navigator !== 'undefined' && /Windows|Android/i.test(navigator.userAgent);
+/** WebView2 (Windows) và Android phục vụ giao thức tùy biến dạng http://<scheme>.localhost/…; macOS/Linux dạng <scheme>://localhost/…. `alt` = dạng còn lại (dự phòng). */
+function coverUrl(id, alt = false) {
+  const id2 = encodeURIComponent(id);
+  if (isMock) return mockMod?.coverUrl(id) || '';
+  return (WIN_LIKE !== alt) ? `http://bookup.localhost/cover/${id2}` : `bookup://localhost/cover/${id2}`;
+}
+
 export const api = {
   // ---- cài đặt & môi trường ----
   getSettings: () => call('get_settings'),
@@ -43,6 +51,9 @@ export const api = {
   ttsVoices: () => call('tts_voices'),
   // ---- thư viện ----
   listBooks: () => call('list_books'),
+  getBookMeta: (id) => call('get_book_meta', { id }),
+  /** Mở sách trong một lần gọi: { book, meta, target, translation, bookmarks, annotations }. */
+  openBookBundle: (id) => call('open_book_bundle', { id }),
   pickBookFile: () => call('pick_book_file'),
   pickFolder: () => call('pick_folder'),
   importBook: (path, skipPackPrompt = false) => call('import_book', { path, skipPackPrompt }),
@@ -51,6 +62,8 @@ export const api = {
   /** Ghi nhận mở/rời sách cho dải "Tiếp tục đọc". mode: 'read' | 'listen' (bỏ trống = giữ nguyên). */
   touchBook: (id, mode) => call('touch_book', mode ? { id, mode } : { id }),
   /** Ảnh bìa đã lưu (data URL JPEG) hoặc null. */
+  /** Địa chỉ ảnh bìa để gán thẳng vào <img src>: giao thức bookup:// do backend phục vụ (không qua base64). */
+  coverUrl: (id, alt = false) => coverUrl(id, alt),
   getCover: (id) => call('get_cover', { id }),
   /** Sách cũ chưa có bìa: tạo từ file gốc (EPUB/PDF/ảnh) rồi trả data URL, hoặc null nếu không có. */
   ensureCover: (id) => call('ensure_cover', { id }),

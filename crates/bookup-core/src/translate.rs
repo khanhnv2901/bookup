@@ -548,6 +548,25 @@ pub async fn translate_chapter(
     cancel: &std::sync::atomic::AtomicBool,
     on_progress: &(dyn Fn(usize, usize) + Send + Sync),
 ) -> Result<()> {
+    translate_chapter_stream(library, book, translation, chapter, translator, cancel, on_progress, &|_| {}, std::time::Duration::ZERO).await
+}
+
+/// Giống `translate_chapter` nhưng: (1) sau mỗi lô gọi `on_delta` với các đoạn mới dịch — `(Some(chỉ số đoạn), bản dịch)`,
+/// tiêu đề chương là `(None, bản dịch)` — để UI tự vá mà không phải tải lại cả bản dịch; (2) chỉ ghi file khi đã
+/// qua `save_every` kể từ lần ghi trước (`ZERO` = ghi sau mỗi lô), cộng thêm một lần ghi cuối khi hết chương, bị hủy hoặc lỗi.
+/// Việc ghi chạy trong `spawn_blocking` nên không chặn luồng bất đồng bộ; tắt app giữa chừng chỉ mất tối đa phần chưa ghi.
+#[allow(clippy::too_many_arguments)]
+pub async fn translate_chapter_stream(
+    library: &crate::library::Library,
+    book: &crate::model::Book,
+    translation: &mut crate::model::Translation,
+    chapter: usize,
+    translator: &Translator,
+    cancel: &std::sync::atomic::AtomicBool,
+    on_progress: &(dyn Fn(usize, usize) + Send + Sync),
+    on_delta: &(dyn Fn(Vec<(Option<usize>, String)>) + Send + Sync),
+    save_every: std::time::Duration,
+) -> Result<()> {
     use std::sync::atomic::Ordering;
     const TITLE: usize = usize::MAX;
     translation.fit_to(book);
@@ -564,24 +583,54 @@ pub async fn translate_chapter(
     let total = items.len();
     let mut done = 0;
     on_progress(0, total);
-    for batch in translator.make_batches(items) {
-        if cancel.load(Ordering::Relaxed) {
-            bail!("Đã hủy dịch (các đoạn đã dịch được giữ lại).");
+    let save = |t: &crate::model::Translation| {
+        let (lib, id, t) = (library.clone(), book.id.clone(), t.clone());
+        async move {
+            tokio::task::spawn_blocking(move || lib.save_translation(&id, &t))
+                .await
+                .map_err(|e| anyhow!("luồng ghi bản dịch bị lỗi: {e}"))?
         }
-        let texts: Vec<String> = batch.iter().map(|(_, t)| t.clone()).collect();
-        let out = translator.translate_batch(&texts).await?;
-        for ((idx, _), t) in batch.iter().zip(out) {
-            if *idx == TITLE {
-                translation.chapter_titles[chapter] = Some(t);
-            } else {
-                translation.chapters[chapter][*idx] = Some(t);
+    };
+    let mut dirty = false;
+    let mut last_save = std::time::Instant::now();
+    let run: Result<()> = async {
+        for batch in translator.make_batches(items) {
+            if cancel.load(Ordering::Relaxed) {
+                bail!("Đã hủy dịch (các đoạn đã dịch được giữ lại).");
             }
+            let texts: Vec<String> = batch.iter().map(|(_, t)| t.clone()).collect();
+            let out = translator.translate_batch(&texts).await?;
+            let mut delta = Vec::with_capacity(batch.len());
+            for ((idx, _), t) in batch.iter().zip(out) {
+                if *idx == TITLE {
+                    translation.chapter_titles[chapter] = Some(t.clone());
+                    delta.push((None, t));
+                } else {
+                    translation.chapters[chapter][*idx] = Some(t.clone());
+                    delta.push((Some(*idx), t));
+                }
+            }
+            dirty = true;
+            if last_save.elapsed() >= save_every {
+                save(translation).await?;
+                dirty = false;
+                last_save = std::time::Instant::now();
+            }
+            on_delta(delta);
+            done += batch.len();
+            on_progress(done, total);
         }
-        library.save_translation(&book.id, translation)?;
-        done += batch.len();
-        on_progress(done, total);
+        Ok(())
     }
-    Ok(())
+    .await;
+    // Hết chương / hủy / lỗi: ghi nốt phần chưa ghi (lỗi của chính lần dịch được ưu tiên báo).
+    if dirty {
+        let saved = save(translation).await;
+        run?;
+        saved?;
+        return Ok(());
+    }
+    run
 }
 
 #[cfg(test)]
