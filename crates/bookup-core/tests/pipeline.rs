@@ -357,3 +357,23 @@ async fn net_google_translate() {
     assert!(out.iter().all(|x| !x.trim().is_empty()));
     println!("{out:?}");
 }
+
+#[test]
+fn import_cancel_bails_without_side_effects() {
+    use bookup_core::import::{import_file_cancellable, is_cancelled};
+    use std::sync::atomic::AtomicBool;
+    let dir = tempfile::tempdir().unwrap();
+    let txt = dir.path().join("t.txt");
+    std::fs::write(&txt, "Chương 1\n\nMột đoạn.\n").unwrap();
+    let before: Vec<_> = std::fs::read_dir(dir.path()).unwrap().flatten().map(|e| e.file_name()).collect();
+    let err = import_file_cancellable(&txt, &OcrSettings::default(), NOOP, &AtomicBool::new(true)).unwrap_err();
+    assert!(is_cancelled(&err), "{err:#}");
+    // không tạo gì thêm
+    let after: Vec<_> = std::fs::read_dir(dir.path()).unwrap().flatten().map(|e| e.file_name()).collect();
+    assert_eq!(before, after);
+    // cờ không đặt thì nhập bình thường
+    assert!(import_file_cancellable(&txt, &OcrSettings::default(), NOOP, &AtomicBool::new(false)).is_ok());
+    // lỗi thường không bị nhầm là hủy
+    let e = import_file_cancellable(&dir.path().join("khong-co.txt"), &OcrSettings::default(), NOOP, &AtomicBool::new(false)).unwrap_err();
+    assert!(!is_cancelled(&e));
+}

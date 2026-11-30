@@ -11,6 +11,7 @@ use crate::settings::OcrSettings;
 use anyhow::{bail, Result};
 use serde::Serialize;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct ImportProgress {
@@ -18,6 +19,21 @@ pub struct ImportProgress {
     pub current: usize,
     pub total: usize,
     pub message: String,
+}
+
+/// Thông điệp lỗi khi người dùng hủy nhập (UI nhận biết bằng [`is_cancelled`]).
+pub const CANCELLED: &str = "Đã hủy nhập sách.";
+
+pub fn is_cancelled(e: &anyhow::Error) -> bool {
+    e.chain().any(|c| c.to_string() == CANCELLED)
+}
+
+/// Kiểm tra cờ hủy (gọi giữa các trang OCR / giữa các bước nặng).
+pub fn check_cancel(cancel: &AtomicBool) -> Result<()> {
+    if cancel.load(Ordering::Relaxed) {
+        bail!(CANCELLED);
+    }
+    Ok(())
 }
 
 pub type ProgressFn<'a> = &'a (dyn Fn(ImportProgress) + Send + Sync);
@@ -60,6 +76,13 @@ pub fn format_of(path: &Path) -> Option<&'static str> {
 
 /// Nhập một file (hoặc một thư mục ảnh chụp trang sách) thành [`Book`].
 pub fn import_file(path: &Path, ocr: &OcrSettings, progress: ProgressFn) -> Result<Book> {
+    import_file_cancellable(path, ocr, progress, &AtomicBool::new(false))
+}
+
+/// Như [`import_file`] nhưng kiểm tra `cancel` giữa các trang OCR; bị hủy thì trả lỗi [`CANCELLED`]
+/// và không để lại gì (hàm này không ghi file nào).
+pub fn import_file_cancellable(path: &Path, ocr: &OcrSettings, progress: ProgressFn, cancel: &AtomicBool) -> Result<Book> {
+    check_cancel(cancel)?;
     if !path.exists() {
         bail!("không tìm thấy file: {}", path.display());
     }
@@ -67,18 +90,19 @@ pub fn import_file(path: &Path, ocr: &OcrSettings, progress: ProgressFn) -> Resu
     report(progress, "read", 0, 1, format!("Đang đọc {}", path.display()));
 
     let imported = match format {
-        "pdf" => pdf::import(path, ocr, progress)?,
+        "pdf" => pdf::import(path, ocr, progress, cancel)?,
         "epub" => epub::import(path)?,
         "docx" => docx::import(path)?,
         "txt" | "md" => import_plain(path, format == "md")?,
         "html" => import_html(path)?,
-        "image" => images::import_files(&[path.to_path_buf()], ocr, progress)?,
-        "images" => images::import_dir(path, ocr, progress)?,
+        "image" => images::import_files(&[path.to_path_buf()], ocr, progress, cancel)?,
+        "images" => images::import_dir(path, ocr, progress, cancel)?,
         "kindle" => bail!("Định dạng Kindle (MOBI/AZW3) chưa hỗ trợ trực tiếp. Hãy chuyển sang EPUB bằng Calibre rồi nhập lại."),
         "doc" => bail!("File .doc (Word 97-2003) chưa hỗ trợ. Hãy mở bằng Word và lưu thành .docx."),
         _ => bail!("Định dạng chưa hỗ trợ: {}. Hỗ trợ: {}", path.display(), SUPPORTED_EXTENSIONS.join(", ")),
     };
 
+    check_cancel(cancel)?;
     let mut chapters: Vec<Chapter> = imported
         .chapters
         .into_iter()

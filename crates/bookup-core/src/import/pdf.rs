@@ -1,7 +1,7 @@
 //! PDF: trích lớp chữ có sẵn; trang nào không có chữ (sách scan) thì render
 //! thành ảnh và OCR. Chia chương theo mục lục (bookmark) nếu có.
 
-use super::{report, Imported, ProgressFn};
+use super::{check_cancel, report, Imported, ProgressFn};
 use crate::layout::{self, Block, BlockKind, PageLayout};
 use crate::model::Chapter;
 use crate::ocr::Ocr;
@@ -10,8 +10,10 @@ use crate::settings::OcrSettings;
 use anyhow::{bail, Result};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
+use std::sync::atomic::AtomicBool;
 
-pub fn import(path: &Path, ocr: &OcrSettings, progress: ProgressFn) -> Result<Imported> {
+pub fn import(path: &Path, ocr: &OcrSettings, progress: ProgressFn, cancel: &AtomicBool) -> Result<Imported> {
+    check_cancel(cancel)?;
     let bytes = std::fs::read(path)?;
     report(progress, "extract", 0, 1, "Đang trích xuất lớp chữ của PDF");
 
@@ -58,6 +60,7 @@ pub fn import(path: &Path, ocr: &OcrSettings, progress: ProgressFn) -> Result<Im
                 Ok(r) => {
                     let total = need_ocr.len() + redo.len();
                     for (n, &i) in need_ocr.iter().chain(redo.iter()).enumerate() {
+                        check_cancel(cancel)?;
                         report(
                             progress,
                             "ocr",

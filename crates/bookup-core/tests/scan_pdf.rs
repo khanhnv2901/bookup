@@ -120,3 +120,25 @@ fn auto_chon_ocrs_khi_co_mo_hinh() {
     let st = bookup_core::ocr::status(&settings("auto", &models));
     assert!(st.ocrs_available && st.needs_component.is_none());
 }
+
+/// Hủy giữa các trang OCR: đặt cờ ngay khi báo trang đầu → dừng trước trang kế, không trả sách dở.
+#[test]
+#[ignore = "cần tải mô hình ocrs qua mạng và thư viện pdfium"]
+fn huy_giua_cac_trang_ocr() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    assert!(pdf_render::pdfium_available(), "cần pdfium");
+    let dir = tempfile::tempdir().unwrap();
+    let models = model_dir(dir.path());
+    let path = scan_pdf(dir.path(), 4);
+    let cancel = AtomicBool::new(false);
+    let pages_seen = std::sync::atomic::AtomicUsize::new(0);
+    let err = bookup_core::import::import_file_cancellable(&path, &settings("ocrs", &models), &|p| {
+        if p.stage == "ocr" && p.current < p.total {
+            pages_seen.fetch_add(1, Ordering::Relaxed);
+            cancel.store(true, Ordering::Relaxed);
+        }
+    }, &cancel)
+    .unwrap_err();
+    assert!(bookup_core::import::is_cancelled(&err));
+    assert_eq!(pages_seen.load(Ordering::Relaxed), 1, "phải dừng ngay sau trang đầu");
+}
