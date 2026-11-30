@@ -82,9 +82,7 @@ function cover(b) {
 }
 
 function card(b) {
-  const total = Math.max(1, b.paragraphs);
-  const readParas = b.progress ? Math.min(total, estimateRead(b)) : 0;
-  const readPct = Math.round((readParas / total) * 100);
+  const readPct = readInfo(b).pct;
   const tags = h('div', { class: 'tags' });
   // % đã dịch theo từng ngôn ngữ (đích hiện hành đứng đầu).
   const trs = b.translations.filter(([, p]) => p > 0).sort((a, c) => (c[0] === b.target_lang) - (a[0] === b.target_lang) || a[0].localeCompare(c[0]));
@@ -124,10 +122,26 @@ function card(b) {
   return el;
 }
 
-// Tiến độ đọc ước lượng: số đoạn trước vị trí hiện tại, chia đều theo chương (BookMeta không có số đoạn từng chương).
-function estimateRead(b) {
-  const per = b.paragraphs / Math.max(1, b.chapters);
-  return Math.round(b.progress.chapter * per + b.progress.paragraph);
+/** Tiến độ đọc theo số đoạn thật của từng chương (`chapter_paragraphs`); sách/bản ghi cũ thiếu thì ước lượng chia đều. */
+export function readInfo(b) {
+  const total = Math.max(1, b.paragraphs);
+  const p = b.progress;
+  if (!p) return { read: 0, total, pct: 0, done: false };
+  const cp = Array.isArray(b.chapter_paragraphs) && b.chapter_paragraphs.length ? b.chapter_paragraphs : null;
+  let read;
+  let done;
+  if (cp) {
+    const ch = Math.min(p.chapter, cp.length - 1);
+    read = cp.slice(0, ch).reduce((n, x) => n + x, 0) + Math.min(p.paragraph, cp[ch] || 0);
+    // "Xong" = đã ở đoạn cuối của chương cuối (và đã thật sự đọc: có lưu vị trí).
+    done = !!p.updated_at && ch === cp.length - 1 && p.paragraph >= (cp[ch] || 1) - 1;
+  } else {
+    read = Math.round(p.chapter * (b.paragraphs / Math.max(1, b.chapters)) + p.paragraph);
+    done = !!p.updated_at && read >= total - 1 && total > 1;
+  }
+  read = Math.max(0, Math.min(total, read));
+  const pct = done ? 100 : read > 0 ? Math.max(1, Math.min(99, Math.round((read / total) * 100))) : 0;
+  return { read, total, pct, done };
 }
 
 function closeMenus() {
