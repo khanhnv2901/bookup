@@ -38,6 +38,7 @@ async function fresh() {
   await page.goto(url);
   await page.evaluate(() => { localStorage.clear(); localStorage.setItem('theme', JSON.stringify('light')); });
   await page.reload(); await wait(900);
+  await page.keyboard.press('Escape'); await wait(300);   // đóng hộp chào lần đầu (wizard)
 }
 const shot = (name) => page.screenshot({ path: join(out, name) }).then(() => console.log('Đã chụp', name));
 
@@ -50,6 +51,12 @@ if (which === 'all' || which === 'reader') {
   await page.evaluate(async (id) => { const r = await import('/js/reader.js'); await r.openBook(id, 0, 0); }, BOOK);
   await wait(900);
   await shot('shot-reader.png');
+}
+if (which === 'all' || which === 'bilingual') {
+  await fresh();
+  await page.evaluate(async (id) => { const st = await import('/js/state.js'); st.state.mode = 'bilingual'; const r = await import('/js/reader.js'); await r.openBook(id, 0, 0); }, BOOK);
+  await wait(900);
+  await shot('shot-bilingual.png');
 }
 if (which === 'all' || which === 'disguise') {
   await fresh();
