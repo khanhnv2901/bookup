@@ -358,7 +358,7 @@ function paintChapter(scrollTo = 0, toTop = false, instant = false) {
   if (wantTr && !anyTr) {
     kids.push(h('div', { class: 'banner', role: 'status' },
       h('span', null, `Chương này chưa dịch sang ${langVi(targetLang())} — đang hiển thị bản gốc.`),
-      h('button', { class: 'btn btn-sm btn-primary', disabled: busyTranslating(), onclick: translateCurrent }, `Dịch sang ${langVi(targetLang())}`)));
+      h('button', { class: 'btn btn-sm btn-primary', disabled: busyTranslating(), onclick: () => translateCurrent({ thenMode: 'bilingual' }) }, `Dịch sang ${langVi(targetLang())}`)));
   }
   orig.forEach((p, i) => {
     if (state.mode === 'bilingual' && anyTr) {
@@ -467,7 +467,9 @@ on('active-para', ({ index, user }) => {
 });
 
 // ---------- dịch ----------
-export async function translateCurrent() {
+/** opts.thenMode: sau khi dịch xong tự chuyển sang chế độ xem này (nút "Dịch sang …" ở banner chương chưa dịch dùng 'bilingual'). */
+export async function translateCurrent(opts = {}) {
+  const thenMode = typeof opts?.thenMode === 'string' ? opts.thenMode : null;   // onclick truyền MouseEvent: bỏ qua
   if (!state.book || busyTranslating()) return;
   const id = state.book.id; const ci = state.chapter;
   chapterBusy = true; paintTools();
@@ -482,8 +484,9 @@ export async function translateCurrent() {
     const t = await api.translateChapter(id, ci, lang);
     if (state.book?.id === id && state.target === lang) {
       state.translation = t;
-      toast(`Đã dịch xong chương ${ci + 1}.`, { kind: 'ok' });
-      if (state.mode === 'original') toast(`Chuyển sang "${langNative(targetLang())}" hoặc "Song ngữ" để xem bản dịch.`);
+      if (thenMode) { toast(`Đã dịch xong chương ${ci + 1}.`, { kind: 'ok' }); setMode(thenMode); }
+      else if (state.mode === 'original') offerView(`Đã dịch xong chương ${ci + 1}.`, id);
+      else toast(`Đã dịch xong chương ${ci + 1}.`, { kind: 'ok' });
     }
   } catch (e) { toastError('Dịch thất bại', e); }
   finally {
@@ -492,6 +495,12 @@ export async function translateCurrent() {
     if (state.view === 'reader' && state.book?.id === id) { paintTools(); paintProgress(); paintToc(); paintChapter(visiblePara); }
     emit('translation-updated', {});
   }
+}
+
+/** Dịch xong khi đang xem bản "Gốc": toast có nút chuyển thẳng sang bản dịch / song ngữ. */
+function offerView(msg, bookId) {
+  const go = (m) => () => { if (state.book?.id === bookId) setMode(m); };
+  toast(msg, { kind: 'ok', ms: 12000, actions: [{ label: 'Xem bản dịch', run: go('translated') }, { label: 'Xem song ngữ', run: go('bilingual') }] });
 }
 
 export async function translateAll() {
@@ -536,7 +545,7 @@ export function setupTranslateEvents() {
     state.translating = null;
     if (state.book?.id === d.bookId) await refetchTranslation();
     if (state.view === 'reader') { paintTools(); paintProgress(); }
-    if (d.ok) toast('Đã dịch xong cả sách.', { kind: 'ok' });
+    if (d.ok) { if (state.mode === 'original' && state.book?.id === d.bookId) offerView('Đã dịch xong cả sách.', d.bookId); else toast('Đã dịch xong cả sách.', { kind: 'ok' }); }
     else if (/hủy/i.test(d.error || '')) toast(splitError(d.error).human, { kind: 'info' });
     else toastError('Việc dịch đã dừng', d.error || 'Không rõ lỗi');
   });

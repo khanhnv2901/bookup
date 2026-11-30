@@ -149,7 +149,9 @@ export function toast(message, opts = {}) {
   const acts = h('div', { class: 'toast-acts' });
   if (opts.detail) acts.append(h('button', { class: 'link', onclick: () => copyText(opts.detail) }, 'Sao chép chi tiết'));
   if (acts.firstChild) el.append(acts);
-  if (opts.action) acts.prepend(h('button', { class: 'link', onclick: () => { opts.action.run(); el.remove(); } }, opts.action.label));
+  // action: một nút; actions: nhiều nút (vd "Xem bản dịch" / "Xem song ngữ").
+  const list = [].concat(opts.actions || [], opts.action || []);
+  for (const a of list.slice().reverse()) acts.prepend(h('button', { class: 'link', onclick: () => { a.run(); el.remove(); } }, a.label));
   if (acts.firstChild && !acts.isConnected) el.append(acts);
   const close = h('button', { class: 'toast-x', 'aria-label': 'Đóng', onclick: () => el.remove() }, icon('x', 14));
   el.append(close);
