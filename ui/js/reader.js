@@ -8,6 +8,7 @@ import { h, clear, icon, toast, toastError, errMsg, splitError, debounce, store,
 import { THEMES, applyTheme, dropdown, skinList } from './chrome.js';
 import { openExportDialog } from './exportdlg.js';
 import { togglePlayer, isPlayerOpen, closePlayer, listenParagraph, listenState } from './player.js';
+import { setupSelection, hideBubble } from './reader-select.js';
 import { openSearch, closeSearch, isSearchOpen, resetSearch, searchStep, clearSearchMarks } from './reader-search.js';
 
 let host = null;
@@ -535,6 +536,7 @@ function onReaderKey(e) {
 
 export function setupTranslateEvents() {
   document.addEventListener('keydown', onReaderKey, true);
+  setupSelection();
   api.onTranslateProgress((p) => {
     if (!state.translating || state.translating.single || p.bookId !== state.translating.bookId) return;
     state.translating = { bookId: p.bookId, done: p.done, total: p.total, message: p.message };
@@ -552,7 +554,7 @@ export function setupTranslateEvents() {
 }
 
 export function leaveReader() {
-  resetSearch();
+  resetSearch(); hideBubble();
   state.zen = false; host?.classList.remove('rd-zen', 'rd-peek');
   flushProgress();
   observer?.disconnect();

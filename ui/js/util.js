@@ -133,8 +133,8 @@ export function splitError(e) {
   return { human: human || 'Có lỗi xảy ra.', detail };
 }
 
-export function copyText(text) {
-  const done = () => toast('Đã sao chép chi tiết lỗi.', { kind: 'ok', ms: 2500 });
+export function copyText(text, msg = 'Đã sao chép chi tiết lỗi.') {
+  const done = () => toast(msg, { kind: 'ok', ms: 2500 });
   try { navigator.clipboard.writeText(text).then(done, () => toast('Không sao chép được.', { kind: 'error' })); } catch { toast('Không sao chép được.', { kind: 'error' }); }
 }
 

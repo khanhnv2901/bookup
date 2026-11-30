@@ -95,3 +95,13 @@ html[data-theme="dark"] { --hit: #5c4b14; --hit-cur: #6b4c0f; }
 #app.rd-zen .zen-hot { display: block; position: absolute; top: 0; left: 0; right: 0; height: 10px; z-index: 29; }
 #app.rd-zen.rd-peek .zen-hot { pointer-events: none; }
 #app.rd-zen .rd-meter-txt { opacity: .75; }
+
+/* ---------- bong bóng dịch nhanh khi bôi đen ---------- */
+.sel-bubble { position: fixed; z-index: 40; max-width: min(340px, calc(100vw - 16px)); background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); padding: 5px; font-family: var(--font-ui); font-size: 14px; }
+.sel-body { display: flex; gap: 4px; }
+.sel-result { display: grid; gap: 8px; padding: 6px 8px; min-width: 200px; }
+.sel-src { color: var(--ink2); font-size: 12.5px; overflow-wrap: anywhere; max-height: 4.5em; overflow: auto; }
+.sel-out { font-family: var(--font-read); font-size: 16px; line-height: 1.5; overflow-wrap: anywhere; max-height: 40vh; overflow: auto; }
+.sel-err { color: var(--danger); font-size: 13px; }
+.sel-acts { display: flex; gap: 6px; justify-content: flex-end; }
+body:has(#skin-layer:not([hidden])) .sel-bubble { display: none !important; }
