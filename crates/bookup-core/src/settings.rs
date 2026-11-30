@@ -6,17 +6,28 @@ pub const DEFAULT_VOICE: &str = "vieneu:Hải Đăng";
 /// Giọng Kokoro mặc định cho tiếng Anh.
 pub const DEFAULT_VOICE_EN: &str = "kokoro:af_heart";
 
+/// Model Gemini mặc định: Flash ổn định hiện hành (theo aistudio.google.com/docs/models, 2026-11-30).
+pub const DEFAULT_GEMINI_MODEL: &str = "gemini-3.8-flash";
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     /// Ngôn ngữ đích (hiện tại "vi").
     pub target_lang: String,
-    /// "google" | "claude" | "openai"
+    /// "google" | "claude" | "gemini" | "openai"
     pub translator: String,
+    /// Các trường `*_api_key`: khóa thật nằm trong kho mật khẩu của hệ điều hành (secrets.rs). Trường chỉ có giá trị
+    /// khi kho không khả dụng (dự phòng) hoặc ở file bản cũ chờ di trú. Không bao giờ gửi lên UI.
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub claude_api_key: String,
     pub claude_model: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub gemini_api_key: String,
+    /// Model Gemini (mặc định: Flash ổn định hiện hành).
+    pub gemini_model: String,
     /// Endpoint kiểu OpenAI (OpenAI, OpenRouter, Ollama, LM Studio...).
     pub openai_base_url: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub openai_api_key: String,
     pub openai_model: String,
 
@@ -82,6 +93,8 @@ impl Default for Settings {
             translator: "google".into(),
             claude_api_key: String::new(),
             claude_model: "claude-opus-5-5".into(),
+            gemini_api_key: String::new(),
+            gemini_model: DEFAULT_GEMINI_MODEL.into(),
             openai_base_url: "https://api.openai.com/v1".into(),
             openai_api_key: String::new(),
             openai_model: String::new(),
@@ -125,6 +138,25 @@ pub fn split_voice(id: &str) -> (VoiceKind, &str) {
 }
 
 impl Settings {
+    /// Trường khóa trong file (chỉ là dự phòng; xem `secrets`).
+    pub fn key_field(&mut self, id: crate::secrets::KeyId) -> &mut String {
+        use crate::secrets::KeyId;
+        match id {
+            KeyId::Claude => &mut self.claude_api_key,
+            KeyId::OpenAi => &mut self.openai_api_key,
+            KeyId::Gemini => &mut self.gemini_api_key,
+        }
+    }
+
+    /// Bản gửi lên UI: bỏ hết khóa.
+    pub fn redacted(&self) -> Settings {
+        let mut s = self.clone();
+        for id in crate::secrets::KeyId::ALL {
+            s.key_field(id).clear();
+        }
+        s
+    }
+
     /// Giọng cho một ngôn ngữ (mã ISO 639-1 hoặc thẻ như "en-US"). `None` nếu chưa đặt.
     pub fn voice_for(&self, lang: &str) -> Option<&str> {
         self.tts_voices.get(&crate::text::lang_base(lang)).map(|s| s.as_str()).filter(|v| !v.is_empty())
@@ -160,6 +192,9 @@ impl Settings {
         }
         for (lang, def) in default_voices() {
             self.tts_voices.entry(lang).or_insert(def);
+        }
+        if self.gemini_model.trim().is_empty() {
+            self.gemini_model = DEFAULT_GEMINI_MODEL.into();
         }
         if self.vieneu_mode != "external" {
             self.vieneu_mode = "managed".into();

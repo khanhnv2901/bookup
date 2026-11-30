@@ -33,10 +33,12 @@ enum Cmd {
         id: String,
         #[arg(long)]
         chapter: Option<usize>,
-        /// google | claude | openai (mặc định theo cài đặt)
+        /// google | claude | gemini | openai (mặc định theo cài đặt)
         #[arg(long)]
         provider: Option<String>,
     },
+    /// Quản lý khóa API trong kho mật khẩu hệ điều hành: status | set <tên> (đọc khóa từ stdin) | clear <tên>; tên: claude | gemini | openai
+    Key { action: String, name: Option<String> },
     /// Xuất sách
     Export {
         id: String,
@@ -193,6 +195,43 @@ async fn run(cli: Cli) -> Result<()> {
             }
             print_json(&svc.status().await)?;
             svc.shutdown();
+        }
+        Cmd::Key { action, name } => {
+            use bookup_core::secrets::{self, KeyId};
+            let id = || name.as_deref().and_then(KeyId::parse).context("cần tên khóa: claude | gemini | openai");
+            match action.as_str() {
+                "status" => {
+                    for k in KeyId::ALL {
+                        let st = secrets::status(k, settings.key_field(k));
+                        println!(
+                            "{:<8} {}",
+                            k.entry().trim_end_matches("_api_key"),
+                            if st.saved {
+                                format!("đã lưu {} ({:?})", st.hint, st.storage.unwrap())
+                            } else {
+                                "chưa có".into()
+                            }
+                        );
+                    }
+                }
+                "set" => {
+                    let k = id()?;
+                    let mut v = String::new();
+                    std::io::stdin().read_line(&mut v)?;
+                    anyhow::ensure!(
+                        !v.trim().is_empty(),
+                        "khóa trống (dán khóa rồi Enter, hoặc: echo KHÓA | bookup key set gemini)"
+                    );
+                    let st = secrets::save(k, &v, &mut settings);
+                    lib.save_settings(&settings)?;
+                    eprintln!("Đã lưu ({st:?}).");
+                }
+                "clear" => {
+                    secrets::delete(id()?, &mut settings);
+                    lib.save_settings(&settings)?;
+                }
+                _ => anyhow::bail!("action phải là status | set | clear"),
+            }
         }
         Cmd::OcrStatus => print_json(&ocr::status(&settings.ocr))?,
         Cmd::Formats => {

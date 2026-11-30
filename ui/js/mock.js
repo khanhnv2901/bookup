@@ -51,9 +51,16 @@ for (const s of SAMPLE_BOOKS) {
 }
 progress.set(SAMPLE_BOOKS[0].id, { chapter: 1, paragraph: 1, updated_at: '2026-11-28T21:10:00+07:00' });
 
+// Khóa API giả lập (backend thật giữ trong kho mật khẩu hệ điều hành; UI chỉ thấy trạng thái).
+const mockKeys = {};
+function keyStatus() {
+  const st = (n) => (mockKeys[n] ? { saved: true, hint: '••••' + mockKeys[n].slice(-4), storage: 'keyring' } : { saved: false, hint: '', storage: null });
+  return { claude: st('claude'), openai: st('openai'), gemini: st('gemini'), file_fallback: false };
+}
+
 let settings = {
-  target_lang: 'vi', translator: 'google', claude_api_key: '', claude_model: 'claude-opus-5-5',
-  openai_base_url: 'https://api.openai.com/v1', openai_api_key: '', openai_model: 'gpt-4o-mini',
+  target_lang: 'vi', translator: 'google', claude_model: 'claude-opus-5-5', gemini_model: 'gemini-3.8-flash',
+  openai_base_url: 'https://api.openai.com/v1', openai_model: 'gpt-4o-mini',
   tts_engine: 'vieneu', vieneu_mode: 'managed', vieneu_model: 'v3turbo', vieneu_precision: 'fp32',
   vieneu_url: 'http://127.0.0.1:8000', vieneu_api_key: '',
   tts_voices: { vi: 'vieneu:Hải Đăng', en: 'kokoro:af_heart' }, tts_rate: 0,
@@ -242,6 +249,13 @@ export async function invoke(cmd, args = {}) {
   await sleep(40);
   switch (cmd) {
     case 'get_settings': return clone(settings);
+    case 'api_key_status': return keyStatus();
+    case 'set_api_key': {
+      if (!args.value || !args.value.trim()) throw new Error('Khóa trống. Hãy dán khóa API vào ô nhập.');
+      mockKeys[args.name] = args.value.trim(); return keyStatus();
+    }
+    case 'clear_api_key': delete mockKeys[args.name]; return keyStatus();
+    case 'open_url': window.open(args.url, '_blank', 'noopener'); return null;
     case 'save_settings': settings = clone(args.settings); return null;
     case 'ocr_status': return { tesseract_path: null, tesseract_langs: [], windows_available: true, windows_langs: ['vi-VN', 'en-US'], active: 'windows' };
     case 'tts_voices': return {
@@ -257,8 +271,12 @@ export async function invoke(cmd, args = {}) {
         { title: 'kokoro-onnx-0.6.1', text: 'MIT License\n(… nội dung mô phỏng …)' },
       ] : [],
     };
-    case 'components_list': return { components: clone(comps), installing: compBusy, platform: 'windows-x86_64' };
+    case 'components_list':
+      // ?mock=norelease: giả lập máy chủ chưa phát hành manifest (404).
+      if (/mock=norelease/.test(location.search)) throw new Error('no-release:Chưa có gói phát hành: máy chủ chưa có danh sách thành phần.\nchi tiết: máy chủ trả lỗi 404 Not Found cho https://github.com/khanhnv2901/bookup/releases/download/components/components.json');
+      return { components: clone(comps), installing: compBusy, platform: 'windows-x86_64' };
     case 'component_install':
+      if (/mock=norelease/.test(location.search)) { const id = args.id; compBusy = id; setTimeout(() => { compBusy = null; emit('component-done', { id, ok: false, error: 'no-release:Chưa có gói phát hành: máy chủ chưa có danh sách thành phần.\nchi tiết: máy chủ trả lỗi 404 Not Found cho https://github.com/khanhnv2901/bookup/releases/download/components/components.json', cancelled: false }); }, 400); return null; }
       if (compBusy) throw new Error(`Đang tải "${compBusy}", vui lòng chờ xong hoặc hủy trước.`);
       compBusy = args.id; compCancel = false; compInstallMock(args.id); return null;
     case 'component_cancel': compCancel = true; return null;

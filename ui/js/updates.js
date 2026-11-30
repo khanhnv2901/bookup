@@ -1,6 +1,6 @@
 // Cập nhật app (docs/DISTRIBUTION.md §7): hộp thoại khi có bản mới + nút "Kiểm tra cập nhật" trong Cài đặt.
 import { api } from './api.js';
-import { h, clear, toast, errMsg, $ } from './util.js';
+import { h, clear, toast, errMsg, splitError, $ } from './util.js';
 import { fmtBytes } from './components.js';
 
 let open = false;
@@ -50,7 +50,7 @@ export function showUpdateDialog(info) {
     try { await api.installUpdate(); }
     catch (e) {
       clear(body);
-      body.append(h('h2', null, 'Không cập nhật được'), h('p', { class: 'result err', style: { whiteSpace: 'pre-wrap' } }, errMsg(e).split('\n')[0]),
+      body.append(h('h2', null, 'Không cập nhật được'), h('p', { class: 'result err', style: { whiteSpace: 'pre-wrap' } }, splitError(e).human),
         h('div', { class: 'modal-actions' }, h('button', { class: 'btn', onclick: close }, 'Đóng'), h('button', { class: 'btn btn-primary', onclick: start }, 'Thử lại')));
     }
   };

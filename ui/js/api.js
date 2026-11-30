@@ -30,6 +30,11 @@ export const api = {
   // ---- cài đặt & môi trường ----
   getSettings: () => call('get_settings'),
   saveSettings: (settings) => call('save_settings', { settings }),
+  /** Trạng thái khóa API: { claude, openai, gemini: { saved, hint, storage }, file_fallback }. Không bao giờ có khóa đầy đủ. */
+  apiKeyStatus: () => call('api_key_status'),
+  setApiKey: (name, value) => call('set_api_key', { name, value }),
+  clearApiKey: (name) => call('clear_api_key', { name }),
+  openUrl: (url) => call('open_url', { url }),
   ocrStatus: () => call('ocr_status'),
   ttsVoices: () => call('tts_voices'),
   // ---- thư viện ----

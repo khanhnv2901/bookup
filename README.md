@@ -4,7 +4,7 @@
 
 - Nhập PDF, EPUB, DOCX, TXT/MD, HTML, ảnh (một ảnh hoặc cả thư mục); trang scan được OCR.
 - Đọc trong app (bản gốc, bản dịch hoặc song ngữ), nhớ vị trí đọc.
-- Dịch sang tiếng Việt: Google (miễn phí, mặc định), Claude, hoặc API kiểu OpenAI (OpenAI, OpenRouter, Ollama, LM Studio).
+- Dịch sang tiếng Việt: Google (miễn phí, mặc định), Gemini (khóa miễn phí từ Google AI Studio), Claude, hoặc API kiểu OpenAI (OpenAI, OpenRouter, Ollama, LM Studio).
 - Sách nói chạy offline trên máy, **chọn giọng theo ngôn ngữ**: tiếng Việt bằng **VieNeu-TTS** (nhân bản được giọng), tiếng Anh bằng **Kokoro** (54 giọng, nhóm Mỹ/Anh); sách song ngữ đổi giọng theo đoạn. Giọng hệ thống làm dự phòng; xuất MP3 theo chương.
 - Xuất sách thường (TXT, MD, HTML, EPUB) và **file ngụy trang** (XLSX, CSV, mã nguồn Python/TS/Java/SQL, log, JSON, EML, biên bản họp).
 - **Skin ngụy trang** (Excel, VS Code, …) và **phím sếp**: `` ` `` hoặc `F12` đổi nhanh sang giao diện "làm việc".
@@ -55,7 +55,7 @@ cargo test -p bookup-core          # test lõi
 
 Không cần Tauri CLI hay Node. Frontend là thư mục `ui/` được nhúng thẳng vào file exe. Bản release tắt DevTools để `F12` dùng làm phím sếp.
 
-Thư viện và cài đặt mặc định nằm ở `%APPDATA%\BookUp\` (`settings.json`, `books\<id>\...`); đổi sang ổ khác ở **Cài đặt → Thư viện** (hoặc bước "Thư viện" của wizard): BookUp chép, kiểm tra rồi mới xóa bản cũ và ghi vị trí mới vào `location.json` trong thư mục mặc định. Biến `BOOKUP_DEFAULT_ROOT` đổi thư mục mặc định (chạy thử cô lập). API key lưu dạng văn bản thường trong `settings.json`.
+Thư viện và cài đặt mặc định nằm ở `%APPDATA%\BookUp\` (`settings.json`, `books\<id>\...`); đổi sang ổ khác ở **Cài đặt → Thư viện** (hoặc bước "Thư viện" của wizard): BookUp chép, kiểm tra rồi mới xóa bản cũ và ghi vị trí mới vào `location.json` trong thư mục mặc định. Biến `BOOKUP_DEFAULT_ROOT` đổi thư mục mặc định (chạy thử cô lập). API key lưu trong kho mật khẩu của hệ điều hành (Windows Credential Manager / macOS Keychain / Secret Service), không nằm trong `settings.json`; settings cũ có key được tự chuyển vào kho khi mở app. Biến môi trường `BOOKUP_CLAUDE_API_KEY` / `BOOKUP_GEMINI_API_KEY` / `BOOKUP_OPENAI_API_KEY` được ưu tiên; CLI: `bookup key status|set <tên>|clear <tên>`. Nếu kho không khả dụng (vd Linux không có Secret Service), key rơi về file kèm cảnh báo trong Cài đặt.
 
 Xem UI bằng trình duyệt thường (dữ liệu giả, không cần Rust): mở `ui/index.html` qua một static server bất kỳ, ví dụ `python -m http.server -d ui`.
 
@@ -84,7 +84,7 @@ Dự phòng: **giọng hệ thống** (chọn "Giọng hệ thống" ở Cài đ
 ## Giới hạn hiện tại
 
 - Sách nói VieNeu: lần đầu cần cài (vài phút) và tải mô hình; tốc độ tổng hợp phụ thuộc CPU (xem số đo ở `docs/TTS-VieNeu.md`). Giọng Windows chọn đúng theo tên (David/Zira/Mark...). Edge TTS đã bỏ vì máy chủ trả 403.
-- Dịch bằng Claude / OpenAI-compatible chưa được thử với key thật.
+- Dịch bằng Claude / Gemini / OpenAI-compatible chưa được thử với key thật (Gemini mới chỉ test với server HTTP giả).
 - Chỉ Windows được hỗ trợ đầy đủ (OCR Windows, giọng Windows, `explorer`); nơi khác biên dịch được nhưng thiếu các tính năng đó.
 - Trình cài đặt chưa ký số (xem "Cài đặt"): Windows/macOS cảnh báo ở lần mở đầu.
 - PDF scan lớn OCR khá chậm; EPUB dựng từ ảnh scan có thể thành rất nhiều "chương" (mỗi trang một mục).

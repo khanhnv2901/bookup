@@ -1,7 +1,7 @@
 // Vị trí thư viện (docs/DISTRIBUTION.md §5 bước 2): hiện đường dẫn, đổi/di chuyển sang thư mục khác.
 // Dùng ở wizard (bước "Thư viện") và Cài đặt › Thư viện.
 import { api } from './api.js';
-import { h, clear, icon, toast, toastError, confirmBox, errMsg, $ } from './util.js';
+import { h, clear, icon, toast, toastError, confirmBox, errMsg, splitError, $ } from './util.js';
 import { fmtBytes } from './components.js';
 
 /** Khóa localStorage để wizard tiếp tục đúng bước sau khi app khởi động lại. */
@@ -64,7 +64,7 @@ function runMove(dir, beforeRestart) {
     Promise.all([
       api.onLibraryMoveProgress((p) => { phase = p.phase; prog = p; paint(); }),
       api.onLibraryMoveDone((d) => { result = d; paint(); }),
-    ]).then((u) => offs.push(...u)).then(() => api.libraryMove(dir)).catch((e) => { result = { ok: false, error: errMsg(e) }; paint(); });
+    ]).then((u) => offs.push(...u)).then(() => api.libraryMove(dir)).catch((e) => { result = { ok: false, error: splitError(e).human }; paint(); });
   });
 }
 
@@ -90,7 +90,7 @@ async function resetToDefault(info, opts) {
 export function libraryPanel() {
   const box = h('div', null, h('div', { class: 'result' }, 'Đang đọc thông tin thư viện…'));
   api.libraryInfo().then((info) => { clear(box); box.append(libraryBox(info)); })
-    .catch((e) => { clear(box); box.append(h('div', { class: 'result err' }, errMsg(e))); });
+    .catch((e) => { clear(box); box.append(h('div', { class: 'result err' }, splitError(e).human)); });
   return h('section', { class: 'panel' }, h('h2', null, 'Thư viện'),
     h('p', { class: 'desc' }, 'Nơi lưu sách, bản dịch, cài đặt và các thành phần đã tải. Có thể chuyển sang ổ khác (vd ổ D:) nếu ổ C: đầy.'),
     box);

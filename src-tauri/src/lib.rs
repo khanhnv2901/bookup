@@ -47,6 +47,10 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::get_settings,
             commands::save_settings,
+            commands::api_key_status,
+            commands::set_api_key,
+            commands::clear_api_key,
+            commands::open_url,
             commands::ocr_status,
             commands::tts_voices,
             commands::third_party_licenses,

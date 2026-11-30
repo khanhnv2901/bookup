@@ -1,9 +1,9 @@
 // Wizard lần chạy đầu (docs/DISTRIBUTION.md §5, docs/TTS-Kokoro.md §4): Chào mừng · Giọng đọc (Việt + Anh) · Dịch · Xong. Mọi bước có "Để sau".
 import { api } from './api.js';
 import { state } from './state.js';
-import { h, clear, icon, toast, toastError, errMsg, $ } from './util.js';
+import { h, clear, icon, toast, toastError, errMsg, splitError, $ } from './util.js';
 import { libraryBox, WIZARD_RESUME_KEY } from './libloc.js';
-import { comp, VOICE_ID, KOKORO_ID, find, install, onChange, progressView, sizeText, isInstalled } from './components.js';
+import { comp, isNoRelease, VOICE_ID, KOKORO_ID, find, install, onChange, progressView, sizeText, isInstalled } from './components.js';
 
 const MODELS = [
   { id: 'v3turbo', label: 'Chất lượng cao (Turbo)', desc: 'Giọng tự nhiên nhất, phù hợp máy từ trung bình trở lên.', sample: 'assets/voice-sample-turbo.mp3', mb: 450 },
@@ -35,7 +35,13 @@ export function runWizard(onImportFile) {
     // Tải lần lượt: giọng Việt (VieNeu) rồi giọng Anh (Kokoro), chạy nền.
     const report = (d, what) => {
       if (d.ok) toast(`${what} đã sẵn sàng — bấm 🎧 khi đọc sách để nghe.`, { kind: 'ok' });
-      else if (!d.cancelled) toast(`Chưa tải được ${what.toLowerCase()}: ${(d.error || '').split('\n')[0]}. Thử lại trong Cài đặt › Thành phần.`, { kind: 'error' });
+      else if (!d.cancelled) {
+        // Lỗi cấp máy chủ (chưa phát hành, mất mạng) chỉ báo MỘT lần rồi dừng chuỗi tải, không mỗi gói một toast.
+        const retry = { action: { label: 'Thử lại', run: () => { installing = false; startVoice(); } } };
+        if (isNoRelease(d.error)) toastError('', `Chưa tải được giọng đọc: máy chủ chưa có gói phát hành nào. Bạn vẫn dùng BookUp bình thường, hãy thử lại sau trong Cài đặt › Thành phần.\nchi tiết: ${d.error}`, retry);
+        else toastError(`Chưa tải được ${what.toLowerCase()}`, d.error || 'Không rõ lỗi', retry);
+        return false;
+      }
       return !d.cancelled;
     };
     const startVoice = () => {
@@ -70,7 +76,7 @@ export function runWizard(onImportFile) {
         const box = h('div');
         const draw = () => { clear(box); if (!libInfo) box.append(h('div', { class: 'result' }, 'Đang đọc thông tin thư viện…')); else box.append(libraryBox(libInfo, { beforeRestart: () => { try { localStorage.setItem(WIZARD_RESUME_KEY, '2'); } catch { /* bỏ qua */ } } })); };
         draw();
-        if (!libInfo) api.libraryInfo().then((i) => { libInfo = i; if (step === 1) draw(); }).catch((e) => { clear(box); box.append(h('div', { class: 'result err' }, errMsg(e))); });
+        if (!libInfo) api.libraryInfo().then((i) => { libInfo = i; if (step === 1) draw(); }).catch((e) => { clear(box); box.append(h('div', { class: 'result err' }, splitError(e).human)); });
         body.append(h('h2', null, 'Thư viện của bạn'),
           h('p', null, 'Sách, bản dịch và các thành phần tải thêm sẽ được lưu ở thư mục dưới đây. Nếu ổ C: ít chỗ trống, bạn có thể chọn ổ khác (vd D:) ngay bây giờ; đổi sau cũng được ở Cài đặt › Thư viện.'),
           box,
@@ -107,7 +113,7 @@ export function runWizard(onImportFile) {
       } else if (step === 3) {
         body.append(h('h2', null, 'Dịch'),
           h('p', null, 'BookUp dùng Google Dịch miễn phí, không cần cấu hình gì thêm.'),
-          h('div', { class: 'hint' }, 'Có khóa API Claude hoặc OpenAI và muốn chất lượng cao hơn? Thêm sau trong Cài đặt › Dịch.'),
+          h('div', { class: 'hint' }, 'Muốn bản dịch văn hơn? Bạn có thể dùng Gemini (khóa miễn phí từ Google AI Studio), Claude hoặc OpenAI: thêm khóa sau trong Cài đặt › Dịch. Khóa được cất trong kho mật khẩu của hệ điều hành.'),
           nav(() => { step = 4; paint(); if ((wantVoice && !isInstalled(VOICE_ID)) || (wantKokoro && !isInstalled(KOKORO_ID))) startVoice(); }, 'Tiếp tục'));
       } else {
         const prog = h('div');

@@ -1,9 +1,14 @@
-//! Dịch theo lô đoạn văn. Ba nhà cung cấp:
+//! Dịch theo lô đoạn văn. Bốn nhà cung cấp:
 //! - Google Translate (miễn phí, không cần key)
 //! - Claude (Anthropic Messages API, HTTP thô vì Rust chưa có SDK chính thức)
+//! - Gemini (Google AI Studio, HTTP thô, khóa miễn phí)
 //! - Bất kỳ endpoint kiểu OpenAI (`/chat/completions`): OpenAI, OpenRouter, Ollama, LM Studio...
+//!
+//! Quy ước lỗi: dòng đầu là câu tiếng người (UI hiện dòng này), các dòng sau là chi tiết kỹ thuật
+//! (UI chỉ hiện sau khi bấm "Sao chép chi tiết").
 
-use crate::settings::Settings;
+use crate::secrets::{self, KeyId};
+use crate::settings::{Settings, DEFAULT_GEMINI_MODEL};
 use anyhow::{anyhow, bail, Context, Result};
 use serde_json::{json, Value};
 use std::time::Duration;
@@ -11,10 +16,19 @@ use std::time::Duration;
 /// Biến môi trường bật nhà cung cấp `fake` (chỉ test).
 pub const FAKE_ENV: &str = "BOOKUP_TEST_FAKE_TRANSLATOR";
 
+const GEMINI_BASE: &str = "https://generativelanguage.googleapis.com";
+/// Đổi địa chỉ Gemini API (chỉ để test với server giả).
+pub const GEMINI_BASE_ENV: &str = "BOOKUP_GEMINI_BASE_URL";
+
 #[derive(Clone)]
 pub enum Provider {
     Google,
     Claude {
+        key: String,
+        model: String,
+    },
+    Gemini {
+        base: String,
         key: String,
         model: String,
     },
@@ -52,16 +66,29 @@ impl Translator {
     pub fn from_settings(s: &Settings) -> Result<Self> {
         let provider = match s.translator.as_str() {
             "claude" => {
-                if s.claude_api_key.trim().is_empty() {
-                    bail!("Chưa nhập Claude API key trong Cài đặt (hoặc chuyển sang Google miễn phí).");
-                }
+                let Some(key) = secrets::resolve(KeyId::Claude, &s.claude_api_key) else {
+                    bail!("Chưa có khóa API Claude. Hãy nhập khóa trong Cài đặt › Dịch (hoặc chuyển sang Google miễn phí).");
+                };
                 Provider::Claude {
-                    key: s.claude_api_key.trim().to_string(),
+                    key,
                     model: if s.claude_model.trim().is_empty() {
                         "claude-opus-5-5".into()
                     } else {
                         s.claude_model.trim().to_string()
                     },
+                }
+            }
+            "gemini" => {
+                let Some(key) = secrets::resolve(KeyId::Gemini, &s.gemini_api_key) else {
+                    bail!(
+                        "Chưa có khóa API Gemini. Lấy khóa miễn phí ở aistudio.google.com/apikey rồi nhập trong Cài đặt › Dịch."
+                    );
+                };
+                let model = s.gemini_model.trim();
+                Provider::Gemini {
+                    base: std::env::var(GEMINI_BASE_ENV).ok().filter(|b| !b.is_empty()).unwrap_or_else(|| GEMINI_BASE.into()),
+                    key,
+                    model: if model.is_empty() { DEFAULT_GEMINI_MODEL.into() } else { model.to_string() },
                 }
             }
             "openai" => {
@@ -70,7 +97,7 @@ impl Translator {
                 }
                 Provider::OpenAi {
                     base: s.openai_base_url.trim().trim_end_matches('/').to_string(),
-                    key: s.openai_api_key.trim().to_string(),
+                    key: secrets::resolve(KeyId::OpenAi, &s.openai_api_key).unwrap_or_default(),
                     model: s.openai_model.trim().to_string(),
                 }
             }
@@ -93,6 +120,7 @@ impl Translator {
         match self.provider {
             Provider::Google => "Google Translate",
             Provider::Claude { .. } => "Claude",
+            Provider::Gemini { .. } => "Gemini",
             Provider::OpenAi { .. } => "OpenAI-compatible",
             Provider::Fake => "Fake (test)",
         }
@@ -162,6 +190,7 @@ impl Translator {
             let r = match &self.provider {
                 Provider::Google => self.google(paragraphs).await,
                 Provider::Claude { key, model } => self.claude(key, model, paragraphs).await,
+                Provider::Gemini { base, key, model } => self.gemini(base, key, model, paragraphs).await,
                 Provider::OpenAi { base, key, model } => self.openai(base, key, model, paragraphs).await,
                 Provider::Fake => Ok(paragraphs.iter().map(|p| format!("[{}] {p}", self.target)).collect()),
             };
@@ -184,10 +213,10 @@ impl Translator {
             urlencoding::encode(&self.target)
         );
         let resp =
-            self.client.post(&url).form(&[("q", joined.as_str())]).send().await.context("không kết nối được Google Translate")?;
+            self.client.post(&url).form(&[("q", joined.as_str())]).send().await.map_err(|e| net_error("Google Dịch", &e))?;
         let status = resp.status();
         if !status.is_success() {
-            bail!("Google Translate trả lỗi HTTP {status}");
+            return Err(api_error("Google Dịch", status, ""));
         }
         let v: Value = resp.json().await?;
         let mut text = String::new();
@@ -232,12 +261,12 @@ impl Translator {
             .json(&body)
             .send()
             .await
-            .context("không kết nối được Claude API")?;
+            .map_err(|e| net_error("Claude", &e))?;
         let status = resp.status();
         let v: Value = resp.json().await.unwrap_or(Value::Null);
         if !status.is_success() {
             let msg = v.pointer("/error/message").and_then(|m| m.as_str()).unwrap_or("");
-            bail!("Claude API lỗi HTTP {status}: {msg}");
+            return Err(api_error("Claude", status, msg));
         }
         if v.get("stop_reason").and_then(|s| s.as_str()) == Some("refusal") {
             bail!("Claude từ chối dịch đoạn này");
@@ -256,6 +285,32 @@ impl Translator {
         parse_json_array(&text)
     }
 
+    async fn gemini(&self, base: &str, key: &str, model: &str, paragraphs: &[String]) -> Result<Vec<String>> {
+        // Khóa đặt ở header (không để trong URL, tránh lộ vào log).
+        let body = json!({
+            "systemInstruction": {"parts": [{"text": self.system_prompt()}]},
+            "contents": [{"role": "user", "parts": [{"text": serde_json::to_string(paragraphs)?}]}],
+            "generationConfig": {"responseMimeType": "application/json"},
+            // Sách văn học hay có cảnh bạo lực/nhạy cảm: chỉ chặn mức cao nhất.
+            "safetySettings": [
+                {"category": "HARM_CATEGORY_HARASSMENT", "threshold": "BLOCK_ONLY_HIGH"},
+                {"category": "HARM_CATEGORY_HATE_SPEECH", "threshold": "BLOCK_ONLY_HIGH"},
+                {"category": "HARM_CATEGORY_SEXUALLY_EXPLICIT", "threshold": "BLOCK_ONLY_HIGH"},
+                {"category": "HARM_CATEGORY_DANGEROUS_CONTENT", "threshold": "BLOCK_ONLY_HIGH"},
+            ],
+        });
+        let url = format!("{}/v1beta/models/{}:generateContent", base.trim_end_matches('/'), urlencoding::encode(model));
+        let resp =
+            self.client.post(url).header("x-goog-api-key", key).json(&body).send().await.map_err(|e| net_error("Gemini", &e))?;
+        let status = resp.status();
+        let v: Value = resp.json().await.unwrap_or(Value::Null);
+        if !status.is_success() {
+            let msg = v.pointer("/error/message").and_then(|m| m.as_str()).unwrap_or("");
+            return Err(api_error("Gemini", status, msg));
+        }
+        parse_gemini_response(&v)
+    }
+
     async fn openai(&self, base: &str, key: &str, model: &str, paragraphs: &[String]) -> Result<Vec<String>> {
         let body = json!({
             "model": model,
@@ -268,16 +323,69 @@ impl Translator {
         if !key.is_empty() {
             req = req.bearer_auth(key);
         }
-        let resp = req.send().await.context("không kết nối được endpoint dịch")?;
+        let resp = req.send().await.map_err(|e| net_error("Dịch vụ dịch", &e))?;
         let status = resp.status();
         let v: Value = resp.json().await.unwrap_or(Value::Null);
         if !status.is_success() {
             let msg = v.pointer("/error/message").and_then(|m| m.as_str()).unwrap_or("");
-            bail!("API lỗi HTTP {status}: {msg}");
+            return Err(api_error("Dịch vụ dịch", status, msg));
         }
         let text = v.pointer("/choices/0/message/content").and_then(|c| c.as_str()).unwrap_or("");
         parse_json_array(text)
     }
+}
+
+/// Phản hồi Gemini → mảng chuỗi. Bị bộ lọc an toàn chặn → lỗi rõ ràng (`translate_batch` sẽ rơi về dịch từng đoạn).
+fn parse_gemini_response(v: &Value) -> Result<Vec<String>> {
+    const BLOCKED: &str = "Gemini từ chối dịch đoạn này vì bộ lọc an toàn. Hãy thử dịch vụ khác cho đoạn này.";
+    if let Some(r) = v.pointer("/promptFeedback/blockReason").and_then(|r| r.as_str()) {
+        bail!("{BLOCKED}\nchi tiết: promptFeedback.blockReason={r}");
+    }
+    let cand = v
+        .pointer("/candidates/0")
+        .ok_or_else(|| anyhow!("Gemini không trả về kết quả dịch.\nchi tiết: phản hồi không có candidates"))?;
+    let finish = cand.get("finishReason").and_then(|f| f.as_str()).unwrap_or("");
+    if matches!(finish, "SAFETY" | "PROHIBITED_CONTENT" | "BLOCKLIST" | "SPII" | "RECITATION") {
+        bail!("{BLOCKED}\nchi tiết: finishReason={finish}");
+    }
+    if finish == "MAX_TOKENS" {
+        bail!("Gemini trả về kết quả bị cắt cụt giữa chừng.\nchi tiết: finishReason=MAX_TOKENS");
+    }
+    let text: String = cand
+        .pointer("/content/parts")
+        .and_then(|p| p.as_array())
+        .map(|parts| {
+            parts
+                .iter()
+                .filter(|p| p.get("thought").and_then(|t| t.as_bool()) != Some(true))
+                .filter_map(|p| p.get("text").and_then(|t| t.as_str()))
+                .collect()
+        })
+        .unwrap_or_default();
+    parse_json_array(&text)
+}
+
+/// Lỗi HTTP từ dịch vụ → câu tiếng người ở dòng đầu, chi tiết kỹ thuật ở dòng sau.
+fn api_error(service: &str, status: reqwest::StatusCode, msg: &str) -> anyhow::Error {
+    let human = match status.as_u16() {
+        400 => format!("{service} từ chối yêu cầu dịch (có thể model hoặc cấu hình chưa đúng)."),
+        401 | 403 => format!("{service} không chấp nhận khóa API. Hãy kiểm tra lại khóa trong Cài đặt › Dịch."),
+        404 => format!("{service} không tìm thấy model hoặc địa chỉ đã nhập. Hãy kiểm tra lại trong Cài đặt › Dịch."),
+        429 => format!("{service} đang giới hạn số lượt dịch (hết hạn mức hoặc gửi quá nhanh). Hãy chờ một lúc rồi thử lại."),
+        500..=599 => format!("Máy chủ {service} đang gặp sự cố. Hãy thử lại sau ít phút."),
+        _ => format!("{service} trả về lỗi không mong đợi."),
+    };
+    let detail = if msg.is_empty() { String::new() } else { format!(": {msg}") };
+    anyhow!("{human}\nchi tiết: {service} HTTP {status}{detail}")
+}
+
+fn net_error(service: &str, e: &reqwest::Error) -> anyhow::Error {
+    let human = if e.is_timeout() {
+        format!("{service} phản hồi quá chậm.")
+    } else {
+        format!("Không kết nối được tới {service}. Hãy kiểm tra Internet rồi thử lại.")
+    };
+    anyhow!("{human}\nchi tiết: kết nối {service}: {e}")
 }
 
 fn is_retryable(e: &anyhow::Error) -> bool {
@@ -361,5 +469,125 @@ mod tests {
     fn parse_fenced() {
         let v = super::parse_json_array("```json\n[\"a\", \"b\"]\n```").unwrap();
         assert_eq!(v, vec!["a", "b"]);
+    }
+}
+
+#[cfg(test)]
+mod gemini_tests {
+    use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    /// Server HTTP giả: trả lần lượt các phản hồi (status, body); ghi lại các request đã nhận.
+    async fn fake_server(responses: Vec<(u16, String)>) -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen2 = seen.clone();
+        tokio::spawn(async move {
+            for (status, body) in responses {
+                let (mut sock, _) = listener.accept().await.unwrap();
+                let mut buf = Vec::new();
+                let mut tmp = [0u8; 8192];
+                loop {
+                    let n = sock.read(&mut tmp).await.unwrap();
+                    buf.extend_from_slice(&tmp[..n]);
+                    let text = String::from_utf8_lossy(&buf).to_string();
+                    if let Some(i) = text.find("\r\n\r\n") {
+                        let len = text[..i]
+                            .lines()
+                            .find_map(|l| {
+                                l.to_ascii_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse::<usize>().unwrap())
+                            })
+                            .unwrap_or(0);
+                        if buf.len() >= i + 4 + len || n == 0 {
+                            break;
+                        }
+                    } else if n == 0 {
+                        break;
+                    }
+                }
+                seen2.lock().unwrap().push(String::from_utf8_lossy(&buf).to_string());
+                let resp = format!("HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                sock.write_all(resp.as_bytes()).await.unwrap();
+            }
+        });
+        (format!("http://{addr}"), seen)
+    }
+
+    fn translator(base: &str) -> Translator {
+        Translator {
+            provider: Provider::Gemini { base: base.into(), key: "AIza-test-key".into(), model: "gemini-test".into() },
+            target: "vi".into(),
+            client: reqwest::Client::new(),
+        }
+    }
+
+    fn ok(text: &str) -> (u16, String) {
+        (200, json!({"candidates": [{"content": {"parts": [{"text": text}]}, "finishReason": "STOP"}]}).to_string())
+    }
+
+    #[tokio::test]
+    async fn gemini_dich_mang_va_dat_khoa_o_header() {
+        let (base, seen) = fake_server(vec![ok("[\"Xin chào\", \"Thế giới\"]")]).await;
+        let out = translator(&base).translate_batch(&["Hello".into(), "World".into()]).await.unwrap();
+        assert_eq!(out, vec!["Xin chào", "Thế giới"]);
+        let req = seen.lock().unwrap()[0].clone();
+        assert!(req.starts_with("POST /v1beta/models/gemini-test:generateContent HTTP/1.1"), "{req}");
+        assert!(req.to_ascii_lowercase().contains("x-goog-api-key: aiza-test-key"));
+        assert!(!req.lines().next().unwrap().contains("key="), "khóa không được nằm trong URL");
+        assert!(req.contains("\"responseMimeType\":\"application/json\""));
+    }
+
+    #[tokio::test]
+    async fn gemini_thu_lai_khi_429() {
+        let (base, seen) = fake_server(vec![(429, json!({"error": {"message": "quota"}}).to_string()), ok("[\"Một\"]")]).await;
+        let out = translator(&base).translate_batch(&["One".into()]).await.unwrap();
+        assert_eq!(out, vec!["Một"]);
+        assert_eq!(seen.lock().unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn gemini_bi_chan_an_toan_roi_ve_dich_tung_doan() {
+        let blocked = (200, json!({"promptFeedback": {"blockReason": "SAFETY"}}).to_string());
+        let (base, seen) = fake_server(vec![blocked, ok("[\"Một\"]"), ok("[\"Hai\"]")]).await;
+        let out = translator(&base).translate_batch(&["One".into(), "Two".into()]).await.unwrap();
+        assert_eq!(out, vec!["Một", "Hai"]);
+        assert_eq!(seen.lock().unwrap().len(), 3);
+    }
+
+    #[tokio::test]
+    async fn gemini_doan_le_bi_chan_bao_loi_ro() {
+        let blocked = (200, json!({"candidates": [{"finishReason": "SAFETY"}]}).to_string());
+        let (base, _) = fake_server(vec![blocked]).await;
+        let e = translator(&base).translate_batch(&["One".into()]).await.unwrap_err().to_string();
+        assert!(e.starts_with("Gemini từ chối dịch đoạn này vì bộ lọc an toàn"), "{e}");
+    }
+
+    #[tokio::test]
+    async fn gemini_lech_so_phan_tu_thi_dich_tung_doan() {
+        let (base, _) = fake_server(vec![ok("[\"chỉ một\"]"), ok("[\"A\"]"), ok("[\"B\"]")]).await;
+        let out = translator(&base).translate_batch(&["a".into(), "b".into()]).await.unwrap();
+        assert_eq!(out, vec!["A", "B"]);
+    }
+
+    #[tokio::test]
+    async fn gemini_loi_401_noi_tieng_nguoi() {
+        let (base, _) = fake_server(vec![(401, json!({"error": {"message": "API key not valid"}}).to_string())]).await;
+        let e = translator(&base).translate_batch(&["x".into()]).await.unwrap_err().to_string();
+        let first = e.lines().next().unwrap();
+        assert!(first.contains("không chấp nhận khóa API"), "{e}");
+        assert!(!first.contains("HTTP"));
+        assert!(e.contains("HTTP 401"));
+    }
+
+    #[test]
+    fn from_settings_gemini_can_khoa() {
+        let _g = crate::secrets::test_lock();
+        std::env::remove_var("BOOKUP_GEMINI_API_KEY");
+        let s = Settings { translator: "gemini".into(), ..Settings::default() };
+        let e = Translator::from_settings(&s).err().unwrap().to_string();
+        assert!(e.contains("khóa API Gemini"), "{e}");
+        let s = Settings { translator: "gemini".into(), gemini_api_key: "file-key-123456".into(), ..Settings::default() };
+        assert_eq!(Translator::from_settings(&s).unwrap().provider_name(), "Gemini");
     }
 }

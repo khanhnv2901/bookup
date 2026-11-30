@@ -1,7 +1,7 @@
 // Màn hình Thư viện + hộp tiến độ nhập + hộp thoại Xuất.
 import { api } from './api.js';
 import { state, emit } from './state.js';
-import { h, clear, icon, toast, toastError, errMsg, confirmBox, fmtNum, hash, $ } from './util.js';
+import { h, clear, icon, toast, toastError, errMsg, splitError, copyText, confirmBox, fmtNum, hash, $ } from './util.js';
 import { topbar } from './chrome.js';
 import { openExportDialog } from './exportdlg.js';
 import { installDialog, OCR_ID } from './components.js';
@@ -56,8 +56,9 @@ function importBox() {
     return h('div', { class: 'import-box err' },
       h('div', { class: 'head' }, 'Không nhập được sách',
         h('button', { class: 'btn btn-sm btn-ghost', style: { marginLeft: 'auto' }, onclick: () => { imp = null; paint(); } }, 'Đóng')),
-      h('pre', { class: 'errtxt' }, imp.error),
-      imp.hint ? h('div', { class: 'hint' }, imp.hint) : null);
+      h('div', { class: 'errtxt', style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } }, splitError(imp.error).human),
+      imp.hint ? h('div', { class: 'hint' }, imp.hint) : null,
+      splitError(imp.error).detail ? h('button', { class: 'btn btn-sm', style: { marginTop: '8px' }, onclick: () => copyText(imp.error) }, 'Sao chép chi tiết') : null);
   }
   const pct = imp.total ? Math.round((imp.current / imp.total) * 100) : 0;
   return h('div', { class: 'import-box' },

@@ -1,7 +1,7 @@
 // Hộp thoại Xuất: chọn nội dung (gốc/dịch/song ngữ) + định dạng (bản mềm / ngụy trang).
 import { api } from './api.js';
 import { state } from './state.js';
-import { h, icon, toastError, errMsg, $ } from './util.js';
+import { h, icon, toastError, errMsg, splitError, $ } from './util.js';
 
 const MODES = [['original', 'Bản gốc'], ['translated', 'Bản dịch'], ['bilingual', 'Song ngữ']];
 
@@ -52,7 +52,7 @@ export async function openExportDialog(bookId, title) {
       result.replaceChildren(h('div', { class: 'done-box' }, h('b', null, 'Đã xuất xong. '), path,
         h('div', { style: { marginTop: '10px' } }, h('button', { class: 'btn btn-sm', onclick: () => api.revealPath(path).catch((e) => toastError('Không mở được thư mục', e)) }, icon('open', 15), 'Mở thư mục'))));
     } catch (e) {
-      result.replaceChildren(h('div', { class: 'result err' }, errMsg(e)));
+      result.replaceChildren(h('div', { class: 'result err' }, splitError(e).human));
     } finally {
       busy = false;
       exportBtn.disabled = false;

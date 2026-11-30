@@ -283,6 +283,6 @@ export function setupPlayerEvents() {
   api.onAudiobookDone((d) => {
     abJob = null; paint();
     if (d.ok) toast('Đã xuất sách nói xong.', { kind: 'ok', action: d.path ? { label: 'Mở thư mục', run: () => api.revealPath(d.path).catch((e) => toastError('Không mở được thư mục', e)) } : null });
-    else toast(d.error || 'Việc xuất sách nói đã dừng.', { kind: 'error' });
+    else toastError('Việc xuất sách nói đã dừng', d.error || 'Không rõ lỗi');
   });
 }
