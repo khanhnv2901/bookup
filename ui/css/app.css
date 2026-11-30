@@ -190,8 +190,27 @@ a { color: var(--accent); }
 .player .ab .bar { width: 110px; }
 
 /* ---------- cài đặt ---------- */
-.settings-body { flex: 1; overflow: auto; padding: 24px 28px 50px; }
-.settings-inner { max-width: 780px; margin: 0 auto; display: flex; flex-direction: column; gap: 22px; }
+.settings-body { flex: 1; overflow: auto; padding: 0 28px 50px; }
+.settings-inner { max-width: 1040px; margin: 0 auto; }
+.st-head { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 14px; padding: 18px 0 12px; background: var(--bg); }
+.st-head h1 { font-size: 24px; font-family: var(--font-read); }
+.st-saved { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; padding: 3px 12px; border-radius: 99px; font-size: 13px; color: var(--ok); background: var(--surface); border: 1px solid var(--line); opacity: 0; transition: opacity .2s; }
+.st-saved.on { opacity: 1; }
+.st-layout { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 24px; align-items: start; }
+.st-nav { position: sticky; top: 70px; display: flex; flex-direction: column; gap: 2px; }
+.st-tab { text-align: left; border: 0; background: none; padding: 9px 12px; border-radius: 8px; cursor: pointer; color: var(--ink); border-left: 3px solid transparent; }
+.st-tab:hover { background: var(--surface2); }
+.st-tab.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; border-left-color: var(--accent); }
+.st-panel { display: flex; flex-direction: column; gap: 22px; min-width: 0; max-width: 780px; }
+.st-panel:focus { outline: none; }
+@media (max-width: 980px) {
+  .settings-body { padding: 0 16px 40px; }
+  .st-layout { grid-template-columns: 1fr; gap: 14px; }
+  .st-nav { position: sticky; top: 58px; z-index: 4; flex-direction: row; overflow-x: auto; gap: 4px; padding: 6px 0; background: var(--bg); border-bottom: 1px solid var(--line); scrollbar-width: thin; }
+  .st-tab { white-space: nowrap; border-left: 0; border-bottom: 3px solid transparent; border-radius: 8px 8px 0 0; flex: none; }
+  .st-tab.on { border-bottom-color: var(--accent); }
+  .st-panel { max-width: none; }
+}
 .panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px 20px; }
 .panel h2 { font-size: 17px; margin-bottom: 4px; font-family: var(--font-read); }
 .panel > .desc { color: var(--ink2); margin: 0 0 14px; font-size: 13px; }
@@ -289,3 +308,8 @@ button.wiz-drop { width: 100%; display: block; font: inherit; font-size: 18px; b
 details > summary { cursor: pointer; padding: 6px 8px; margin-left: -8px; border-radius: 6px; width: fit-content; max-width: 100%; user-select: none; }
 details > summary:hover { background: var(--surface2); }
 details[open] > summary { margin-bottom: 6px; font-weight: 600; }
+
+/* danh sách gói ngôn ngữ OCR */
+.ocr-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-height: 32px; }
+.ocr-row .ocr-name { flex: 1 1 160px; }
+.ocr-row .ocr-badge { min-width: 110px; text-align: right; font-size: 12.5px; margin: 0; }

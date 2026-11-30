@@ -2,6 +2,7 @@
 // Mọi thứ cài bằng nút qua hệ thống thành phần (docs/DISTRIBUTION.md §4); không có lệnh nào để người dùng gõ.
 import { api } from './api.js';
 import { h, clear, icon, toast, toastError, confirmBox } from './util.js';
+import { field } from './fields.js';
 import {
   comp, find, isInstalled, onChange, refreshComponents, installDialog, installManyDialog, progressView, fmtBytes,
   OCR_ID, TESSERACT_ID,
@@ -22,7 +23,7 @@ let advancedOpen = false;
 
 
 /** `s` = cài đặt đang chỉnh (đối tượng dùng chung với màn Cài đặt), `dirty()` = lưu có trễ. */
-export function ocrPanel(s, dirty) {
+export function ocrPanel(s, dirty, { goSection } = {}) {
   const o = s.ocr;
   let status = null;
   let wasBusy = false;
@@ -87,6 +88,10 @@ export function ocrPanel(s, dirty) {
   const draw = () => {
     if (!panel.isConnected && panel.dataset.drawn) { off(); return; }
     panel.dataset.drawn = '1';
+    // Giữ focus bàn phím qua lần vẽ lại: nhớ thứ tự của điều khiển đang focus rồi trả lại.
+    const FOC = 'input, select, button, summary';
+    const idx = body.contains(document.activeElement) ? Array.from(body.querySelectorAll(FOC)).indexOf(document.activeElement) : -1;
+    queueMicrotask(() => { if (idx >= 0) body.querySelectorAll(FOC)[idx]?.focus({ preventScroll: true }); });
     clear(body);
     const st = status;
     // Trạng thái thành phần
@@ -152,18 +157,26 @@ export function ocrPanel(s, dirty) {
       const inst = have.has(code) || isInstalled(id);
       const busy = comp.installing === id;
       const other = comp.installing && !busy;
-      const cb = h('input', { type: 'checkbox', checked: auto ? inst : chosen.has(code), disabled: auto || !inst, id: 'ocr-l-' + code,
-        title: auto ? 'Đang ở chế độ tự chọn' : inst ? 'Dùng ngôn ngữ này' : 'Tải gói trước',
+      // Chế độ tự chọn: không có ô tick (không có gì để chọn), chỉ hiện trạng thái. Chế độ thủ công: ô tick chọn ngôn ngữ dùng để đọc.
+      const cb = auto ? null : h('input', { type: 'checkbox', checked: chosen.has(code), disabled: !inst, id: 'ocr-l-' + code,
+        title: inst ? 'Dùng ngôn ngữ này' : 'Tải gói trước',
         onchange: (e) => { const set = new Set(manualLangs()); if (e.target.checked) set.add(code); else set.delete(code); setLangs(set.size ? [...set].join('+') : 'auto'); } });
+      const sizeTxt = inst ? fmtBytes((c && c.installedBytes) || 0) : c ? fmtBytes(c.size) : '';
       const btns = busy ? h('button', { class: 'btn btn-sm', onclick: () => api.componentCancel() }, 'Hủy')
-        : inst ? h('button', { class: 'btn btn-sm', disabled: other, onclick: () => remove(id, name) }, icon('trash', 14), 'Gỡ')
-          : c && c.available ? h('button', { class: 'btn btn-sm btn-primary', disabled: other, onclick: () => install(id, name) }, icon('download', 14), 'Tải')
+        : inst ? h('button', { class: 'btn btn-sm btn-ghost', disabled: other, onclick: () => remove(id, name), 'aria-label': `Gỡ gói ${name}` }, icon('trash', 14), 'Gỡ')
+          : c && c.available ? h('button', { class: 'btn btn-sm', disabled: other, onclick: () => install(id, name), 'aria-label': `Tải gói ${name}` }, icon('download', 14), 'Tải')
             : h('span', { class: 'hint' }, 'Chưa có gói');
-      langRows.append(h('div', { style: { display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' } },
-        cb, h('label', { for: 'ocr-l-' + code, style: { flex: '1 1 160px' } }, `${name} `, h('span', { class: 'hint' }, `(${code})`)),
-        h('span', { class: 'hint', style: { minWidth: '64px', textAlign: 'right' } }, inst ? fmtBytes((c && c.installedBytes) || 0) : c ? fmtBytes(c.size) : ''), btns),
+      const nameEl = cb ? h('label', { for: 'ocr-l-' + code, class: 'ocr-name' }, `${name} `, h('span', { class: 'hint' }, `(${code})`))
+        : h('span', { class: 'ocr-name' }, `${name} `, h('span', { class: 'hint' }, `(${code})`));
+      langRows.append(h('div', { class: 'ocr-row' },
+        cb, nameEl,
+        inst ? h('span', { class: 'result ok ocr-badge' }, `Đã tải · ${sizeTxt}`) : h('span', { class: 'hint ocr-badge' }, sizeTxt),
+        btns),
         busy ? progressView(id) : null);
     }
+    // Tổng dung lượng các gói OCR đã cài (Tesseract, ocrs và gói ngôn ngữ): khớp với danh sách ở mục này.
+    const ocrBytes = comp.list.filter((c) => c.id === OCR_ID || c.id === TESSERACT_ID || c.id.startsWith('tessdata-')).reduce((n, c) => n + (c.installedBytes || 0), 0);
+    const ocrTotal = h('div', { class: 'hint', style: { marginTop: '10px' } }, `Các gói nhận diện chữ đã tải chiếm ${fmtBytes(ocrBytes)} trên đĩa.`);
     const autoLang = h('label', { style: { display: 'flex', gap: '8px', alignItems: 'center', margin: '8px 0 2px' } },
       h('input', { type: 'checkbox', checked: auto, onchange: (e) => setLangs(e.target.checked ? 'auto' : (have.size ? [...have][0] : 'auto')) }),
       'Tự chọn ngôn ngữ theo sách (khuyên dùng)');
@@ -174,20 +187,20 @@ export function ocrPanel(s, dirty) {
     // Nâng cao (thu gọn)
     const adv = h('details', { style: { marginTop: '14px' }, open: advancedOpen, ontoggle: (e) => { advancedOpen = e.target.open; } },
       h('summary', null, 'Nâng cao'),
-      h('div', { class: 'field', style: { marginTop: '8px' } }, h('label', null, 'Đường dẫn Tesseract tùy chỉnh'),
+      field('Đường dẫn Tesseract tùy chỉnh',
         h('input', { type: 'text', value: o.tesseract_path || '', placeholder: 'Để trống để dùng bản đã tải hoặc tự tìm', autocomplete: 'off', spellcheck: 'false',
           oninput: (e) => { o.tesseract_path = e.target.value; dirty(); } }),
-        h('div', { class: 'hint' }, 'Chỉ cần khi bạn đã có Tesseract ở nơi khác. Bản này dùng dữ liệu ngôn ngữ riêng của nó.')),
-      plat() === 'windows' || plat() === 'macos' ? h('div', { class: 'field' }, h('label', null, `Ngôn ngữ của OCR ${osName()}`),
+        'Chỉ cần khi bạn đã có Tesseract ở nơi khác. Bản này dùng dữ liệu ngôn ngữ riêng của nó.'),
+      plat() === 'windows' || plat() === 'macos' ? field(`Ngôn ngữ của OCR ${osName()}`,
         h('input', { type: 'text', value: o.windows_lang || '', placeholder: 'Để trống = theo hệ thống', autocomplete: 'off', spellcheck: 'false',
           oninput: (e) => { o.windows_lang = e.target.value; dirty(); } })) : null);
 
     body.append(
-      h('div', { class: 'field' }, h('label', null, 'Chế độ'), engSel, h('div', { class: 'hint' }, explain)),
+      field('Chế độ', engSel, explain),
       h('div', { class: 'status-box' }, h('div', null, h('b', null, 'Đang dùng: '), st ? st.active || '—' : 'Không đọc được trạng thái OCR.')),
       h('div', { class: 'comp-list', style: { margin: '10px 0' } }, cardTess, cardOcrs, cardSys),
       h('h3', { style: { margin: '16px 0 2px', fontSize: '15px' } }, 'Ngôn ngữ cho Tesseract'),
-      autoLang, h('div', { class: 'hint' }, langNote), langRows, adv);
+      autoLang, h('div', { class: 'hint' }, langNote), langRows, ocrTotal, adv);
   };
 
   const off = onChange(() => {

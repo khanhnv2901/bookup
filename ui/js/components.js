@@ -281,10 +281,10 @@ function friendly(t) {
 }
 
 // ---------- màn hình Thành phần (trong Cài đặt) ----------
-export function componentsPanel() {
+export function componentsPanel({ goSection } = {}) {
   const list = h('div', { class: 'comp-list' });
   const panel = h('section', { class: 'panel', id: 'comp-panel' }, h('h2', null, 'Thành phần'),
-    h('p', { class: 'desc' }, 'Các phần tải thêm để BookUp đọc thành tiếng và nhận diện chữ. Chỉ tải một lần, dùng được khi không có mạng.'),
+    h('p', { class: 'desc' }, 'Giọng đọc tải thêm (tiếng Việt, tiếng Anh). Chỉ tải một lần, dùng được khi không có mạng. Gói nhận diện chữ (Tesseract, ocrs, gói ngôn ngữ) được quản lý riêng ở mục Nhận diện chữ (OCR).'),
     list);
   const draw = () => {
     if (!panel.isConnected && panel.dataset.drawn) { off(); return; }
@@ -301,10 +301,14 @@ export function componentsPanel() {
         detail ? h('button', { class: 'btn', onclick: () => copyText(detail.replace(/^no-release:/, '')) }, 'Sao chép chi tiết') : null));
       return;
     }
-    let used = 0;
-    comp.list.forEach((c) => { used += c.installedBytes || 0; if (!isOcrId(c.id)) list.append(card(c)); });
-    // Tesseract, ocrs và gói ngôn ngữ có mục riêng ở Cài đặt › Nhận diện chữ (OCR).
-    list.append(h('div', { class: 'hint', style: { marginTop: '10px' } }, `Đang dùng ${fmtBytes(used)} cho các thành phần đã cài.`));
+    // Tổng chỉ tính đúng các mục liệt kê ở đây; gói OCR có mục riêng nên được nêu riêng, không gộp vào.
+    let used = 0; let ocrUsed = 0;
+    comp.list.forEach((c) => {
+      if (isOcrId(c.id)) { ocrUsed += c.installedBytes || 0; return; }
+      used += c.installedBytes || 0; list.append(card(c));
+    });
+    list.append(h('div', { class: 'hint', style: { marginTop: '10px' } }, `Các thành phần ở trên đang chiếm ${fmtBytes(used)}.`,
+      ocrUsed ? [` Các gói nhận diện chữ đã tải chiếm thêm ${fmtBytes(ocrUsed)} — xem `, goSection ? h('button', { class: 'link', type: 'button', onclick: () => goSection('ocr') }, 'Nhận diện chữ (OCR)') : 'Nhận diện chữ (OCR)', '.'] : null));
   };
   const off = onChange(draw);
   draw();
