@@ -61,3 +61,21 @@
   /* nút tai nghe/đánh dấu nằm trong khối (không tràn sang cột bên cạnh) */
   .read-col.bi-cols .bi .para > .para-listen { right: 6px; }
 }
+
+/* ---------- tìm trong sách ---------- */
+.reader-main { position: relative; }
+.rd-find { position: absolute; top: 12px; right: 22px; z-index: 12; display: flex; align-items: center; gap: 6px; padding: 6px 8px 6px 12px; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); max-width: calc(100% - 24px); }
+.rd-find:focus-within { border-color: var(--accent); }
+.rd-find .ico { color: var(--ink2); }
+.find-input { width: 210px; min-width: 80px; height: 30px; border: 0; background: transparent; outline: none; padding: 0 4px; }
+.find-count { min-width: 96px; text-align: right; font-size: 12.5px; color: var(--ink2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.find-count.none { color: var(--danger); }
+.find-nav.up .ico svg { transform: rotate(90deg); }
+.find-nav.down .ico svg { transform: rotate(-90deg); }
+mark.hit { background: var(--hit); color: inherit; border-radius: 3px; padding: 0 1px; }
+mark.hit.cur { background: var(--hit-cur); outline: 2px solid var(--accent); outline-offset: 0; }
+
+/* ---------- token màu của màn Đọc ---------- */
+:root { --hit: #ffe27a; --hit-cur: #ffb84d; }
+html[data-theme="sepia"] { --hit: #f0cf6e; --hit-cur: #e8a24a; }
+html[data-theme="dark"] { --hit: #5c4b14; --hit-cur: #6b4c0f; }

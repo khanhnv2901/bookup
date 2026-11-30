@@ -8,6 +8,7 @@ import { h, clear, icon, toast, toastError, errMsg, splitError, debounce, store,
 import { THEMES, applyTheme, dropdown, skinList } from './chrome.js';
 import { openExportDialog } from './exportdlg.js';
 import { togglePlayer, isPlayerOpen, closePlayer, listenParagraph, listenState } from './player.js';
+import { openSearch, closeSearch, isSearchOpen, resetSearch, searchStep, clearSearchMarks } from './reader-search.js';
 
 let host = null;
 let observer = null;
@@ -84,6 +85,7 @@ export function renderReader(el, opts = {}) {
   host = el;
   clear(el);
   if (!state.book) { el.append(h('div', { class: 'empty' }, 'Chưa mở sách nào.')); return; }
+  resetSearch();
   for (const k of Object.keys(T)) delete T[k];
   buildTools();
   T.bar.id = 'rd-tools';
@@ -166,6 +168,7 @@ function buildTools() {
     T.skinSub.append(h('div', { class: 'menu-label' }, 'Phím sếp: F12, hoặc ` khi không đang gõ chữ · Chuyển skin: Ctrl+Shift+D · Thoát: Esc'));
   });
   T.moreMenu.append(
+    item('search', 'Tìm trong sách', openSearch, 'Ctrl+F'),
     item('download', 'Xuất…', () => openExportDialog(b.id, b.title)),
     T.skinBtn, T.skinSub,
     h('hr'),
@@ -335,6 +338,7 @@ function paintChapter(scrollTo = 0, toTop = false, instant = false) {
   }
   setupObserver();
   if (state.activePara >= 0) markActive(state.activePara, false);
+  emit('chapter-painted', { chapter: ci });
 }
 
 /** Dịch cả sách báo tiến độ liên tục: chỉ cập nhật những đoạn vừa có bản dịch, không vẽ lại cả chương (giữ vùng bôi đen và vị trí cuộn). */
@@ -345,6 +349,7 @@ function patchChapter() {
   const changed = [];
   chapterOriginal(ci).forEach((_, i) => { if (tr[i] && !renderedTr[i]) changed.push(i); });
   if (!changed.length) return;
+  clearSearchMarks();
   if (!renderedAny) { paintChapter(visiblePara); return; }   // đoạn dịch đầu tiên: bố cục đổi (bỏ banner), vẽ lại một lần
   for (const i of changed) {
     if (state.mode === 'bilingual') {
@@ -362,6 +367,7 @@ function patchChapter() {
     }
     renderedTr[i] = true;
   }
+  emit('chapter-painted', { chapter: ci });
 }
 
 function setupObserver() {
@@ -458,7 +464,16 @@ async function refetchTranslation() {
   } catch { /* bỏ qua; lần sau thử lại */ }
 }
 
+/** Phím tắt riêng của màn Đọc. Không đè phím sếp/Esc ngụy trang: bỏ qua hết khi đang ngụy trang hoặc có hộp thoại. */
+function onReaderKey(e) {
+  if (state.view !== 'reader' || !state.book || state.skin || state.panic || document.querySelector('#modals .modal')) return;
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.key === 'f' || e.key === 'F')) { e.preventDefault(); openSearch(); return; }
+  if (isSearchOpen() && e.key === 'F3') { e.preventDefault(); searchStep(e.shiftKey ? -1 : 1); return; }
+  if (e.key === 'Escape' && !document.querySelector('.menu:not([hidden])')) { if (isSearchOpen()) { e.preventDefault(); closeSearch(true); } }
+}
+
 export function setupTranslateEvents() {
+  document.addEventListener('keydown', onReaderKey, true);
   api.onTranslateProgress((p) => {
     if (!state.translating || state.translating.single || p.bookId !== state.translating.bookId) return;
     state.translating = { bookId: p.bookId, done: p.done, total: p.total, message: p.message };
@@ -476,6 +491,7 @@ export function setupTranslateEvents() {
 }
 
 export function leaveReader() {
+  resetSearch();
   flushProgress();
   observer?.disconnect();
 }
