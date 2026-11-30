@@ -3,6 +3,7 @@
 //! - Windows.Media.Ocr: nhận diện chữ
 //! - Windows.Media.SpeechSynthesis: giọng đọc offline
 
+use crate::layout::{LayoutLine, PageLayout};
 use anyhow::{anyhow, Context, Result};
 use std::path::Path;
 use windows::core::HSTRING;
@@ -96,7 +97,7 @@ pub fn ocr_languages() -> Result<Vec<String>> {
     Ok(out)
 }
 
-pub fn ocr_png(png: &[u8], lang: &str) -> Result<String> {
+pub fn ocr_layout(png: &[u8], lang: &str) -> Result<PageLayout> {
     init();
     // Thu nhỏ nếu vượt kích thước tối đa engine cho phép.
     let max = OcrEngine::MaxImageDimension().unwrap_or(2600);
@@ -114,12 +115,23 @@ pub fn ocr_png(png: &[u8], lang: &str) -> Result<String> {
     let bitmap = decoder.GetSoftwareBitmapConvertedAsync(BitmapPixelFormat::Bgra8, BitmapAlphaMode::Premultiplied)?.get()?;
     let engine = ocr_engine(lang)?;
     let result = engine.RecognizeAsync(&bitmap)?.get()?;
-    let mut text = String::new();
+    let mut lines = Vec::new();
     for line in result.Lines()? {
-        text.push_str(&line.Text()?.to_string());
-        text.push('\n');
+        // Hộp dòng = hợp hộp các từ (OcrLine không có BoundingRect riêng).
+        let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+        for w in line.Words()? {
+            let r = w.BoundingRect()?;
+            x0 = x0.min(r.X);
+            y0 = y0.min(r.Y);
+            x1 = x1.max(r.X + r.Width);
+            y1 = y1.max(r.Y + r.Height);
+        }
+        let text = line.Text()?.to_string();
+        if x0 <= x1 && !text.trim().is_empty() {
+            lines.push(LayoutLine::new(text.trim(), x0, y0, x1 - x0, y1 - y0));
+        }
     }
-    Ok(text)
+    Ok(PageLayout { width: bitmap.PixelWidth()? as f32, height: bitmap.PixelHeight()? as f32, lines })
 }
 
 #[derive(Debug, Clone, serde::Serialize)]

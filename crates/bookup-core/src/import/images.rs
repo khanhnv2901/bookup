@@ -26,17 +26,19 @@ pub fn import_dir(dir: &Path, ocr: &OcrSettings, progress: ProgressFn) -> Result
 
 pub fn import_files(files: &[PathBuf], ocr: &OcrSettings, progress: ProgressFn) -> Result<Imported> {
     let engine = Ocr::from_settings(ocr)?;
-    let mut all_text = String::new();
+    let mut pages = Vec::with_capacity(files.len());
     for (i, f) in files.iter().enumerate() {
         report(progress, "ocr", i, files.len(), format!("OCR ảnh {}/{}", i + 1, files.len()));
         let png = to_png(f)?;
-        let text = engine.recognize_png(&png)?;
-        all_text.push_str(&text);
-        all_text.push('\n');
+        pages.push(engine.recognize_layout_png(&png)?);
     }
     report(progress, "ocr", files.len(), files.len(), "Đã OCR xong");
-    let paragraphs = crate::text::lines_to_paragraphs(&all_text);
-    let chapters = crate::text::detect_chapters(paragraphs, "Toàn văn");
+    // Mỗi ảnh là một trang: dựng đoạn/chương từ bố cục; không có tiêu đề thì rơi về cách chia theo regex/số từ.
+    let blocks = crate::layout::build_blocks(&pages, 0);
+    let chapters = crate::layout::chapters_from_blocks(&blocks, "Toàn văn").unwrap_or_else(|| {
+        let paragraphs = blocks.into_iter().map(|b| b.text).collect();
+        crate::text::detect_chapters(paragraphs, "Toàn văn")
+    });
     Ok(Imported { title: None, author: None, chapters, ocr_pages: files.len() })
 }
 
