@@ -21,6 +21,7 @@ Ghi chú của mục khớp với phiên bản được dùng làm nội dung Re
 - Cài đặt giọng: `tts_voice` / `tts_voice_original` thành `tts_voices` theo ngôn ngữ (tự di trú).
 
 ### Sửa
+- **PDF scan có lớp chữ OCR sẵn (Internet Archive…)**: không còn tách thành hàng trăm chương rác. Bỏ header/footer chạy (tên chương, tên sách, số trang, kể cả số La Mã và lỗi OCR vài ký tự); ghép các từ rời cùng hàng trước khi dò cột; bỏ khối chữ vô nghĩa ở bìa/tay gấp bìa; nhận mẫu "CHAPTER/PRINCIPLE/PART/CHƯƠNG/PHẦN + số" làm tiêu đề chương (gộp tên chương, sửa số La Mã sai, bỏ trang mục lục); OCR lại trang có lớp chữ quá tệ nếu có engine; hết lặp chữ cái đầu từ ("I h have", "of a all").
 - Giọng Windows được chọn đúng theo tên (David, Zira, Mark… nghe khác nhau).
 - Sửa chữ "null" hiện trong một số hộp thoại và tiêu đề "Cần tải voice-vieneu".
 
