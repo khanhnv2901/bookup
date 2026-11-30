@@ -5,7 +5,42 @@ Ghi chú của mục khớp với phiên bản được dùng làm nội dung Re
 
 ## [Chưa phát hành]
 
+## [0.1.1]
+
 ### Mới
+- **Trình phát sách nói kiểu nghe nhạc**: thanh tiến độ cả chương kéo được (thời lượng ước tính rồi chính xác dần), lùi/tới 10 giây, lùi/tới đoạn, âm lượng, hẹn giờ tắt (15/30/60 phút hoặc hết chương), danh sách đoạn kiểu playlist, phím tắt (Space, ←/→, Shift+←/→) và phím media của hệ điều hành. Vẫn phát tiếp khi sang Thư viện/Cài đặt với thanh thu gọn; nhớ tốc độ và âm lượng.
+- **Nghe từng đoạn**: rê chuột vào đoạn văn hiện nút tai nghe ở góc phải, bấm là phát từ đoạn đó. Mở trình phát sẽ bắt đầu từ đoạn đang xem.
+- **Đọc từ link**: dán link bài báo hoặc truyện chữ để đọc trong app (dịch, nghe, ngụy trang như sách thường). Truyện nhiều chương: lấy N chương tiếp theo hoặc cả mục lục, có Dừng và "Cập nhật chương mới". Trang chặn tải tự động thì mở trang trong app để bạn tự xem rồi lấy nội dung.
+- Xuất **sách nói (MP3)** ngay trong hộp thoại "Xuất…".
+- Cài đặt chia **hai cột** theo mục (Dịch, Sách nói, OCR, Thư viện & Thành phần, Ngụy trang, Giới thiệu), chữ "Đã lưu" luôn thấy.
+
+### Đổi
+- Bản dịch ở chế độ song ngữ dùng màu chữ thường (phân biệt bằng viền trái), đọc lâu đỡ mỏi mắt; hai ô chọn giọng có nhãn VI/EN.
+- Màu chữ đạt chuẩn tương phản WCAG AA ở cả ba giao diện Sáng/Sepia/Tối.
+- Hộp thoại dùng được hoàn toàn bằng bàn phím (Tab, Esc); phím ` không còn chặn khi đang gõ chữ (F12 vẫn luôn là phím sếp).
+
+### Sửa
+- **PDF chữ thường xuống dòng sai**: gạch đầu dòng không còn bị cắt mỗi dòng một đoạn (dòng tiếp thụt đúng chỗ chữ của mục thì nối vào mục); tiêu đề đánh số ("1. Mục tiêu", "2.1. Phạm vi") và dòng ngắn cỡ lớn là đoạn riêng; hàng của bảng giữ thứ tự trái → phải và không dính vào dòng sau; trang mục lục có chấm dẫn bị bỏ; hộp ghi chú thụt cả lề thành một đoạn; đoạn cuối trang chưa hết câu nối với đầu trang sau; trang nhiều khối mã nhỏ không còn cắt thân bài thành từng dòng.
+- **PDF scan có lớp chữ OCR sẵn (Internet Archive…)**: không còn tách thành hàng trăm chương rác. Bỏ header/footer chạy (tên chương, tên sách, số trang, kể cả số La Mã và lỗi OCR vài ký tự); ghép các từ rời cùng hàng trước khi dò cột; bỏ khối chữ vô nghĩa ở bìa/tay gấp bìa; nhận mẫu "CHAPTER/PRINCIPLE/PART/CHƯƠNG/PHẦN + số" làm tiêu đề chương (gộp tên chương, sửa số La Mã sai, bỏ trang mục lục); OCR lại trang có lớp chữ quá tệ nếu có engine; hết lặp chữ cái đầu từ ("I h have", "of a all").
+- Dịch cả sách không còn làm giật trang hay mất vùng chữ đang chọn.
+- Skin Excel: nút thu nhỏ/phóng to/đóng giả nằm đúng góc phải.
+- Hộp thoại nhiều nút không còn bị tràn/cắt nút; thẻ sách trong thư viện thẳng hàng.
+- Wizard lần đầu: nút "Nghe thử" có trạng thái dừng, bỏ qua được bằng Esc, quay lại bước giọng đọc giữ đúng lựa chọn.
+
+## [0.1.0]
+
+Bản đầu tiên.
+
+### Mới
+- Nhập sách PDF, EPUB, DOCX, TXT/MD, HTML và ảnh; trang scan được nhận diện chữ (OCR).
+- Đọc trong app (bản gốc, bản dịch hoặc song ngữ), nhớ vị trí đọc.
+- Dịch sang tiếng Việt bằng Google (miễn phí), Claude hoặc API kiểu OpenAI.
+- Sách nói với giọng tiếng Việt VieNeu-TTS chạy offline; xuất MP3/WAV theo chương.
+- Xuất TXT, MD, HTML, EPUB và các định dạng ngụy trang; skin ngụy trang và phím sếp.
+- Trình cài đặt cho Windows (cài cho người dùng hiện tại, không cần quyền quản trị), macOS và Linux.
+- Tự kiểm tra và cập nhật phiên bản mới; mở file `.epub`, `.pdf`, `.docx` bằng "Mở bằng BookUp".
+
+### Mới (bổ sung trước khi phát hành)
 - **Tesseract tải bằng nút** (Windows, Linux) cùng 16 gói ngôn ngữ nhỏ (Việt, Trung, Nhật, Hàn, Nga…): không còn phải tự cài hay gõ lệnh `winget`. Chế độ "Tự chọn" đoán ngôn ngữ sách từ tên file/trang đầu và hỏi "Tải / Bỏ qua" khi thiếu gói; mục OCR trong Cài đặt làm lại (engine, ô tích ngôn ngữ, Nâng cao). macOS dùng Vision có sẵn.
 - Dịch bằng **Gemini** (khóa miễn phí từ Google AI Studio), chọn model trong Cài đặt › Dịch.
 - Dịch qua **Claude CLI / Antigravity CLI (agy) / Gemini CLI** đã cài sẵn trên máy (mặc định tắt, phải bật cho phép; chạy trong thư mục tạm rỗng, tắt công cụ, prompt qua stdin).
@@ -21,23 +56,8 @@ Ghi chú của mục khớp với phiên bản được dùng làm nội dung Re
 - Cài đặt giọng: `tts_voice` / `tts_voice_original` thành `tts_voices` theo ngôn ngữ (tự di trú).
 
 ### Sửa
-- **PDF chữ thường xuống dòng sai**: gạch đầu dòng không còn bị cắt mỗi dòng một đoạn (dòng tiếp thụt đúng chỗ chữ của mục thì nối vào mục); tiêu đề đánh số ("1. Mục tiêu", "2.1. Phạm vi") và dòng ngắn cỡ lớn là đoạn riêng; hàng của bảng giữ thứ tự trái → phải và không dính vào dòng sau; trang mục lục có chấm dẫn bị bỏ; hộp ghi chú thụt cả lề thành một đoạn; đoạn cuối trang chưa hết câu nối với đầu trang sau; trang nhiều khối mã nhỏ không còn cắt thân bài thành từng dòng.
-- **PDF scan có lớp chữ OCR sẵn (Internet Archive…)**: không còn tách thành hàng trăm chương rác. Bỏ header/footer chạy (tên chương, tên sách, số trang, kể cả số La Mã và lỗi OCR vài ký tự); ghép các từ rời cùng hàng trước khi dò cột; bỏ khối chữ vô nghĩa ở bìa/tay gấp bìa; nhận mẫu "CHAPTER/PRINCIPLE/PART/CHƯƠNG/PHẦN + số" làm tiêu đề chương (gộp tên chương, sửa số La Mã sai, bỏ trang mục lục); OCR lại trang có lớp chữ quá tệ nếu có engine; hết lặp chữ cái đầu từ ("I h have", "of a all").
 - Giọng Windows được chọn đúng theo tên (David, Zira, Mark… nghe khác nhau).
 - Sửa chữ "null" hiện trong một số hộp thoại và tiêu đề "Cần tải voice-vieneu".
-
-## [0.1.0]
-
-Bản đầu tiên.
-
-### Mới
-- Nhập sách PDF, EPUB, DOCX, TXT/MD, HTML và ảnh; trang scan được nhận diện chữ (OCR).
-- Đọc trong app (bản gốc, bản dịch hoặc song ngữ), nhớ vị trí đọc.
-- Dịch sang tiếng Việt bằng Google (miễn phí), Claude hoặc API kiểu OpenAI.
-- Sách nói với giọng tiếng Việt VieNeu-TTS chạy offline; xuất MP3/WAV theo chương.
-- Xuất TXT, MD, HTML, EPUB và các định dạng ngụy trang; skin ngụy trang và phím sếp.
-- Trình cài đặt cho Windows (cài cho người dùng hiện tại, không cần quyền quản trị), macOS và Linux.
-- Tự kiểm tra và cập nhật phiên bản mới; mở file `.epub`, `.pdf`, `.docx` bằng "Mở bằng BookUp".
 
 ### Lưu ý
 - Bản này chưa ký số: Windows SmartScreen và macOS Gatekeeper sẽ cảnh báo lần mở đầu. Xem hướng dẫn trên trang tải.
