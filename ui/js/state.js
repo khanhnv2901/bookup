@@ -21,6 +21,7 @@ export const state = {
   colWidth: store.get('colWidth', 'medium'),     // narrow | medium | wide
   biLayout: store.get('biLayout', 'cols'),       // song ngữ: stack (chồng) | cols (hai cột, khi cửa sổ đủ rộng)
   annotations: [],        // tô sáng / ghi chú của sách đang đọc (xem model.rs `Annotation`)
+  edits: [],              // lịch sử sửa đoạn của sách đang đọc (xem edit.rs `ParaEdit`)
   bookmarks: [],          // đánh dấu trang của sách đang đọc [{chapter, paragraph, snippet, created_at}]
   zen: false,             // chế độ tập trung: ẩn thanh công cụ + mục lục
   skin: null,             // id skin đang bật

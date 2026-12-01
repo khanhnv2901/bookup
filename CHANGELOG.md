@@ -5,6 +5,14 @@ Ghi chú của mục khớp với phiên bản được dùng làm nội dung Re
 
 ## [Chưa phát hành]
 
+### Thêm
+- **Sửa chữ trong sách**: nút bút chì ở mỗi đoạn (bản gốc, bản dịch và song ngữ) mở ô sửa có `spellcheck="true"` và `lang` đúng ngôn ngữ của đoạn để WebView gạch đỏ chữ sai; Lưu (Ctrl+Enter), Hủy (Esc), dùng được hoàn toàn bằng bàn phím. Lưu bản gốc ban đầu của đoạn để **Khôi phục bản gốc** và **Hoàn tác lần sửa gần nhất** (cũng có nút Hoàn tác ngay trên thông báo). Lệnh Tauri mới: `edit_paragraph`, `edit_paragraphs`, `undo_paragraph_edit`, `restore_paragraph_original`, `list_edits`, `translate_paragraph`; có kiểm tra chỉ số chương/đoạn.
+- **Sửa văn bản gốc không làm mất ghi chú**: tô sáng/ghi chú được dời theo chữ mới (so sánh bản cũ và mới theo ký tự, vị trí UTF-16); sửa lỗi ngay trong vùng tô thì vùng tô vẫn đúng; nếu chữ được tô bị viết lại gần hết thì ghi chú vẫn được giữ và hiện "không còn khớp" (hoàn tác thì khớp lại). Dấu trang giữ nguyên chỗ; bản dịch của đoạn bị sửa được đánh dấu **cũ** (viền đứt + nút "Dịch lại đoạn này", và "Dịch chương này/Dịch cả sách" cũng dịch lại). Chi tiết ở `docs/EDITING.md`.
+- **Soát lỗi bằng AI** cho một đoạn (trong ô sửa) và cho cả chương (menu ⋮): dùng AI đã cấu hình ở Cài đặt › Dịch, chỉ đề xuất sửa chính tả/lỗi OCR (không viết lại văn phong); hiện từng chỗ chữ cũ gạch / chữ mới tô để chấp nhận hay bỏ qua, hoặc chấp nhận tất cả; hủy được giữa chừng; chưa cấu hình AI (hoặc đang dùng Google Dịch) thì báo rõ. Lệnh mới: `proofread_text`, `proofread_chapter`, `cancel_proofread`.
+
+### Sửa
+- Bộ nhớ đệm âm thanh của trình phát giờ khóa theo băm cả đoạn (trước chỉ theo độ dài và 24 ký tự đầu) nên không phát nhầm bản cũ sau khi sửa chữ.
+
 ### Bảo mật
 - **Sidecar giọng đọc có xác thực**: app sinh token ngẫu nhiên 256 bit mỗi lần khởi động sidecar, truyền qua biến môi trường `BOOKUP_SIDECAR_TOKEN` (không nằm trong tham số dòng lệnh). Mọi yêu cầu phải có `Authorization: Bearer <token>` (so sánh hằng thời gian), sai hoặc thiếu trả 401; yêu cầu có header `Origin` (từ trang web trong trình duyệt) hoặc `Host` lạ (DNS rebinding) bị từ chối 403. Trước đây trang web bất kỳ có thể POST lên `127.0.0.1:<cổng>` để ép tải mô hình hoặc ghi file vào `voices/custom/`. Chế độ `--fake` cũng kiểm token; chạy `voice_server.py` bằng tay giờ phải đặt `BOOKUP_SIDECAR_TOKEN` (≥ 32 ký tự).
 - **Bật CSP** cho giao diện (trước đây tắt): chỉ nạp script/ảnh/âm thanh từ chính app, `bookup://` (bìa) và `blob:` (giọng đọc); chặn mọi kết nối mạng từ trang giao diện ngoài IPC. Đã kiểm trong app thật: thư viện và bìa, mở sách, nghe, cài đặt, sổ từ vựng, 6 giao diện ngụy trang và cửa sổ trang web đều không có vi phạm CSP.

@@ -27,6 +27,8 @@ macro_rules! lock_book {
     };
 }
 
+pub mod edit;
+
 #[derive(Debug, Clone)]
 pub struct Library {
     root: PathBuf,

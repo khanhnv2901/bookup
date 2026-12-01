@@ -348,6 +348,33 @@ impl Translator {
         }
     }
 
+    /// Chạy một lượt gọi LLM với system prompt riêng (soát lỗi dùng chung đường gọi, khóa API và CLI với việc dịch).
+    pub(crate) async fn run_with_system(&self, system: String, items: &[String]) -> Result<Vec<String>> {
+        let mut t = self.clone();
+        t.system_override = Some(system);
+        t.translate_raw(items).await
+    }
+
+    pub(crate) fn is_google(&self) -> bool {
+        matches!(self.provider, Provider::Google)
+    }
+
+    pub(crate) fn is_fake(&self) -> bool {
+        matches!(self.provider, Provider::Fake)
+    }
+
+    /// Bộ dịch giả cho test (không cần mạng).
+    #[cfg(test)]
+    pub(crate) fn fake() -> Self {
+        Self {
+            provider: Provider::Fake,
+            source: None,
+            target: "vi".into(),
+            client: reqwest::Client::new(),
+            system_override: None,
+        }
+    }
+
     /// Dịch vụ là LLM (hiểu được ngữ cảnh) chứ không phải Google Dịch.
     pub fn is_llm(&self) -> bool {
         !matches!(self.provider, Provider::Google | Provider::Fake)
@@ -616,7 +643,8 @@ pub async fn translate_chapter_stream(
         items.push((TITLE, ch.title.clone()));
     }
     for (i, p) in ch.paragraphs.iter().enumerate() {
-        if translation.chapters[chapter][i].is_none() {
+        // Đoạn chưa dịch, hoặc bản gốc đã được sửa sau khi dịch (bản dịch cũ): dịch (lại).
+        if translation.needs_translation(chapter, i) {
             items.push((i, p.clone()));
         }
     }
@@ -675,6 +703,7 @@ pub async fn translate_chapter_stream(
                                 delta.push((None, t));
                             } else {
                                 translation.chapters[chapter][*idx] = Some(t.clone());
+                                translation.clear_stale(chapter, *idx);
                                 delta.push((Some(*idx), t));
                             }
                         }
