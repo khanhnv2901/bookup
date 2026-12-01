@@ -388,6 +388,7 @@ details[open] > summary { margin-bottom: 6px; font-weight: 600; }
 .grid.is-list .card:hover { transform: none; }
 .grid.is-list .card > .cover { border-radius: var(--radius) 0 0 var(--radius); }
 .menu.up { top: auto; bottom: calc(100% + 6px); }
+.menu.left { right: auto; left: 0; }
 .grid.is-list .cover { width: 54px; flex: none; padding: 0; }
 .grid.is-list .cover .cfmt { display: none; }
 .grid.is-list .cover .mono { font-size: 20px; }

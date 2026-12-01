@@ -1,0 +1,53 @@
+# cargo-deny: quét lỗ hổng (RustSec), giấy phép và nguồn của phụ thuộc Rust. Chạy: `cargo deny check` (docs/TESTING.md).
+[graph]
+# Chỉ xét các nền tảng app phát hành; tránh báo phụ thuộc của nền tảng khác.
+targets = [
+  "x86_64-pc-windows-msvc",
+  "x86_64-apple-darwin",
+  "aarch64-apple-darwin",
+  "x86_64-unknown-linux-gnu",
+]
+
+[advisories]
+version = 2
+yanked = "deny"
+# Ngoại lệ có chủ đích — mỗi dòng ghi rõ vì sao an toàn và khi nào gỡ.
+ignore = [
+  # curve25519-dalek 4.1.3: lỗi chỉ ở backend AVX-512, chỉ bật khi biên dịch bằng nightly (`unstable_avx512`/cfg riêng).
+  # BookUp dựng bằng stable nên không dính; ed25519-dalek 2.x (kiểm chữ ký cập nhật) vẫn đòi curve25519-dalek ^4.
+  # Gỡ khi ed25519-dalek 3 ổn định.
+  { id = "RUSTSEC-2026-0620", reason = "chỉ backend AVX-512 trên nightly; BookUp dựng bằng stable" },
+  # chrono "unmaintained": chưa có bản thay thế an toàn để nâng; không phải lỗ hổng bảo mật. Gỡ khi có hướng thay thế.
+  { id = "RUSTSEC-2026-0543", reason = "chrono chỉ bị đánh dấu ngừng bảo trì, không có lỗ hổng; chưa có bản nâng an toàn" },
+]
+
+[licenses]
+version = 2
+confidence-threshold = 0.9
+allow = [
+  "MIT",
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "ISC",
+  "Zlib",
+  "MPL-2.0",
+  "Unicode-3.0",
+  "CC0-1.0",
+]
+# LAME (bộ mã hóa MP3, dùng để xuất sách nói) có giấy phép LGPL-3.0, KHÔNG nằm trong danh sách cho phép chung.
+# Hai crate dưới đây liên kết tĩnh LAME; xem mục "Giấy phép" trong PR/NOTICE trước khi phát hành bản mới.
+exceptions = [
+  { crate = "mp3lame-encoder", allow = ["LGPL-3.0"] },
+  { crate = "mp3lame-sys", allow = ["LGPL-3.0"] },
+]
+
+[bans]
+multiple-versions = "allow"   # cây Tauri kéo nhiều bản trùng; không chặn
+wildcards = "allow"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

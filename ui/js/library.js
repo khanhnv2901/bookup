@@ -390,10 +390,11 @@ function card(b) {
       const wasOpen = !menu.hidden;
       closeMenus();
       if (!wasOpen) {
-        menu.hidden = false; menu.classList.remove('up'); e.currentTarget.setAttribute('aria-expanded', 'true');
+        menu.hidden = false; menu.classList.remove('up', 'left'); e.currentTarget.setAttribute('aria-expanded', 'true');
         // sát mép dưới cửa sổ / khung cuộn: mở lên trên
         const r = menu.getBoundingClientRect(), body = document.querySelector('.lib-body'), lim = Math.min(window.innerHeight, body ? body.getBoundingClientRect().bottom : window.innerHeight);
         if (r.bottom > lim - 8) menu.classList.add('up');
+        if (r.left < 8) menu.classList.add('left');   // thẻ ở cột đầu: menu rộng hơn thẻ, canh theo mép trái để không tràn ra ngoài cửa sổ
       }
     } }, icon('more')), menu);
   menu.append(...[

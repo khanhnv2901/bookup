@@ -208,7 +208,7 @@ fn epub_export_reimports() {
     // mimetype phải đứng đầu và không nén.
     let mut z = zip::ZipArchive::new(std::fs::File::open(&p).unwrap()).unwrap();
     let first = z.by_index(0).unwrap();
-    assert_eq!(first.name(), "mimetype");
+    assert_eq!(first.name().unwrap(), "mimetype");
     assert_eq!(first.compression(), zip::CompressionMethod::Stored);
 }
 
