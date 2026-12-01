@@ -4,6 +4,7 @@ import { api, makeAudio } from './api.js';
 import { state, on, emit, originalLang, targetLang } from './state.js';
 import { h, icon, toastError, splitError, isTyping, debounce, copyText, $ } from './util.js';
 import { pausePlayback } from './player.js';
+import { aiWait } from './ai-wait.js';
 import { findEntry, applyEntry, sentenceAround, speak, stopSpeak } from './vocab-store.js';
 import { selectionParts, addHighlights, lastColor, swatchRow, noteEditor } from './reader-notes.js';
 
@@ -141,12 +142,13 @@ async function doTranslate() {
   if (!bubble) return;
   const b = bubble; const my = ++seq;
   const from = b.lang; const to = from === targetLang() ? originalLang() : targetLang();
-  const out = h('div', { class: 'sel-result', role: 'status', 'aria-live': 'polite' }, h('span', { class: 'spinner' }), ' Đang dịch…');
+  const call = api.translateText(b.text, from, to);
+  const out = h('div', { class: 'sel-result', role: 'status', 'aria-live': 'polite' }, aiWait('Đang dịch…', call));
   b.colors = null;
   b.body.replaceChildren(out);
   place();
   try {
-    const res = await api.translateText(b.text, from, to);
+    const res = await call;
     if (my !== seq || bubble !== b) return;
     b.result = String(res || '').trim();
     out.replaceChildren(h('div', { class: 'sel-src' }, b.text), h('div', { class: 'sel-out', lang: to }, b.result || '(trống)'),

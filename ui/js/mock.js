@@ -89,6 +89,17 @@ function seedMany(n) {
     if (st === 3 && i % 8 === 3) progress.set(id, { chapter: 0, paragraph: 0, updated_at: '', opened_at: at, mode: 'read' });
   }
 }
+// ?aidelay=ms: dịch nhanh / soát lỗi chậm như AI cài trên máy (test đồng hồ chờ).
+let AI_DELAY = 0;
+// AI cài trên máy chạy từng việc một (như cli_ai::RUN_LOCK): việc sau đợi việc trước xong.
+let cliChain = Promise.resolve();
+function aiWaitMock(ms) {
+  if (!String(settings.translator || '').endsWith('-cli')) return sleep(ms);
+  const p = cliChain.then(() => sleep(ms));
+  cliChain = p.catch(() => {});
+  return p;
+}
+try { AI_DELAY = Math.min(60000, Number(new URLSearchParams(globalThis.location?.search || '').get('aidelay') || 0)); } catch { /* bỏ qua */ }
 try { const n = Number(new URLSearchParams(globalThis.location?.search || '').get('books') || 0); if (n > 0) seedMany(Math.min(n, 1000)); } catch { /* bỏ qua */ }
 
 // Khóa API giả lập (backend thật giữ trong kho mật khẩu hệ điều hành; UI chỉ thấy trạng thái).
@@ -108,6 +119,7 @@ let settings = {
 };
 
 if (/mock=ai/.test(globalThis.location?.search || '')) settings.translator = 'claude';   // ?mock=ai: đã cấu hình AI (soát lỗi chạy được)
+if (/mock=agy/.test(globalThis.location?.search || '')) settings.translator = 'agy-cli';   // ?mock=agy: AI cài trên máy (chạy từng việc một)
 
 // Giả lập VieNeu: bắt đầu ở trạng thái "chưa cài" để xem được luồng cài đặt.
 const vi = (id, label, custom = false) => ({ id: `vieneu:${id}`, label, custom, engine: 'vieneu', lang: 'vi', gender: '', grade: '' });
@@ -547,7 +559,7 @@ export async function invoke(cmd, args = {}) {
       t.stale = (t.stale || []).filter(([c, p]) => !(c === args.chapter && p === args.paragraph));
       return t.chapters[args.chapter][args.paragraph];
     }
-    case 'proofread_text': { needAi(); proofCancel = false; await sleep(400); return mockFixes(String(args.text || '')); }
+    case 'proofread_text': { needAi(); proofCancel = false; await aiWaitMock(AI_DELAY || 400); return mockFixes(String(args.text || '')); }
     case 'proofread_chapter': {
       needAi();
       const L = parseLayer(args.layer); const b = books.get(args.id);
@@ -614,7 +626,7 @@ export async function invoke(cmd, args = {}) {
       return null;
     }
     case 'cancel_translation': cancelTr = true; return null;
-    case 'translate_text': await sleep(500); return String(args.text || '').length > 40 || !args.text ? '(Bản dịch thử) Xin chào, đây là câu dịch mẫu.' : `(Bản dịch thử) ${args.text}`;
+    case 'translate_text': await aiWaitMock(AI_DELAY || 500); return String(args.text || '').length > 40 || !args.text ? '(Bản dịch thử) Xin chào, đây là câu dịch mẫu.' : `(Bản dịch thử) ${args.text}`;
     case 'tts_speak': {
       // Chưa cài VieNeu: bản thật rơi về giọng Windows; mock bắt chước bằng speechSynthesis.
       const lang = args.lang || 'vi';

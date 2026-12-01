@@ -225,7 +225,10 @@ function build(body, inner, s, ocr, voices) {
         }
         tryOut.textContent = 'Đang dịch câu mẫu…';
         await api.saveSettings(s); state.settings = s;
-        const r = await api.translateText('The light is lit at dusk, whatever you think of the sea.');
+        const call = api.translateText('The light is lit at dusk, whatever you think of the sea.');
+        const { aiWait } = await import('./ai-wait.js');
+        tryOut.replaceChildren(aiWait('Đang dịch câu mẫu…', call));
+        const r = await call;
         tryOut.className = 'result ok'; tryOut.textContent = `Kết quả: ${r}`;
       } catch (e) { tryOut.className = 'result err'; tryOut.textContent = splitError(e).human; }
       finally { tryBtn.disabled = false; }

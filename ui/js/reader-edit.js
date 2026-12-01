@@ -4,6 +4,7 @@ import { api } from './api.js';
 import { state, emit, on, chapterOriginal, chapterTranslated, originalLang, targetLang, langVi } from './state.js';
 import { h, icon, toast, toastError, openModal, $ } from './util.js';
 import { layerOf, setParaText } from './reader-notes.js';
+import { aiWait } from './ai-wait.js';
 
 let editing = null;        // { p, box, ta, layer, ci, pi, start, lang, review, aiToken }
 let retransBusy = new Set();
@@ -156,7 +157,7 @@ function paintActions() {
     h('span', { class: 'grow' }),
     e?.previous != null ? h('button', { class: 'btn btn-sm btn-ghost', type: 'button', id: 'edit-undo', title: 'Quay về nội dung ngay trước lần sửa gần nhất', onclick: undoEdit }, 'Hoàn tác lần sửa gần nhất') : null,
     e ? h('button', { class: 'btn btn-sm btn-ghost', type: 'button', id: 'edit-restore', title: 'Quay về nội dung ban đầu của sách', onclick: restoreEdit }, 'Khôi phục bản gốc') : null);
-  if (busy) acts.append(h('span', { class: 'spinner', role: 'status', 'aria-label': 'Đang soát lỗi' }));
+  if (busy) acts.append(h('span', { class: 'edit-ai-wait', role: 'status' }, aiWait('Đang soát lỗi…', editing.aiCall)));
   const hadFocus = old?.contains(document.activeElement);
   if (old) old.replaceWith(acts); else box.querySelector('.edit-hint').after(acts);
   if (hadFocus && !acts.contains(document.activeElement)) (acts.querySelector('#edit-ai-cancel') || acts.querySelector('#edit-ai') || editing.ta).focus();
@@ -264,9 +265,10 @@ async function runAi() {
   const e = editing; const token = ++e.aiToken;
   const text = e.ta.value;
   if (!text.trim()) { toast('Đoạn đang trống, không có gì để soát.', { kind: 'info' }); return; }
+  e.aiCall = api.proofreadText(state.book.id, e.layer, text);
   e.ai = true; e.box.querySelector('.ai-review')?.remove(); e.review = null; paintActions();
   try {
-    const fixes = await api.proofreadText(state.book.id, e.layer, text);
+    const fixes = await e.aiCall;
     if (editing !== e || e.aiToken !== token) return;
     showReview(fixes, text);
   } catch (err) {
@@ -344,7 +346,7 @@ export function openProofreadChapter() {
   let layer = state.mode === 'translated' && hasTr ? `trans:${targetLang()}` : 'orig';
   let report = null;          // kết quả (ProofreadReport) khi đã có
   let picked = new Map();     // `${paragraph}|${n}` → true
-  let running = false; let runToken = 0; let prog = { done: 0, total: 0 };
+  let running = false; let runToken = 0; let prog = { done: 0, total: 0 }; let runCall = null;
   let unsub = null;
   const modal = openModal({
     title: `Soát lỗi chương ${ci + 1} bằng AI`, size: 'lg', cls: 'modal-proof', closable: true,
@@ -361,7 +363,9 @@ export function openProofreadChapter() {
     unsub?.(); unsub = await api.onProofreadProgress((p) => { if (p.bookId === id && p.chapter === ci && token === runToken) { prog = { done: p.done, total: p.total }; paintProg(); } });
     paint();
     try {
-      const r = await api.proofreadChapter(id, layer, ci);
+      runCall = api.proofreadChapter(id, layer, ci);
+      paintProg();
+      const r = await runCall;
       if (token !== runToken) return;
       report = r;
     } catch (e) {
@@ -442,7 +446,9 @@ export function openProofreadChapter() {
     if (!bar || !txt) return;
     const pct = prog.total ? Math.round((prog.done / prog.total) * 100) : 0;
     bar.firstChild.style.width = pct + '%'; bar.setAttribute('aria-valuenow', String(pct));
-    txt.textContent = prog.total ? `Đã soát ${prog.done}/${prog.total} đoạn…` : 'Đang gửi cho AI…';
+    if (prog.done || !runCall) { txt.textContent = prog.total ? `Đã soát ${prog.done}/${prog.total} đoạn…` : 'Đang gửi cho AI…'; return; }
+    // Chưa xong đoạn nào: hiện số giây đã chờ (AI cài trên máy có thể mất cả phút cho lô đầu).
+    if (!txt.querySelector('.ai-wait')) txt.replaceChildren(aiWait(prog.total ? `Đang soát ${prog.total} đoạn…` : 'Đang gửi cho AI…', runCall, { spinner: false }));
   }
   function paintFoot() {
     const btn = [...modal.el.querySelectorAll('.modal-actions .btn-primary')][0];

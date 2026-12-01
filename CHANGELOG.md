@@ -6,6 +6,7 @@ Ghi chú của mục khớp với phiên bản được dùng làm nội dung Re
 ## [Chưa phát hành]
 
 ### Thay đổi
+- **Chờ AI không còn "xoay mãi" không rõ lý do**: dịch nhanh đoạn bôi đen, soát lỗi bằng AI (một đoạn và cả chương), nút "Thử dịch" và bảng dịch chương giờ hiện số giây đã chờ. Khi dùng AI cài trên máy (Antigravity, Claude CLI, Gemini CLI) có thêm gợi ý thời gian thường mất, và nếu việc vừa bấm phải đợi việc trước (AI cài trên máy chạy từng việc một) thì báo "Đang chờ việc trước xong".
 - **Ngụy trang mặc định không còn tự chuyển toàn màn hình**: skin hiện trong cửa sổ thường (ẩn nút giả ở góc, tên cửa sổ là tên tệp giả). Muốn như cũ thì bật "Toàn màn hình khi ngụy trang" trong Cài đặt › Ngụy trang; ai đã tự bật/tắt tùy chọn này thì giữ nguyên lựa chọn.
 
 ## [0.1.4]

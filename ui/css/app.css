@@ -410,3 +410,7 @@ body.disguised .import-mini { display: none; }
   .lib-search { flex-basis: 100%; max-width: none; }
   .chips { flex-basis: 0; flex-grow: 1; }
 }
+
+/* Chờ AI: vòng xoay + số giây đã chờ (+ "đang chờ việc trước xong" khi dùng AI cài trên máy) */
+.ai-wait { display: inline-flex; align-items: center; gap: 8px; }
+.edit-ai-wait { color: var(--ink2); font-size: 12.5px; }

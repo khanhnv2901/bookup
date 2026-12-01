@@ -207,6 +207,24 @@ test.describe('Soát lỗi bằng AI', () => {
     await expect(page.locator('.ai-none')).toContainText('không thấy lỗi nào');
   });
 
+  test('AI cài trên máy: soát lỗi hiện số giây đã chờ; dịch bấm sau báo đang chờ việc trước xong', async ({ page }) => {
+    await openReader(page, { query: '&mock=agy&aidelay=4000' });
+    await openEditor(page);
+    await ta(page).fill('teh recieve');
+    await page.locator('#edit-ai').click();
+    const wait = page.locator('.edit-ai-wait');
+    await expect(wait).toContainText('Đang soát lỗi…');
+    await expect(wait).toContainText(/\d+ giây/);
+    // Bôi đen đoạn khác rồi Dịch trong lúc soát lỗi còn chạy: phải xếp hàng.
+    await selectText(page, 1, 0, 12);
+    await page.locator('.sel-bubble').getByRole('button', { name: 'Dịch', exact: true }).click();
+    await expect(page.locator('.sel-result')).toContainText('Đang chờ việc trước xong (Antigravity chạy từng việc một)');
+    // Soát lỗi xong → lượt dịch thành "đang làm", có gợi ý thời gian của Antigravity.
+    await expect(page.locator('.ai-review')).toBeVisible({ timeout: 8000 });
+    await expect(page.locator('.sel-result')).toContainText(/Đang dịch… \d+ giây · Antigravity thường mất 30–90 giây/, { timeout: 4000 });
+    await expect(page.locator('.sel-out')).toBeVisible({ timeout: 8000 });
+  });
+
   test('đoạn: hủy giữa chừng thì không hiện kết quả', async ({ page }) => {
     await openReader(page, { query: '&mock=ai' });
     await openEditor(page);

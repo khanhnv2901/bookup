@@ -12,6 +12,7 @@ import { setupSelection, hideBubble, isBubbleOpen } from './reader-select.js';
 import { setVocabUnderline } from './vocab-store.js';
 import { setupNotes, notesPanel, noteCount, setParaText } from './reader-notes.js';
 import { setupEdit, isEditing, editGuard, closeEdit, openProofreadChapter } from './reader-edit.js';
+import { cliName, elapsedSince, trackAi } from './ai-wait.js';
 import { openSearch, closeSearch, isSearchOpen, resetSearch, searchStep, clearSearchMarks } from './reader-search.js';
 
 let host = null;
@@ -277,9 +278,13 @@ function transStats() {
   return { done, total, pct: total ? Math.round((done / total) * 100) : 0 };
 }
 
+let trStart = 0;
+const trSince = () => trStart || (trStart = Date.now());
+
 function syncTrans() {
   if (!T.trPop || !state.book) return;
   const busy = busyTranslating();
+  if (!busy) trStart = 0;
   const tl = langVi(targetLang());
   const { done, total, pct } = transStats();
   const tr = state.translating && state.translating.bookId === state.book.id ? state.translating : null;
@@ -299,7 +304,9 @@ function syncTrans() {
       h('span', null, `Đã dịch ${pct}% (${done}/${total} đoạn) sang ${tl}`)),
     busy ? h('div', { class: 'pop-busy', role: 'status' },
       h('span', { class: 'spinner' }),
-      h('span', { class: 'grow' }, `${what}${tr?.total ? ` ${bpct}%` : '…'}${tr?.message ? ' · ' + tr.message : ''}`),
+      h('span', { class: 'grow' }, `${what}${tr?.total ? ` ${bpct}%` : '…'}${tr?.message ? ' · ' + tr.message : ''}`,
+        // AI cài trên máy: lô đầu có thể mất cả phút mà chưa có đoạn nào xong → hiện số giây đã chờ.
+        cliName() && !tr?.done ? h('span', { class: 'tr-wait' }, ' · ', elapsedSince(trSince(), 'đã chờ')) : null),
       h('button', { class: 'btn btn-sm', type: 'button', id: 'rd-cancel-tr', onclick: () => api.cancelTranslation().catch((e) => toastError('Không hủy được', e)) }, icon('stop', 13), 'Hủy')) : null].filter(Boolean));
   if (hadFocus && !T.trPop.contains(document.activeElement)) (T.trPop.querySelector('#rd-cancel-tr') || T.trBtn).focus();
   const label = busy ? (tr?.total ? `Dịch ${bpct}%` : 'Đang dịch') : 'Dịch';
@@ -570,7 +577,9 @@ export async function translateCurrent(opts = {}) {
   });
   try {
     const lang = targetLang();
-    const t = await api.translateChapter(id, ci, lang);
+    const call = api.translateChapter(id, ci, lang);
+    trackAi(call);   // dịch nhanh / soát lỗi bấm sau sẽ hiện "đang chờ việc trước xong" (CLI chạy từng việc một)
+    const t = await call;
     if (state.book?.id === id && state.target === lang) {
       state.translation = t;
       if (thenMode) { toast(`Đã dịch xong chương ${ci + 1}.`, { kind: 'ok' }); setMode(thenMode); }
