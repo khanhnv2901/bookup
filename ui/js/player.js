@@ -73,7 +73,13 @@ function playerLangs() {
 const isRunning = (lang) => (lang === 'en' ? engine.kokoroRunning : engine.running);
 
 /** Hộp thoại gợi ý tải thành phần giọng đúng lúc; trả true nếu đã tải xong (hoặc đã đổi sang giọng hệ thống). */
-async function offerComponent(id, lang) {
+// Cùng lúc có thể có hai nơi cần cùng một thành phần (khởi động giọng + phát đoạn): dùng chung một hộp hỏi, tránh hiện hai hộp xếp chồng.
+const offers = new Map();
+function offerComponent(id, lang) {
+  if (!offers.has(id)) offers.set(id, offerComponentOnce(id, lang).finally(() => offers.delete(id)));
+  return offers.get(id);
+}
+async function offerComponentOnce(id, lang) {
   const isK = id === KOKORO_ID;
   const r = await installDialog(id, {
     intro: isK
