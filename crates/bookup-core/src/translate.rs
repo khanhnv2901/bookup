@@ -654,7 +654,7 @@ pub async fn translate_chapter_stream(
     // Ghi kiểu đọc–gộp–ghi: chỉ các đoạn vừa dịch xong được đưa vào file hiện có trên đĩa, nên việc người dùng sửa tay,
     // sửa bản gốc (dấu "cũ"), hoàn tác hay dịch lại một đoạn trong lúc đang dịch không bị lần ghi này đè mất.
     let lang = translation.lang.clone();
-    let save = |items: Vec<(Option<usize>, String, String)>| {
+    let save = |items: Vec<crate::library::edit::MergeItem>| {
         let (lib, id, lang) = (library.clone(), book.id.clone(), lang.clone());
         async move {
             tokio::task::spawn_blocking(move || lib.save_translation_merge(&id, &lang, chapter, &items))
@@ -662,7 +662,7 @@ pub async fn translate_chapter_stream(
                 .map_err(|e| anyhow!("luồng ghi bản dịch bị lỗi: {e}"))?
         }
     };
-    let mut pending: Vec<(Option<usize>, String, String)> = Vec::new();
+    let mut pending: Vec<crate::library::edit::MergeItem> = Vec::new();
     let mut last_save = std::time::Instant::now();
     let batches = translator.make_batches(items);
     let width = translator.concurrency();
@@ -703,12 +703,22 @@ pub async fn translate_chapter_stream(
                         for ((idx, src), t) in batch.iter().zip(out) {
                             if *idx == TITLE {
                                 translation.chapter_titles[chapter] = Some(t.clone());
-                                pending.push((None, t.clone(), src.clone()));
+                                pending.push(crate::library::edit::MergeItem {
+                                    paragraph: None,
+                                    text: t.clone(),
+                                    source: src.clone(),
+                                    seen: None,
+                                });
                                 delta.push((None, t));
                             } else {
-                                translation.chapters[chapter][*idx] = Some(t.clone());
+                                let seen = translation.chapters[chapter][*idx].replace(t.clone());
                                 translation.clear_stale(chapter, *idx);
-                                pending.push((Some(*idx), t.clone(), src.clone()));
+                                pending.push(crate::library::edit::MergeItem {
+                                    paragraph: Some(*idx),
+                                    text: t.clone(),
+                                    source: src.clone(),
+                                    seen,
+                                });
                                 delta.push((Some(*idx), t));
                             }
                         }

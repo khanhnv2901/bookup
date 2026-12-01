@@ -22,6 +22,19 @@ pub enum EditOp {
     Restore,
 }
 
+/// Một đoạn / tiêu đề vừa được tác vụ dịch dịch xong, để gộp vào file bản dịch (xem `save_translation_merge`).
+#[derive(Debug, Clone)]
+pub struct MergeItem {
+    /// `None` = tiêu đề chương.
+    pub paragraph: Option<usize>,
+    /// Bản dịch mới.
+    pub text: String,
+    /// Chữ gốc đã gửi đi dịch.
+    pub source: String,
+    /// Bản dịch của đoạn lúc tác vụ bắt đầu (`None` = chưa dịch); trên đĩa khác đi nghĩa là người dùng đã đụng tới.
+    pub seen: Option<String>,
+}
+
 /// Lớp văn bản của một đoạn: bản gốc hoặc bản dịch sang `lang`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Layer {
@@ -112,55 +125,56 @@ impl Library {
         Ok(())
     }
 
-    /// Ghi các đoạn vừa dịch xong của một chương vào bản dịch **hiện có trên đĩa** (đọc–gộp–ghi dưới khóa sách).
-    /// `items`: `(Some(đoạn) | None = tiêu đề chương, bản dịch, chữ gốc đã gửi đi dịch)`.
-    /// - Đoạn đã có bản dịch mới hơn (không còn thiếu và không cũ: người dùng sửa tay / dịch lại giữa chừng) → không ghi đè.
-    /// - Đoạn đã có lịch sử sửa tay của lớp dịch → không ghi đè.
+    /// Ghi các đoạn vừa dịch xong của một chương vào bản dịch **hiện có trên đĩa** (đọc–gộp–ghi dưới khóa sách;
+    /// sách và bản dịch đều được đọc trong khóa nên không lệch với một lần sửa xen vào).
+    /// - Đoạn mà bản dịch trên đĩa đã khác bản lúc tác vụ bắt đầu ([`MergeItem::seen`]: người dùng sửa tay, dịch lại hoặc
+    ///   điền tay *sau* đó) → không ghi đè. Đoạn từng được sửa tay *trước* khi tác vụ bắt đầu thì vẫn được dịch lại
+    ///   (lịch sử sửa tay của đoạn đó bị bỏ vì chữ đã thay mới).
     /// - Chữ gốc hiện tại khác chữ đã gửi đi (bị sửa trong lúc dịch) → vẫn lưu bản dịch nhưng giữ/đặt dấu "cũ".
-    pub fn save_translation_merge(
-        &self,
-        id: &str,
-        lang: &str,
-        chapter: usize,
-        items: &[(Option<usize>, String, String)],
-    ) -> Result<()> {
+    pub fn save_translation_merge(&self, id: &str, lang: &str, chapter: usize, items: &[MergeItem]) -> Result<()> {
         validate_id(id)?;
         let Layer::Trans(lang) = Layer::parse(&format!("trans:{lang}"))? else { unreachable!() };
-        let book = self.load_book(id)?;
         {
             lock_book!(self, id);
+            let book = self.load_book(id)?;
             let mut t = self.load_translation(&book, &lang);
-            let edits = self.load_edits(id);
+            let mut edits = self.load_edits(id);
             let layer = Layer::Trans(lang.clone()).as_str();
-            for (idx, text, src) in items {
-                match idx {
+            let mut edits_changed = false;
+            for it in items {
+                match it.paragraph {
                     None => {
                         if let Some(slot) = t.chapter_titles.get_mut(chapter) {
                             if slot.is_none() {
-                                *slot = Some(text.clone());
+                                *slot = Some(it.text.clone());
                             }
                         }
                     }
                     Some(pi) => {
-                        let pi = *pi;
-                        if !t.needs_translation(chapter, pi)
-                            || edits.iter().any(|e| e.layer == layer && e.chapter == chapter && e.paragraph == pi)
-                        {
-                            continue;
+                        let Some(slot) = t.chapters.get(chapter).and_then(|c| c.get(pi)) else { continue };
+                        if *slot != it.seen {
+                            continue; // đổi sau khi tác vụ bắt đầu: giữ bản của người dùng
                         }
                         let Some(cur) = book.chapters.get(chapter).and_then(|c| c.paragraphs.get(pi)) else { continue };
-                        t.chapters[chapter][pi] = Some(text.clone());
-                        if cur == src {
+                        t.chapters[chapter][pi] = Some(it.text.clone());
+                        if *cur == it.source {
                             t.clear_stale(chapter, pi);
                         } else {
                             t.mark_stale(chapter, pi);
                         }
+                        let n = edits.len();
+                        edits.retain(|e| !(e.layer == layer && e.chapter == chapter && e.paragraph == pi));
+                        edits_changed |= edits.len() != n;
                     }
                 }
             }
             write_json(&self.book_dir(id).join(format!("translation.{lang}.json")), &t)?;
+            if edits_changed {
+                self.write_edits(id, &edits)?;
+            }
         }
-        self.write_index(&self.build_index(&book));
+        // Chỉ mục dựng từ sách mới đọc lại sau khi nhả khóa.
+        self.write_index(&self.build_index(&self.load_book(id)?));
         Ok(())
     }
 
@@ -609,15 +623,20 @@ mod tests {
         lib.edit_paragraph("b1", "trans:vi", 0, 0, "Đoạn 0 sửa tay").unwrap();
         lib.edit_paragraph("b1", "orig", 0, 0, "I receive the letter today.").unwrap();
 
-        // Tác vụ lưu lô của nó.
+        // Tác vụ lưu lô của nó (lúc bắt đầu đoạn 0 chưa dịch, đoạn 1 có bản cũ).
         lib.save_translation_merge(
             "b1",
             "vi",
             0,
             &[
-                (None, "Chương một".into(), "One".into()),
-                (Some(0), "Dịch máy 0".into(), src0),
-                (Some(1), "Dịch máy 1".into(), src1),
+                MergeItem { paragraph: None, text: "Chương một".into(), source: "One".into(), seen: None },
+                MergeItem { paragraph: Some(0), text: "Dịch máy 0".into(), source: src0, seen: None },
+                MergeItem {
+                    paragraph: Some(1),
+                    text: "Dịch máy 1".into(),
+                    source: src1,
+                    seen: Some("Bản dịch cũ đoạn 1".into()),
+                },
             ],
         )
         .unwrap();
@@ -637,14 +656,66 @@ mod tests {
         lib.save_translation("b1", &t2).unwrap();
         lib.edit_paragraph("b1", "orig", 1, 0, "Another chapter edited twice.").unwrap();
         assert!(lib.load_translation(&book, "en").is_stale(1, 0));
-        lib.save_translation_merge("b1", "en", 1, &[(Some(0), "new".into(), "Another chapter.".into())]).unwrap();
+        lib.save_translation_merge(
+            "b1",
+            "en",
+            1,
+            &[MergeItem { paragraph: Some(0), text: "new".into(), source: "Another chapter.".into(), seen: Some("old".into()) }],
+        )
+        .unwrap();
         let en = lib.load_translation(&book, "en");
         assert_eq!(en.chapters[1][0].as_deref(), Some("new"));
         assert!(en.is_stale(1, 0), "chữ gốc đã đổi sau khi gửi đi: dấu cũ phải còn");
-        lib.save_translation_merge("b1", "en", 1, &[(Some(0), "newest".into(), "Another chapter edited twice.".into())]).unwrap();
+        lib.save_translation_merge(
+            "b1",
+            "en",
+            1,
+            &[MergeItem {
+                paragraph: Some(0),
+                text: "newest".into(),
+                source: "Another chapter edited twice.".into(),
+                seen: Some("new".into()),
+            }],
+        )
+        .unwrap();
         let en = lib.load_translation(&book, "en");
         assert_eq!(en.chapters[1][0].as_deref(), Some("newest"));
         assert!(!en.is_stale(1, 0), "khớp chữ gốc hiện tại thì bỏ dấu cũ");
+    }
+
+    #[test]
+    fn dich_lai_doan_tung_sua_tay_van_ghi_duoc_nhung_sua_tay_sau_khi_bat_dau_thi_khong() {
+        let (_d, lib, book) = lib_with_book();
+        let src = book.chapters[0].paragraphs[0].clone();
+        let mut t = Translation::empty_for(&book, "vi");
+        t.chapters[0][0] = Some("Bản dịch máy".into());
+        lib.save_translation("b1", &t).unwrap();
+        // Sửa tay bản dịch, rồi sửa bản gốc → đoạn cũ; sau đó người dùng bấm "Dịch chương này".
+        lib.edit_paragraph("b1", "trans:vi", 0, 0, "Bản dịch sửa tay").unwrap();
+        lib.edit_paragraph("b1", "orig", 0, 0, "I receive the letter today.").unwrap();
+        assert!(lib.load_translation(&book, "vi").is_stale(0, 0));
+        let seen = Some("Bản dịch sửa tay".to_string());
+        let item = |text: &str, seen: Option<String>| MergeItem {
+            paragraph: Some(0),
+            text: text.into(),
+            source: "I receive the letter today.".into(),
+            seen,
+        };
+        lib.save_translation_merge("b1", "vi", 0, &[item("Dịch lại mới", seen.clone())]).unwrap();
+        let t = lib.load_translation(&book, "vi");
+        assert_eq!(t.chapters[0][0].as_deref(), Some("Dịch lại mới"), "phải dịch lại được dù từng sửa tay");
+        assert!(!t.is_stale(0, 0), "hết cũ");
+        assert!(lib.load_edits("b1").iter().all(|e| e.layer != "trans:vi"), "lịch sử sửa tay cũ của đoạn bị bỏ");
+
+        // Lần này người dùng sửa tay SAU khi tác vụ bắt đầu (seen là bản trước đó) → không ghi đè.
+        lib.edit_paragraph("b1", "trans:vi", 0, 0, "Sửa tay lúc đang dịch").unwrap();
+        lib.edit_paragraph("b1", "orig", 0, 0, "I receive a letter today.").unwrap();
+        lib.save_translation_merge("b1", "vi", 0, &[item("Dịch máy muộn", Some("Dịch lại mới".into()))]).unwrap();
+        let t = lib.load_translation(&book, "vi");
+        assert_eq!(t.chapters[0][0].as_deref(), Some("Sửa tay lúc đang dịch"));
+        assert!(t.is_stale(0, 0), "dấu cũ do sửa gốc vẫn còn");
+        assert_eq!(lib.load_edits("b1").iter().filter(|e| e.layer == "trans:vi").count(), 1);
+        let _ = src;
     }
 
     #[test]
