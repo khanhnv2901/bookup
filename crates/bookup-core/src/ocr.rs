@@ -376,9 +376,7 @@ impl Ocr {
     /// Số trang nên OCR cùng lúc: chỉ Tesseract (tiến trình riêng) chạy song song an toàn.
     pub fn parallelism(&self) -> usize {
         match &self.engine {
-            Engine::Tesseract { .. } => {
-                std::thread::available_parallelism().map_or(2, |n| n.get() / 2).clamp(1, 3)
-            }
+            Engine::Tesseract { .. } => std::thread::available_parallelism().map_or(2, |n| n.get() / 2).clamp(1, 3),
             _ => 1,
         }
     }

@@ -406,7 +406,8 @@ fn import_cancel_bails_without_side_effects() {
     // cờ không đặt thì nhập bình thường
     assert!(import_file_cancellable(&txt, &OcrSettings::default(), NOOP, &AtomicBool::new(false)).is_ok());
     // lỗi thường không bị nhầm là hủy
-    let e = import_file_cancellable(&dir.path().join("khong-co.txt"), &OcrSettings::default(), NOOP, &AtomicBool::new(false)).unwrap_err();
+    let e = import_file_cancellable(&dir.path().join("khong-co.txt"), &OcrSettings::default(), NOOP, &AtomicBool::new(false))
+        .unwrap_err();
     assert!(!is_cancelled(&e));
 }
 
@@ -435,7 +436,11 @@ fn annotations_upsert_edit_delete_and_markdown() {
     assert_eq!(a1.id.len(), 12);
     assert!(!a1.created_at.is_empty() && a1.layer == "orig");
     let v = lib.load_annotations(&book.id);
-    assert_eq!(v.iter().map(|a| a.id.clone()).collect::<Vec<_>>(), vec![a0.id.clone(), a1.id.clone(), a2.id.clone()], "sắp theo chương, đoạn, vị trí");
+    assert_eq!(
+        v.iter().map(|a| a.id.clone()).collect::<Vec<_>>(),
+        vec![a0.id.clone(), a1.id.clone(), a2.id.clone()],
+        "sắp theo chương, đoạn, vị trí"
+    );
     // Sửa giữ created_at.
     let mut edit = a1.clone();
     edit.color = "pink".into();

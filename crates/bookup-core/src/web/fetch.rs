@@ -378,9 +378,8 @@ pub fn check_public_url_blocking(url: &Url) -> Result<(), WebError> {
     let Some((h, port)) = screen_url(url, false)? else {
         return Ok(());
     };
-    let addrs = (h.as_str(), port)
-        .to_socket_addrs()
-        .map_err(|e| WebError::Network(format!("không phân giải được tên miền ({e})")))?;
+    let addrs =
+        (h.as_str(), port).to_socket_addrs().map_err(|e| WebError::Network(format!("không phân giải được tên miền ({e})")))?;
     screen_addrs(addrs.map(|a| a.ip()))
 }
 

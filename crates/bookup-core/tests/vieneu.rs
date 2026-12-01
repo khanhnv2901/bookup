@@ -101,7 +101,8 @@ async fn sidecar_gia_tong_hop_va_xuat_chuong() {
         }
         tokio::time::sleep(std::time::Duration::from_millis(200)).await;
     }
-    let pcm_len = if up { svc2.synthesize_pcm("thử external", "Hải Đăng", 1.0).await.map(|r| r.0.len()).unwrap_or(0) } else { 0 };
+    let pcm_len =
+        if up { svc2.synthesize_pcm("thử external", "Hải Đăng", 1.0).await.map(|r| r.0.len()).unwrap_or(0) } else { 0 };
     std::env::remove_var("BOOKUP_VIENEU_API_KEY");
     let _ = ext_srv.kill();
     let _ = ext_srv.wait();
