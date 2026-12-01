@@ -821,7 +821,11 @@ pub fn list_annotations(state: State<'_, AppState>, id: String) -> Vec<bookup_co
 
 /// Thêm (id rỗng) hoặc sửa một tô sáng / ghi chú; trả bản đã lưu.
 #[tauri::command]
-pub fn save_annotation(state: State<'_, AppState>, id: String, annotation: bookup_core::model::Annotation) -> Res<bookup_core::model::Annotation> {
+pub fn save_annotation(
+    state: State<'_, AppState>,
+    id: String,
+    annotation: bookup_core::model::Annotation,
+) -> Res<bookup_core::model::Annotation> {
     state.library.upsert_annotation(&id, annotation).map_err(aerr)
 }
 
@@ -866,7 +870,12 @@ fn resolve_lang(state: &AppState, book: &Book, lang: Option<String>) -> String {
 }
 
 /// Bộ dịch cho chiều (ngôn ngữ sách → `target`). Từ chối dịch sang chính ngôn ngữ của sách.
-fn translator_for(http: &bookup_core::translate::HttpClient, settings: &Settings, book: &Book, target: &str) -> Result<Translator, String> {
+fn translator_for(
+    http: &bookup_core::translate::HttpClient,
+    settings: &Settings,
+    book: &Book,
+    target: &str,
+) -> Result<Translator, String> {
     let book_lang = book.detect_language();
     if book_lang.as_deref() == Some(target) {
         return Err(format!("Sách này đã là tiếng {}; hãy chọn ngôn ngữ đích khác.", translate::language_name(target)));
@@ -1060,7 +1069,9 @@ pub async fn translate_text(
     lang: Option<String>,
 ) -> Res<String> {
     let target = lang.map(|l| bookup_core::text::lang_base(&l)).filter(|l| !l.is_empty()).unwrap_or_else(|| "vi".into());
-    let translator = Translator::from_settings_with(&state.settings(), state.http.clone()).map_err(aerr)?.with_langs(source.as_deref(), &target);
+    let translator = Translator::from_settings_with(&state.settings(), state.http.clone())
+        .map_err(aerr)?
+        .with_langs(source.as_deref(), &target);
     let out = translator.translate_batch(&[text]).await.map_err(aerr)?;
     out.into_iter().next().ok_or_else(|| "không nhận được bản dịch".to_string())
 }
@@ -1068,7 +1079,12 @@ pub async fn translate_text(
 // ---------- sách nói ----------
 
 #[tauri::command]
-pub async fn tts_speak(state: State<'_, AppState>, text: String, voice: Option<String>, lang: Option<String>) -> Res<tauri::ipc::Response> {
+pub async fn tts_speak(
+    state: State<'_, AppState>,
+    text: String,
+    voice: Option<String>,
+    lang: Option<String>,
+) -> Res<tauri::ipc::Response> {
     let settings = state.settings();
     let audio =
         tts::synthesize(&settings, &state.vieneu, &text, voice.as_deref().unwrap_or(""), lang.as_deref()).await.map_err(aerr)?;
@@ -1316,24 +1332,29 @@ pub fn set_window_fullscreen(window: WebviewWindow, on: bool) -> Res<bool> {
 #[tauri::command]
 pub fn set_window_disguise_icon(app: AppHandle, window: WebviewWindow, on: bool) -> Res<()> {
     if on {
+        static RGBA: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
         const N: u32 = 32;
-        let mut rgba = Vec::with_capacity((N * N * 4) as usize);
-        for y in 0..N {
-            for x in 0..N {
-                let in_page = (7..25).contains(&x) && (4..28).contains(&y);
-                let fold = x >= 19 && y <= 10 && (x - 19) + (10 - y) >= 6; // góc gập
-                let line = in_page && (14..24).contains(&y) && (y % 4 == 2) && (10..22).contains(&x);
-                let px: [u8; 4] = if !in_page || fold {
-                    [0, 0, 0, 0]
-                } else if line {
-                    [150, 156, 166, 255]
-                } else {
-                    [226, 229, 234, 255]
-                };
-                rgba.extend_from_slice(&px);
+        // Dựng một lần, các lần đổi giao diện sau dùng lại.
+        let rgba = RGBA.get_or_init(|| {
+            let mut rgba = Vec::with_capacity((N * N * 4) as usize);
+            for y in 0..N {
+                for x in 0..N {
+                    let in_page = (7..25).contains(&x) && (4..28).contains(&y);
+                    let fold = x >= 19 && y <= 10 && (x - 19) + (10 - y) >= 6; // góc gập
+                    let line = in_page && (14..24).contains(&y) && (y % 4 == 2) && (10..22).contains(&x);
+                    let px: [u8; 4] = if !in_page || fold {
+                        [0, 0, 0, 0]
+                    } else if line {
+                        [150, 156, 166, 255]
+                    } else {
+                        [226, 229, 234, 255]
+                    };
+                    rgba.extend_from_slice(&px);
+                }
             }
-        }
-        window.set_icon(tauri::image::Image::new_owned(rgba, N, N)).map_err(|e| format!("{e:#}"))
+            rgba
+        });
+        window.set_icon(tauri::image::Image::new_owned(rgba.clone(), N, N)).map_err(|e| format!("{e:#}"))
     } else if let Some(icon) = app.default_window_icon() {
         window.set_icon(icon.clone()).map_err(|e| format!("{e:#}"))
     } else {

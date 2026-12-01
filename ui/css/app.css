@@ -170,6 +170,8 @@ a { color: var(--accent); }
 .read-col h1 small { display: block; font-size: .5em; font-family: var(--font-ui); color: var(--ink2); letter-spacing: 1px; text-transform: uppercase; margin-bottom: 6px; font-weight: 400; }
 .para { margin: 0 0 1.05em; line-height: 1.8; text-align: left; padding: 3px 10px; margin-left: -10px; margin-right: -10px; border-radius: 6px; hyphens: auto; }
 .para.active { background: var(--hl); box-shadow: 0 0 0 2px var(--hl); }
+/* Chương dài: đoạn ngoài màn hình không dàn trang/vẽ; overflow-clip-margin chừa chỗ cho nút nghe/đánh dấu/ghi chú nằm ngoài lề. */
+.read-col .para, .read-col .bi { content-visibility: auto; contain-intrinsic-size: auto 4.5em; overflow-clip-margin: 56px; }
 .bi { margin-bottom: 1.2em; }
 .bi .para { margin-bottom: .2em; }
 .bi .para.trans { color: var(--accent); font-style: normal; border-left: 3px solid var(--accent-soft); padding-left: 12px; margin-left: -13px; }
@@ -401,7 +403,7 @@ details[open] > summary { margin-bottom: 6px; font-weight: 600; }
 .import-mini .row { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 13px; }
 .import-mini .txt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .import-mini .msg { color: var(--ink2); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-body:has(#skin-layer:not([hidden])) .import-mini { display: none; }
+body.disguised .import-mini { display: none; }
 @media (max-width: 1000px) {
   .lib-search { flex-basis: 100%; max-width: none; }
   .chips { flex-basis: 0; flex-grow: 1; }

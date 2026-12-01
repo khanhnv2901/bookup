@@ -45,11 +45,13 @@ async function boot() {
   on('open-book', ({ id }) => { api.touchBook(id).catch(() => {}); openBook(id); });
   document.addEventListener('keydown', onKey, true);
   window.addEventListener('beforeunload', leaveReader);
-  await show('library');
-  await initComponents();
-  setupUpdates();
+  setupUpdates();   // chỉ đăng ký nghe event, không chờ mạng
   // File mở từ hệ điều hành: lấy file đến trước khi UI sẵn sàng, rồi nghe event cho các file sau.
   api.onOpenFiles(({ paths }) => { if (paths?.length) importPaths(paths, { openAfter: true }); });
+  // Vẽ thư viện ngay; danh sách thành phần tải thêm khởi tạo song song, không chặn lần vẽ đầu.
+  const comps = initComponents().catch((e) => console.error(e));
+  await show('library');
+  await comps;
   try { const first = await api.takePendingOpenFiles(); if (first?.length) importPaths(first, { openAfter: true }); } catch (e) { console.error(e); }
   try { if (await api.firstRun()) await runWizard(() => addFile()); } catch (e) { console.error(e); }
   if (isMock) console.info('[BookUp] Chạy với dữ liệu mô phỏng (không có window.__TAURI__).');

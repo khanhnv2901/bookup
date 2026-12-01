@@ -108,7 +108,7 @@ html[data-theme="dark"] { --hl-yellow: #5a4d12; --hl-green: #1f4d34; --hl-blue: 
 .sel-out { font-family: var(--font-read); font-size: 16px; line-height: 1.5; overflow-wrap: anywhere; max-height: 40vh; overflow: auto; }
 .sel-err { color: var(--danger); font-size: 13px; }
 .sel-acts { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
-body:has(#skin-layer:not([hidden])) .sel-bubble { display: none !important; }
+body.disguised .sel-bubble { display: none !important; }
 
 /* ---------- đánh dấu trang ---------- */
 .para-mark { position: absolute; top: 4px; left: -36px; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50%; border: 1px solid transparent; background: transparent; color: var(--ink2); cursor: pointer; opacity: 0; transition: opacity .12s, background .12s; padding: 0; }
@@ -120,21 +120,21 @@ body:has(#skin-layer:not([hidden])) .sel-bubble { display: none !important; }
 @media (hover: none) { .para-mark { opacity: .4; } .para-mark.on { opacity: 1; } }
 .para.flash { animation: markflash 1.5s ease-out; }
 @keyframes markflash { 0%, 60% { background: var(--hl); } 100% { background: transparent; } }
-body:has(#skin-layer:not([hidden])) .para-mark { display: none !important; }
+body.disguised .para-mark { display: none !important; }
 
 /* ---------- tô sáng và ghi chú ---------- */
 .hl, mark.hl { color: inherit; border-radius: 3px; padding: 0; }
 .hl-yellow { background: var(--hl-yellow); } .hl-green { background: var(--hl-green); } .hl-blue { background: var(--hl-blue); } .hl-pink { background: var(--hl-pink); }
 mark.hl { cursor: pointer; }
 mark.hl.has-note { text-decoration: underline dotted; text-underline-offset: 3px; text-decoration-thickness: 1.5px; }
-body:has(#skin-layer:not([hidden])) mark.hl { background: transparent !important; text-decoration: none; }
+body.disguised mark.hl { background: transparent !important; text-decoration: none; }
 .para-note { position: absolute; top: 34px; left: -36px; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50%; border: 1px solid transparent; background: transparent; color: var(--ink2); cursor: pointer; opacity: 0; transition: opacity .12s, background .12s; padding: 0; }
 .para:hover > .para-note, .para-note:focus-visible, .para-note.on { opacity: 1; }
 .para-note:hover { background: var(--accent-soft); color: var(--accent); }
 .para-note.on { color: var(--accent); }
 .para-note.on svg { fill: var(--accent-soft); }
 @media (hover: none) { .para-note { opacity: .4; } .para-note.on { opacity: 1; } }
-body:has(#skin-layer:not([hidden])) .para-note, body:has(#skin-layer:not([hidden])) .hl-pop { display: none !important; }
+body.disguised .para-note, body.disguised .hl-pop { display: none !important; }
 .sw { display: inline-block; width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--line); padding: 0; cursor: pointer; vertical-align: middle; flex: none; }
 .sw-yellow { background: var(--hl-yellow); } .sw-green { background: var(--hl-green); } .sw-blue { background: var(--hl-blue); } .sw-pink { background: var(--hl-pink); }
 button.sw.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }

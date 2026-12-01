@@ -29,6 +29,7 @@ Ghi chú của mục khớp với phiên bản được dùng làm nội dung Re
 - **Mở sách gọn hơn**: một lần gọi thay cho liệt kê cả thư viện + 3 lần đọc sách, và 3 cuốn gần nhất được giữ trong bộ nhớ. Phần chuyển nội dung sách lớn sang giao diện (sách 7 MB + bản dịch 4 MB ≈ 0,45 s ở bản release) vẫn còn, chưa đổi.
 - **Dịch cả sách không còn tải lại toàn bộ bản dịch** mỗi 2,5 giây: app gửi riêng các đoạn vừa dịch và giao diện tự thêm vào. File bản dịch được ghi gộp (tối đa 3 giây một lần, và luôn ghi nốt khi hết chương, khi bấm Hủy hoặc khi lỗi), nên dịch truyện dài không còn ghi lại cả file sau mỗi lô. Nếu tắt máy giữa chừng chỉ mất vài giây dịch cuối.
 - **Bìa sách nạp lười qua giao thức riêng** `bookup://` thay cho chuỗi base64 giữ trong bộ nhớ: thư viện nhiều sách nhẹ hơn và cuộn mượt hơn.
+- **Giao diện nhẹ hơn**: thư viện hiện ngay không chờ khởi tạo phần còn lại; trình phát không còn timer chạy ngầm khi tạm dừng; thanh chọn chữ chỉ định vị một lần mỗi khung hình khi cuộn; chương dài dùng `content-visibility` và nút nghe/đánh dấu xử lý qua một listener chung; CSS ngụy trang dùng class `body.disguised` thay `:has()`; icon ngụy trang được cache.
 
 ### Đổi
 - Bản dịch được làm lại mà chữ tô sáng không còn khớp thì không tô sai chỗ: mục đó ghi "không còn khớp" trong danh sách (dữ liệu vẫn còn).
