@@ -5,6 +5,8 @@ Ghi chú của mục khớp với phiên bản được dùng làm nội dung Re
 
 ## [Chưa phát hành]
 
+## [0.1.4]
+
 ### Giấy phép
 - **Mã nguồn BookUp công khai** tại https://github.com/khanhnv2901/bookup (MIT). LAME (mã hóa MP3 khi xuất sách nói, LGPL-2.0-or-later, liên kết tĩnh) nay có thông báo và toàn văn giấy phép trong `licenses/` và trong Cài đặt › Giấy phép bên thứ ba (hiện cả khi chưa tải gói giọng đọc).
 ### Thêm
@@ -13,6 +15,7 @@ Ghi chú của mục khớp với phiên bản được dùng làm nội dung Re
 - **Soát lỗi bằng AI** cho một đoạn (trong ô sửa) và cho cả chương (menu ⋮): dùng AI đã cấu hình ở Cài đặt › Dịch, chỉ đề xuất sửa chính tả/lỗi OCR (không viết lại văn phong); hiện từng chỗ chữ cũ gạch / chữ mới tô để chấp nhận hay bỏ qua, hoặc chấp nhận tất cả; hủy được giữa chừng; chưa cấu hình AI (hoặc đang dùng Google Dịch) thì báo rõ. Lệnh mới: `proofread_text`, `proofread_chapter`, `cancel_proofread`.
 
 ### Sửa
+- **Linux: bản AppImage 0.1.3 không mở được** (lỗi `AppRun.wrapped: syntax error`) vì lúc đóng gói nhận nhầm trang lỗi tải về. Đã đóng gói lại và thêm bước kiểm tra AppImage khi phát hành. Ai đang dùng AppImage 0.1.3 cần tải lại bản mới từ trang tải (app không mở được nên không tự cập nhật được).
 - Bộ nhớ đệm âm thanh của trình phát giờ khóa theo băm cả đoạn (trước chỉ theo độ dài và 24 ký tự đầu) nên không phát nhầm bản cũ sau khi sửa chữ.
 
 ### Bảo mật
