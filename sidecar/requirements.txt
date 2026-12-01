@@ -10,3 +10,6 @@ numpy
 scipy
 onnxruntime
 psutil
+# Bản tối thiểu của phụ thuộc gián tiếp (lỗ hổng đã công bố); khớp SECURITY_FLOORS trong tts/vieneu.rs.
+pillow>=13.0.0
+filelock>=4.2.1

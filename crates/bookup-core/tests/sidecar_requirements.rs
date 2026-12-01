@@ -1,7 +1,7 @@
 //! `sidecar/requirements.txt` (đầu vào của `pip-audit`) phải khớp bản ghim trong mã, kẻo quét lỗ hổng một bộ phụ thuộc
 //! khác với bộ thực sự được cài cho người dùng.
 
-use bookup_core::tts::vieneu::{KOKORO_ONNX_VERSION, VIENEU_VERSION};
+use bookup_core::tts::vieneu::{KOKORO_ONNX_VERSION, SECURITY_FLOORS, VIENEU_VERSION};
 
 #[test]
 fn requirements_match_pinned_versions() {
@@ -13,4 +13,12 @@ fn requirements_match_pinned_versions() {
         lines.contains(&format!("kokoro-onnx=={KOKORO_ONNX_VERSION}").as_str()),
         "requirements.txt phải có kokoro-onnx=={KOKORO_ONNX_VERSION}"
     );
+    for floor in SECURITY_FLOORS {
+        assert!(lines.contains(floor), "requirements.txt phải có {floor}");
+    }
+    let pack = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.github/scripts/build_pack.py");
+    let pack = std::fs::read_to_string(&pack).unwrap();
+    for floor in SECURITY_FLOORS {
+        assert!(pack.contains(&format!("\"{floor}\"")), "build_pack.py phải có {floor} trong SECURITY_FLOORS");
+    }
 }

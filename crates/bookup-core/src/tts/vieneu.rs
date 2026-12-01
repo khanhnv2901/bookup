@@ -30,6 +30,9 @@ pub const PACK_ID: &str = "voice-vieneu";
 pub const KOKORO_ID: &str = "voice-en-kokoro";
 /// Bản `kokoro-onnx` ghim khi cài dự phòng (khớp `build_pack.py`).
 pub const KOKORO_ONNX_VERSION: &str = "0.6.1";
+/// Bản tối thiểu của phụ thuộc gián tiếp để tránh lỗ hổng đã công bố (pip-audit); khớp `build_pack.py` và
+/// `sidecar/requirements.txt`.
+pub const SECURITY_FLOORS: &[&str] = &["pillow>=13.0.0", "filelock>=4.2.1"];
 
 /// Engine của sidecar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -311,7 +314,12 @@ pub fn setup(root: &Path, on_line: impl Fn(&str) + Sync) -> Result<()> {
             run_logged(Command::new(uv).args(["venv", "--python", "3.12"]).arg(&venv), on_line, &log)?;
             on_line(&format!("Cài {spec} (tải vài trăm MB, vài phút)…"));
             run_logged(
-                Command::new(uv).args(["pip", "install", "--python"]).arg(venv_python(root)).arg(&spec).arg(&kokoro_spec),
+                Command::new(uv)
+                    .args(["pip", "install", "--python"])
+                    .arg(venv_python(root))
+                    .arg(&spec)
+                    .arg(&kokoro_spec)
+                    .args(SECURITY_FLOORS),
                 on_line,
                 &log,
             )?;
@@ -320,14 +328,9 @@ pub fn setup(root: &Path, on_line: impl Fn(&str) + Sync) -> Result<()> {
             run_logged(Command::new(py).args(pre).args(["-m", "venv"]).arg(&venv), on_line, &log)?;
             on_line(&format!("Cài {spec} (tải vài trăm MB, vài phút)…"));
             run_logged(
-                Command::new(venv_python(root)).args([
-                    "-m",
-                    "pip",
-                    "install",
-                    "--disable-pip-version-check",
-                    &spec,
-                    &kokoro_spec,
-                ]),
+                Command::new(venv_python(root))
+                    .args(["-m", "pip", "install", "--disable-pip-version-check", &spec, &kokoro_spec])
+                    .args(SECURITY_FLOORS),
                 on_line,
                 &log,
             )?;
