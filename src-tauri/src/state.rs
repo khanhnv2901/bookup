@@ -50,6 +50,9 @@ pub struct AppState {
     pub books: Arc<BookCache>,
     pub settings: Mutex<Settings>,
     pub cancel_translate: AtomicBool,
+    /// Hủy lần "Soát lỗi bằng AI" đang chạy; `proofread_busy`: chỉ một lần soát cả chương tại một thời điểm.
+    pub cancel_proofread: AtomicBool,
+    pub proofread_busy: AtomicBool,
     pub cancel_audiobook: AtomicBool,
     /// Hủy `import_book` đang chạy (kiểm tra giữa các trang OCR).
     pub cancel_import: Arc<AtomicBool>,
@@ -126,6 +129,8 @@ impl AppState {
             books: Arc::new(BookCache::default()),
             settings: Mutex::new(settings),
             cancel_translate: AtomicBool::new(false),
+            cancel_proofread: AtomicBool::new(false),
+            proofread_busy: AtomicBool::new(false),
             cancel_audiobook: AtomicBool::new(false),
             cancel_import: Arc::new(AtomicBool::new(false)),
             cancel_web: Arc::new(AtomicBool::new(false)),

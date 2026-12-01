@@ -23,7 +23,7 @@ use tauri_plugin_dialog::DialogExt;
 
 type Res<T> = Result<T, String>;
 
-fn aerr(e: anyhow::Error) -> String {
+pub(crate) fn aerr(e: anyhow::Error) -> String {
     // Thiếu thành phần cần tải (vd giọng Kokoro): UI nhận diện tiền tố để gợi ý tải đúng lúc.
     if let Some(n) = e.downcast_ref::<ocr::NeedsOcrPack>() {
         return n.to_string(); // need-ocr-pack:<mã>:<id,id>:<thông báo>
@@ -90,6 +90,8 @@ pub struct BookBundle {
     translation: Translation,
     bookmarks: Vec<bookup_core::model::Bookmark>,
     annotations: Vec<bookup_core::model::Annotation>,
+    /// Lịch sử sửa đoạn (để hiện "Khôi phục bản gốc" / "Hoàn tác").
+    edits: Vec<bookup_core::edit::ParaEdit>,
 }
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -667,6 +669,7 @@ pub async fn open_book_bundle(state: State<'_, AppState>, id: String) -> Res<Boo
         Ok(BookBundle {
             bookmarks: lib.load_bookmarks(&id),
             annotations: lib.load_annotations(&id),
+            edits: lib.load_edits(&id),
             book: ArcBook(book),
             meta,
             target,
@@ -874,7 +877,7 @@ fn resolve_lang(state: &AppState, book: &Book, lang: Option<String>) -> String {
 }
 
 /// Bộ dịch cho chiều (ngôn ngữ sách → `target`). Từ chối dịch sang chính ngôn ngữ của sách.
-fn translator_for(
+pub(crate) fn translator_for(
     http: &bookup_core::translate::HttpClient,
     settings: &Settings,
     book: &Book,
@@ -1016,7 +1019,7 @@ async fn run_translate_book(
     let pending = |tr: &Translation, c: usize| -> usize {
         let ch = &book.chapters[c];
         let title = usize::from(tr.chapter_titles[c].is_none() && !ch.title.trim().is_empty());
-        title + tr.chapters[c].iter().filter(|p| p.is_none()).count()
+        title + (0..ch.paragraphs.len()).filter(|&i| tr.needs_translation(c, i)).count()
     };
     let total: usize = (0..book.chapters.len()).map(|c| pending(&tr, c)).sum();
     let mut finished = 0usize;

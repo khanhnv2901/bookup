@@ -66,6 +66,10 @@ pub struct Translation {
     pub lang: String,
     pub chapter_titles: Vec<Option<String>>,
     pub chapters: Vec<Vec<Option<String>>>,
+    /// Các đoạn `[chương, đoạn]` mà văn bản gốc đã được sửa sau khi dịch: bản dịch còn giữ nguyên nhưng đã cũ,
+    /// lần "Dịch chương này" / "Dịch cả sách" kế tiếp sẽ dịch lại các đoạn này.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stale: Vec<[usize; 2]>,
 }
 
 impl Translation {
@@ -74,7 +78,32 @@ impl Translation {
             lang: lang.to_string(),
             chapter_titles: vec![None; book.chapters.len()],
             chapters: book.chapters.iter().map(|c| vec![None; c.paragraphs.len()]).collect(),
+            stale: Vec::new(),
         }
+    }
+
+    pub fn is_stale(&self, chapter: usize, paragraph: usize) -> bool {
+        self.stale.contains(&[chapter, paragraph])
+    }
+
+    /// Đánh dấu bản dịch của đoạn là đã cũ (chỉ khi đoạn đã có bản dịch). Trả `true` nếu có thay đổi.
+    pub fn mark_stale(&mut self, chapter: usize, paragraph: usize) -> bool {
+        let has = self.chapters.get(chapter).and_then(|c| c.get(paragraph)).is_some_and(|p| p.is_some());
+        if !has || self.is_stale(chapter, paragraph) {
+            return false;
+        }
+        self.stale.push([chapter, paragraph]);
+        self.stale.sort_unstable();
+        true
+    }
+
+    pub fn clear_stale(&mut self, chapter: usize, paragraph: usize) {
+        self.stale.retain(|s| *s != [chapter, paragraph]);
+    }
+
+    /// Đoạn nào của chương cần dịch: chưa có bản dịch, hoặc bản dịch đã cũ.
+    pub fn needs_translation(&self, chapter: usize, paragraph: usize) -> bool {
+        self.chapters.get(chapter).and_then(|c| c.get(paragraph)).is_none_or(|p| p.is_none()) || self.is_stale(chapter, paragraph)
     }
 
     /// Đảm bảo kích thước khớp với sách (phòng khi sách bị nhập lại).
@@ -84,6 +113,8 @@ impl Translation {
         for (t, c) in self.chapters.iter_mut().zip(&book.chapters) {
             t.resize(c.paragraphs.len(), None);
         }
+        let shape: Vec<usize> = self.chapters.iter().map(Vec::len).collect();
+        self.stale.retain(|[c, p]| shape.get(*c).is_some_and(|n| p < n));
     }
 
     pub fn translated_count(&self) -> usize {

@@ -54,7 +54,7 @@ function boundary(el, node, off) {
   return len;
 }
 
-const layerOf = (el) => (el.lang === originalLang() ? 'orig' : `trans:${el.lang}`);
+export const layerOf = (el) => (el.lang === originalLang() ? 'orig' : `trans:${el.lang}`);
 
 /** Vùng chọn → danh sách [{ el, ci, pi, layer, start, end, quote }], mỗi đoạn một phần (đoạn nằm giữa thì lấy cả đoạn). Rỗng nếu không có. */
 export function selectionParts(range, limit = 12) {

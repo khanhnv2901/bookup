@@ -107,6 +107,8 @@ let settings = {
   ocr: { engine: 'auto', tesseract_path: '', tesseract_langs: 'eng', windows_lang: '', min_chars_per_page: 30 },
 };
 
+if (/mock=ai/.test(globalThis.location?.search || '')) settings.translator = 'claude';   // ?mock=ai: đã cấu hình AI (soát lỗi chạy được)
+
 // Giả lập VieNeu: bắt đầu ở trạng thái "chưa cài" để xem được luồng cài đặt.
 const vi = (id, label, custom = false) => ({ id: `vieneu:${id}`, label, custom, engine: 'vieneu', lang: 'vi', gender: '', grade: '' });
 const VIENEU_VOICES = [
@@ -234,6 +236,110 @@ function targetOf(id) {
   const t = bookTarget.get(id) || (bl === 'vi' ? settings.target_for_vi : settings.target_for_other);
   return t === bl ? (bl === 'vi' ? 'en' : 'vi') : t;
 }
+
+// ---------------- sửa chữ + soát lỗi AI (giả lập edit.rs / proofread.rs) ----------------
+const edits = new Map();       // id -> [ParaEdit]
+const NEEDS_AI = 'Soát lỗi bằng AI cần một dịch vụ AI, mà hiện đang chọn Google Dịch (chỉ dịch được). Hãy chọn Claude, Gemini, OpenAI/Ollama hoặc AI cài sẵn trên máy trong Cài đặt › Dịch.';
+const normPara = (s) => String(s).replace(/[ \t]*[\r\n]+[ \t]*/g, ' ').trim();
+const snippetOf = (t) => t.split(/\s+/).filter(Boolean).join(' ').slice(0, 160);
+/** Dời vị trí tô sáng theo chữ mới (giả lập đơn giản: cắt đầu/cuối chung; bản thật dùng LCS, xem edit.rs). */
+function reanchor(a, oldT, newT) {
+  if (!a.quote) return 'same';
+  const uniq = () => { const i = newT.indexOf(a.quote); return i >= 0 && newT.indexOf(a.quote, i + 1) < 0 ? i : -1; };
+  if (oldT.slice(a.start, a.end) !== a.quote) {
+    const i = uniq(); if (i < 0) return 'orphan';
+    if (i === a.start) return 'same';
+    a.start = i; a.end = i + a.quote.length; return 'moved';
+  }
+  const min = Math.min(oldT.length, newT.length);
+  let p = 0; while (p < min && oldT[p] === newT[p]) p++;
+  let s = 0; while (s < min - p && oldT[oldT.length - 1 - s] === newT[newT.length - 1 - s]) s++;
+  const oe = oldT.length - s; const shift = newT.length - oldT.length;
+  if (a.end <= p) return 'same';
+  if (a.start >= oe) { a.start += shift; a.end += shift; return 'moved'; }
+  if (a.start <= p && a.end >= oe) { a.end += shift; a.quote = newT.slice(a.start, a.end); return 'moved'; }
+  const i = uniq(); if (i < 0) return 'orphan';
+  a.start = i; a.end = i + a.quote.length; return 'moved';
+}
+function parseLayer(layer) {
+  if (!layer || layer === 'orig') return { orig: true, name: 'orig' };
+  const m = /^trans:([A-Za-z0-9-]{1,16})$/.exec(layer);
+  if (!m) throw new Error(`lớp văn bản không hợp lệ: ${layer} (orig | trans:<ngôn ngữ>)`);
+  return { orig: false, lang: m[1], name: layer };
+}
+function applyEdits(id, layerS, chapter, ops) {
+  const b = books.get(id); if (!b) throw new Error('không tìm thấy sách ' + id);
+  const L = parseLayer(layerS);
+  const ch = b.chapters[chapter];
+  if (!ch) throw new Error(`không có chương ${chapter + 1} trong sách này`);
+  for (const [p] of ops) if (!(p >= 0 && p < ch.paragraphs.length)) throw new Error(`không có đoạn ${p + 1} trong chương ${chapter + 1} (chương có ${ch.paragraphs.length} đoạn)`);
+  const list = edits.get(id) || []; const anns = annotations.get(id) || []; const marks = bookmarks.get(id) || [];
+  const tr = L.orig ? null : trOf(id, L.lang);
+  const out = { layer: L.name, chapter, changes: [], annotations: [], bookmarks: [], moved: 0, orphaned: 0, stale_langs: [] };
+  const staged = []; // ghi sau khi mọi đoạn hợp lệ (cả lô hoặc không gì cả)
+  for (const [pi, op] of ops) {
+    const old = L.orig ? ch.paragraphs[pi] : tr.chapters[chapter][pi];
+    if (old == null) throw new Error(`đoạn ${pi + 1} của chương ${chapter + 1} chưa có bản dịch để sửa`);
+    const ix = list.findIndex((e) => e.layer === L.name && e.chapter === chapter && e.paragraph === pi);
+    let neu;
+    if (op.kind === 'set') {
+      neu = normPara(op.text);
+      if (!neu) throw new Error('đoạn không được để trống (muốn bỏ đoạn thì hãy xóa chữ trong file gốc rồi nhập lại)');
+    } else if (op.kind === 'undo') {
+      if (ix < 0 || list[ix].previous == null) throw new Error(`đoạn ${pi + 1} chưa có lần sửa nào để hoàn tác`);
+      neu = list[ix].previous;
+    } else {
+      if (ix < 0) throw new Error(`đoạn ${pi + 1} chưa được sửa nên không có bản gốc để khôi phục`);
+      neu = list[ix].original;
+    }
+    if (neu === old) continue;
+    const original = ix >= 0 ? list[ix].original : old;
+    const entry = neu !== original ? { layer: L.name, chapter, paragraph: pi, original, previous: op.kind === 'set' ? old : null, updated_at: now() } : null;
+    staged.push({ pi, old, neu, entry });
+  }
+  for (const s of staged) {
+    const i = list.findIndex((e) => e.layer === L.name && e.chapter === chapter && e.paragraph === s.pi);
+    if (i >= 0) list.splice(i, 1);
+    if (s.entry) list.push(s.entry);
+    for (const a of anns) {
+      if (a.chapter !== chapter || a.paragraph !== s.pi || (a.layer || 'orig') !== L.name) continue;
+      const r = reanchor(a, s.old, s.neu);
+      if (r === 'moved') out.moved++; else if (r === 'orphan') out.orphaned++;
+    }
+    if (L.orig) {
+      ch.paragraphs[s.pi] = s.neu;
+      for (const m of marks) if (m.chapter === chapter && m.paragraph === s.pi && m.snippet === snippetOf(s.old)) m.snippet = snippetOf(s.neu);
+      for (const k of translations.keys()) {
+        if (!k.startsWith(id + '|')) continue;
+        const t = translations.get(k);
+        if (t.chapters[chapter]?.[s.pi] && !(t.stale || []).some(([c, p]) => c === chapter && p === s.pi)) { (t.stale ||= []).push([chapter, s.pi]); if (!out.stale_langs.includes(t.lang)) out.stale_langs.push(t.lang); }
+      }
+    } else {
+      tr.chapters[chapter][s.pi] = s.neu;
+      tr.stale = (tr.stale || []).filter(([c, p]) => !(c === chapter && p === s.pi));
+    }
+    out.changes.push({ paragraph: s.pi, text: s.neu, edit: s.entry });
+  }
+  if (list.length) edits.set(id, list); else edits.delete(id);
+  out.stale_langs.sort();
+  out.annotations = clone(anns); out.bookmarks = clone(marks);
+  return out;
+}
+const PROOF_DICT = [['teh', 'the', 'Gõ nhầm chữ'], ['recieve', 'receive', 'Sai chính tả'], ['wrold', 'world', 'Sai chính tả'], ['  ', ' ', 'Thừa dấu cách'], ['khong', 'không', 'Thiếu dấu']];
+function mockFixes(text) {
+  const found = [];
+  for (const [bad, good, why] of PROOF_DICT) {
+    const re = bad.trim() ? new RegExp(`(?<![\\p{L}\\p{N}])${bad}(?![\\p{L}\\p{N}])`, 'gu') : new RegExp(bad, 'g');
+    for (const m of text.matchAll(re)) found.push({ start: m.index, end: m.index + bad.length, find: bad, replace: good, reason: why });
+  }
+  found.sort((a, b) => a.start - b.start);
+  const out = []; let last = 0;
+  for (const f of found) if (f.start >= last) { out.push(f); last = f.end; }
+  return out;
+}
+function needAi() { if (settings.translator === 'google' || !settings.translator) throw new Error(NEEDS_AI); }
+let proofCancel = false;
+
 function trOf(id, lang) {
   const k = tkey(id, lang);
   if (!translations.has(k)) {
@@ -428,13 +534,48 @@ export async function invoke(cmd, args = {}) {
       if (!books.has(args.id)) throw new Error('không tìm thấy sách ' + args.id);
       return meta(args.id);
     }
+    case 'list_edits': return clone(edits.get(args.id) || []);
+    case 'edit_paragraph': return applyEdits(args.id, args.layer, args.chapter, [[args.paragraph, { kind: 'set', text: args.text }]]);
+    case 'edit_paragraphs': return applyEdits(args.id, args.layer, args.chapter, args.items.map(([p, t]) => [p, { kind: 'set', text: t }]));
+    case 'undo_paragraph_edit': return applyEdits(args.id, args.layer, args.chapter, [[args.paragraph, { kind: 'undo' }]]);
+    case 'restore_paragraph_original': return applyEdits(args.id, args.layer, args.chapter, [[args.paragraph, { kind: 'restore' }]]);
+    case 'translate_paragraph': {
+      if (!books.get(args.id)?.chapters[args.chapter]?.paragraphs[args.paragraph]) throw new Error('Không có đoạn này.');
+      await sleep(300);
+      const t = trOf(args.id, args.lang);
+      t.chapters[args.chapter][args.paragraph] = `(Dịch lại) ${books.get(args.id).chapters[args.chapter].paragraphs[args.paragraph]}`;
+      t.stale = (t.stale || []).filter(([c, p]) => !(c === args.chapter && p === args.paragraph));
+      return t.chapters[args.chapter][args.paragraph];
+    }
+    case 'proofread_text': { needAi(); proofCancel = false; await sleep(400); return mockFixes(String(args.text || '')); }
+    case 'proofread_chapter': {
+      needAi();
+      const L = parseLayer(args.layer); const b = books.get(args.id);
+      const ch = b?.chapters[args.chapter]; if (!ch) throw new Error(`Không có chương ${args.chapter + 1} trong sách này.`);
+      const src = L.orig ? ch.paragraphs : trOf(args.id, L.lang).chapters[args.chapter];
+      const items = src.map((t, i) => [i, t]).filter(([, t]) => t && t.trim());
+      if (!items.length) throw new Error('Chương này chưa có chữ nào để soát (bản dịch chưa có?).');
+      proofCancel = false;
+      const report = { paragraphs: [], checked: 0, total: items.length, cancelled: false, error: null };
+      emit('proofread-progress', { bookId: args.id, chapter: args.chapter, done: 0, total: items.length });
+      for (const [i, t] of items) {
+        await sleep(150);
+        if (proofCancel) { report.cancelled = true; break; }
+        report.checked++;
+        const fixes = mockFixes(t);
+        if (fixes.length) report.paragraphs.push({ paragraph: i, text: t, fixes });
+        emit('proofread-progress', { bookId: args.id, chapter: args.chapter, done: report.checked, total: items.length });
+      }
+      return report;
+    }
+    case 'cancel_proofread': proofCancel = true; return null;
     case 'open_book_bundle': {
       const b = books.get(args.id);
       if (!b) throw new Error('Không tìm thấy sách.');
       const target = targetOf(args.id);
-      return clone({ book: b, meta: meta(args.id), target, translation: trOf(args.id, target), bookmarks: bookmarks.get(args.id) || [], annotations: annotations.get(args.id) || [] });
+      return clone({ book: b, meta: meta(args.id), target, translation: trOf(args.id, target), bookmarks: bookmarks.get(args.id) || [], annotations: annotations.get(args.id) || [], edits: edits.get(args.id) || [] });
     }
-    case 'delete_book': for (const k of [...translations.keys()]) if (k.startsWith(args.id + '|')) translations.delete(k); books.delete(args.id); bookTarget.delete(args.id); progress.delete(args.id); bookmarks.delete(args.id); annotations.delete(args.id); return null;
+    case 'delete_book': edits.delete(args.id); for (const k of [...translations.keys()]) if (k.startsWith(args.id + '|')) translations.delete(k); books.delete(args.id); bookTarget.delete(args.id); progress.delete(args.id); bookmarks.delete(args.id); annotations.delete(args.id); return null;
     case 'get_translation': {
       if (!books.has(args.id)) throw new Error('Không tìm thấy sách.');
       return clone(trOf(args.id, args.lang || targetOf(args.id)));
