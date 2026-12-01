@@ -265,6 +265,21 @@ fn stop_notice(done: usize, e: &WebError) -> String {
 
 /// Đi theo link "chương sau" từ trang `first` (tính là chương đầu) tối đa `max` chương.
 /// `numbering_start`: số chương của chương đầu (để đặt tên "Chương N" khi trang không có tiêu đề).
+/// Dòng tiến độ khi đi theo link "chương sau". Nhập mới: "Đang lấy chương 3/300". Cập nhật sách đã có
+/// (`numbering_start` > 1): ghi số chương thật và số chương mới, vì `max` chỉ là giới hạn mỗi lần,
+/// không phải tổng số chương (trước đây "16/300" khiến người dùng tưởng đang tải lại từ đầu).
+fn step_label(numbering_start: usize, n: usize, max: usize, name: Option<&str>) -> String {
+    let base = if numbering_start > 1 {
+        format!("Đang lấy chương {} (chương mới thứ {n})", numbering_start + n - 1)
+    } else {
+        format!("Đang lấy chương {n}/{max}")
+    };
+    match name {
+        Some(name) => format!("{base}: {name}"),
+        None => base,
+    }
+}
+
 pub async fn follow_next(
     f: &Fetcher,
     first: Option<Page>,
@@ -287,7 +302,7 @@ pub async fn follow_next(
                 if visited.contains(&visit_key(&u)) || !same_host(&u, &start) {
                     break;
                 }
-                report(progress, "web", g.chapters.len(), max, format!("Đang lấy chương {}/{}", g.chapters.len() + 1, max));
+                report(progress, "web", g.chapters.len(), max, step_label(numbering_start, g.chapters.len() + 1, max, None));
                 match fetch_chapter_page(f, &u).await {
                     Ok(p) => {
                         cur_url = u;
@@ -302,7 +317,7 @@ pub async fn follow_next(
             }
         };
         let name = chapter_name(&p, None, numbering_start + g.chapters.len());
-        report(progress, "web", g.chapters.len() + 1, max, format!("Đang lấy chương {}/{}: {name}", g.chapters.len() + 1, max));
+        report(progress, "web", g.chapters.len() + 1, max, step_label(numbering_start, g.chapters.len() + 1, max, Some(&name)));
         visited.insert(visit_key(p.url.as_ref().unwrap_or(&cur_url)));
         g.urls.push(p.url.as_ref().unwrap_or(&cur_url).to_string());
         g.chapters.push(Chapter { title: name, paragraphs: p.paragraphs.clone() });
@@ -422,5 +437,16 @@ mod tests {
         let few: String = (1..=4).map(|i| format!(r#"<a href="/t/x/chuong-{i}">Chương {i}</a>"#)).collect();
         let (toc, _) = find_toc(&Document::from(format!("<body>{few}</body>")), &u("https://a.vn/t/x"), None);
         assert!(toc.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod step_label_tests {
+    use super::step_label;
+
+    #[test]
+    fn nhap_moi_va_cap_nhat() {
+        assert_eq!(step_label(1, 3, 300, None), "Đang lấy chương 3/300");
+        assert_eq!(step_label(51, 16, 300, Some("Chương 66")), "Đang lấy chương 66 (chương mới thứ 16): Chương 66");
     }
 }
