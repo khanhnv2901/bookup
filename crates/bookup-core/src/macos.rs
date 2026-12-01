@@ -42,7 +42,7 @@ pub fn ocr_layout(png: &[u8], lang: &str) -> Result<PageLayout> {
         handler.performRequests_error(&requests).map_err(|e| anyhow!("Vision OCR lỗi: {}", e.localizedDescription()))?;
 
         // Vision trả toạ độ chuẩn hoá 0–1, gốc ở góc DƯỚI trái → đổi sang điểm ảnh, gốc ở góc trên trái.
-        let (width, height) = image::load_from_memory(png).map(|i| (i.width() as f32, i.height() as f32))?;
+        let (width, height) = crate::safe::decode_image(png).map(|i| (i.width() as f32, i.height() as f32))?;
         let mut lines = Vec::new();
         if let Some(results) = request.results() {
             for obs in results.iter() {

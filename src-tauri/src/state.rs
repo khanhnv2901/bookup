@@ -2,6 +2,7 @@
 
 use bookup_core::{components::Manager, library::Library, tts::VieneuService, Book, Settings};
 use std::collections::VecDeque;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
@@ -71,6 +72,47 @@ pub struct AppState {
     pub cancel_library_move: AtomicBool,
     /// Client HTTP dùng chung cho dịch thuật (giữ kết nối, tránh bắt tay DNS/TLS mỗi lần).
     pub http: bookup_core::translate::HttpClient,
+    /// Đường dẫn app vừa xuất (file/thư mục) — `reveal_path` chỉ mở các đường này hoặc nơi trong thư viện.
+    pub exported: Mutex<Vec<PathBuf>>,
+}
+
+/// Số đường dẫn xuất gần nhất được nhớ để "Mở thư mục".
+const EXPORTED_KEEP: usize = 64;
+
+/// Chuẩn hóa đường dẫn cho Explorer: bỏ tiền tố `\?\` do `canonicalize` thêm trên Windows.
+fn plain(p: PathBuf) -> PathBuf {
+    let s = p.to_string_lossy();
+    match s.strip_prefix(r"\\?\") {
+        Some(rest) if !rest.starts_with("UNC") => PathBuf::from(rest),
+        _ => p,
+    }
+}
+
+/// Chỉ cho phép mở đường dẫn nằm trong thư mục thư viện hoặc là (nằm trong) đường app vừa xuất.
+/// Trả đường dẫn đã chuẩn hóa (canonicalize) hoặc lỗi tiếng Việt.
+pub fn reveal_target(root: &Path, exported: &[PathBuf], requested: &str) -> Result<PathBuf, String> {
+    if requested.contains('"') || requested.chars().any(|c| c.is_control()) {
+        return Err("Đường dẫn không hợp lệ.".into());
+    }
+    let canon = std::fs::canonicalize(requested).map_err(|_| "Đường dẫn không tồn tại.".to_string())?;
+    let allowed = std::fs::canonicalize(root).map(|r| canon.starts_with(r)).unwrap_or(false)
+        || exported.iter().filter_map(|e| std::fs::canonicalize(e).ok()).any(|e| canon.starts_with(e));
+    if !allowed {
+        return Err("Chỉ mở được thư mục thư viện hoặc file BookUp vừa xuất.".into());
+    }
+    Ok(plain(canon))
+}
+
+impl AppState {
+    /// Ghi nhớ một đường dẫn app vừa xuất để cho phép "Mở thư mục".
+    pub fn note_exported(&self, p: &Path) {
+        let mut v = self.exported.lock().unwrap_or_else(|e| e.into_inner());
+        v.retain(|x| x != p);
+        v.push(p.to_path_buf());
+        if v.len() > EXPORTED_KEEP {
+            v.remove(0);
+        }
+    }
 }
 
 impl AppState {
@@ -97,6 +139,7 @@ impl AppState {
             library_moving: AtomicBool::new(false),
             cancel_library_move: AtomicBool::new(false),
             http: bookup_core::translate::shared_client(),
+            exported: Mutex::new(Vec::new()),
         })
     }
 
@@ -108,6 +151,28 @@ impl AppState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reveal_chi_cho_thu_vien_hoac_file_vua_xuat() {
+        let base = std::env::temp_dir().join(format!("bookup-reveal-{}", std::process::id()));
+        let (root, out, other) = (base.join("lib"), base.join("out"), base.join("khac"));
+        for d in [&root, &out, &other] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        let exported_file = out.join("a.csv");
+        std::fs::write(&exported_file, "x").unwrap();
+        std::fs::write(other.join("b.txt"), "x").unwrap();
+        let ex = vec![exported_file.clone()];
+        assert!(reveal_target(&root, &ex, root.to_str().unwrap()).is_ok());
+        assert!(reveal_target(&root, &ex, exported_file.to_str().unwrap()).is_ok());
+        assert!(reveal_target(&root, &ex, other.join("b.txt").to_str().unwrap()).is_err());
+        assert!(reveal_target(&root, &ex, out.to_str().unwrap()).is_err(), "cha của file xuất không được phép");
+        // thoát bằng ..
+        assert!(reveal_target(&root, &ex, root.join("..").join("khac").to_str().unwrap()).is_err());
+        assert!(reveal_target(&root, &ex, "C:\\x\"y").is_err());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
     use bookup_core::model::Chapter;
 
     fn book(id: &str, title: &str) -> Book {

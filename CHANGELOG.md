@@ -12,6 +12,12 @@ Ghi chú của mục khớp với phiên bản được dùng làm nội dung Re
 - **CSV không còn bị chèn công thức**: ô bắt đầu bằng `=`, `+`, `-`, `@`, tab hoặc xuống dòng được thêm `'` phía trước (xuất ngụy trang Excel/CSV và xuất sổ từ vựng). Tiêu đề chương ở bản ngụy trang CSV đổi từ `== … ==` (Excel báo `#NAME?`) thành `— … —`. Xuất Anki không đổi.
 - **Khóa `vieneu_api_key`** (server VieNeu bên ngoài) chuyển vào kho mật khẩu hệ điều hành như các khóa khác, tự di trú khỏi `settings.json`; cũng đọc được từ biến môi trường `BOOKUP_VIENEU_API_KEY`.
 - `bookup://` xử lý trên pool luồng chặn của Tauri thay vì tạo luồng mới cho mỗi bìa, và bỏ header CORS `*` không cần.
+- **Chặn bom giải nén và ảnh khổng lồ (DoS)**: mỗi mục trong EPUB giải nén tối đa 64 MB, cả file tối đa 512 MB; vượt thì dừng nhập với thông báo rõ thay vì cạn RAM (trước đây sách độc có thể ngốn hàng GB). Mọi chỗ giải mã ảnh (nhập ảnh/thư mục ảnh, bìa, OCR) đặt giới hạn cạnh 20.000 px và 768 MB bộ nhớ, ảnh khai báo kích thước vô lý bị từ chối; render PDF có trần 8.192 px mỗi cạnh.
+- **Chống DNS rebinding khi tải trang web**: tên miền được phân giải một lần, kiểm IP, rồi kết nối đúng các IP đã kiểm (bộ phân giải DNS riêng của reqwest, áp dụng cả mỗi bước chuyển hướng). Trước đây tên miền có thể trả IP công khai lúc kiểm rồi IP nội bộ lúc kết nối.
+- **Cửa sổ "Mở trang trong app" không còn có thể đứng app khi DNS chậm**: khi trang điều hướng, luồng giao diện chỉ kiểm không cần DNS (scheme, IP, tên `.local`/`.internal`…); phần phân giải tên miền chạy nền, nếu trỏ vào mạng nội bộ thì đưa trang về `about:blank`.
+- **`reveal_path` (nút "Mở thư mục") chỉ mở được thư mục thư viện hoặc file/thư mục BookUp vừa xuất** (đã chuẩn hóa đường dẫn, từ chối `"` và ký tự điều khiển, chặn thoát bằng `..`); trước đây nhận đường dẫn tùy ý.
+- **Antigravity (`agy`) không chạy qua wrapper `.cmd/.bat`**: nội dung sách đi qua tham số `-p`, nên nếu `agy` chỉ có dạng `.cmd/.bat` thì dùng `agy.exe` cùng thư mục, không có thì từ chối với hướng dẫn (tránh cmd.exe diễn giải `%`, `^`, `&` trong nội dung sách).
+- **Biến môi trường tắt hàng rào chỉ có hiệu lực ở bản debug/test**: `BOOKUP_WEB_ALLOW_LOCAL`, `BOOKUP_COMPONENTS_DIR` (bỏ kiểm chữ ký) và `BOOKUP_COMPONENTS_URL`; bản phát hành bỏ qua.
 
 ### Sửa
 - Tiến độ đọc, đánh dấu trang, tô sáng và `meta.json` không còn ghi đè lẫn nhau khi lưu tiến độ và ghi nhận mở sách chạy cùng lúc (khóa theo sách trong thư viện, có test đa luồng).

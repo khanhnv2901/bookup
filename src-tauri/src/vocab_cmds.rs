@@ -91,5 +91,6 @@ pub async fn vocab_export(app: AppHandle, state: State<'_, AppState>, format: St
     .map_err(|e| format!("tác vụ nền bị lỗi: {e}"))?;
     let Some(path) = picked else { return Ok(None) };
     std::fs::write(&path, content).map_err(|e| format!("Không ghi được file: {e}"))?;
+    state.note_exported(&path);
     Ok(Some(path.to_string_lossy().into_owned()))
 }

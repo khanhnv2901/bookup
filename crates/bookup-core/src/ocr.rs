@@ -408,7 +408,7 @@ fn system_engine(_s: &OcrSettings) -> Result<Ocr> {
 
 fn ocrs_recognize(engine: &ocrs::OcrEngine, png: &[u8]) -> Result<PageLayout> {
     use ocrs::TextItem;
-    let img = image::load_from_memory(png)?.into_rgb8();
+    let img = crate::safe::decode_image(png)?.into_rgb8();
     let (width, height) = img.dimensions();
     let source = ocrs::ImageSource::from_bytes(img.as_raw(), (width, height)).map_err(|e| anyhow!("ocrs: {e}"))?;
     let input = engine.prepare_input(source).map_err(|e| anyhow!("ocrs: {e}"))?;

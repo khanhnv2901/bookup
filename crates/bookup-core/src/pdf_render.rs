@@ -14,6 +14,9 @@ use pdfium_render::prelude::*;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
+/// Trần cạnh bitmap render PDF (trang khổ cực lớn không được phình bộ nhớ vô hạn).
+const MAX_RENDER_SIDE: u32 = 8192;
+
 /// Biến môi trường chỉ định thư mục chứa thư viện pdfium.
 pub const PDFIUM_DIR_ENV: &str = "BOOKUP_PDFIUM_DIR";
 
@@ -153,7 +156,10 @@ impl PdfRenderer {
         match self {
             Self::Pdfium(d) => {
                 let page = d.pages().get(index as _).map_err(|e| anyhow!("không lấy được trang {}: {e}", index + 1))?;
-                let cfg = PdfRenderConfig::new().set_target_width(width as i32).render_form_data(false);
+                let cfg = PdfRenderConfig::new()
+                    .set_target_width(width.clamp(1, MAX_RENDER_SIDE) as i32)
+                    .set_maximum_height(MAX_RENDER_SIDE as i32)
+                    .render_form_data(false);
                 let img = page
                     .render_with_config(&cfg)
                     .map_err(|e| anyhow!("pdfium không render được trang {}: {e}", index + 1))?

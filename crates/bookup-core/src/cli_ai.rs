@@ -170,6 +170,24 @@ pub fn locate(kind: CliKind) -> Option<PathBuf> {
     None
 }
 
+/// Với CLI nhận nội dung sách qua tham số: nếu `path` là wrapper `.cmd/.bat` thì thay bằng `.exe` cùng thư mục;
+/// không có thì từ chối (không đưa nội dung không tin cậy qua cmd.exe).
+fn native_binary(path: PathBuf) -> Result<PathBuf> {
+    let is_batch = path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("cmd") || e.eq_ignore_ascii_case("bat"));
+    if !is_batch {
+        return Ok(path);
+    }
+    let exe = path.with_extension("exe");
+    if exe.is_file() {
+        return Ok(exe);
+    }
+    Err(cli_err(
+        CliFailure::Other,
+        "Antigravity (agy) đang là file .cmd/.bat nên BookUp không dùng để dịch (để an toàn). Hãy cài bản agy.exe chính thức, hoặc chọn dịch vụ khác.",
+        &path.to_string_lossy(),
+    ))
+}
+
 // ---------- chạy một tiến trình ----------
 
 /// Chỉ một CLI chạy mỗi lúc (tránh dồn hạn mức và treo máy).
@@ -341,6 +359,10 @@ pub async fn translate(kind: CliKind, system_prompt: &str, paragraphs: &[String]
             // agy bỏ qua stdin và hỏi lại), nên với agy prompt buộc phải đi qua -p; BookUp giữ lô ≤ 6.000 ký tự (xa giới hạn
             // 32.767 ký tự của Windows). Ở chế độ không tương tác agy tự TỪ CHỐI mọi công cụ cần quyền (báo trong denied_actions);
             // --disable-slash-commands tắt skill. Chạy trong thư mục tạm rỗng.
+            // Nội dung sách nằm trong tham số dòng lệnh nên KHÔNG chạy qua wrapper .cmd/.bat (cmd.exe diễn giải
+            // `%`, `^`, `&`… trong nội dung → nguy cơ tiêm lệnh, lớp lỗi BatBadBut). Rust ≥ 1.77.2 đã từ chối/escape
+            // đối số cho .bat nhưng không thể escape chắc chắn mọi ký tự của cmd.exe, nên bắt buộc agy.exe thật.
+            let path = native_binary(path)?;
             let prompt = format!("{system_prompt}\n\nJSON array to translate:\n{array}");
             let args = ["--output-format", "json", "--print-timeout", "280s", "--disable-slash-commands", "-p", prompt.as_str()];
             run(&path, &args, "", timeout).await?
@@ -426,6 +448,20 @@ fn classify(kind: CliKind, blob: &str) -> anyhow::Error {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn agy_tu_choi_wrapper_cmd_bat() {
+        let dir = std::env::temp_dir().join(format!("bookup-agy-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let cmd = dir.join("agy.cmd");
+        std::fs::write(&cmd, "@echo off").unwrap();
+        assert!(super::native_binary(cmd.clone()).is_err());
+        std::fs::write(dir.join("agy.exe"), "").unwrap();
+        assert_eq!(super::native_binary(cmd).unwrap(), dir.join("agy.exe"));
+        let plain = dir.join("agy.exe");
+        assert_eq!(super::native_binary(plain.clone()).unwrap(), plain);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     use super::*;
 
     #[test]

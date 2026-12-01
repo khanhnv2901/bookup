@@ -110,8 +110,29 @@ pub(crate) async fn open_window(app: &AppHandle, state: &AppState, url: &str, bo
         )
         .map_err(terr)?;
     // Trang từ xa: chỉ http/https; không có capability nào (xem ghi chú đầu file).
-    let page = WebviewBuilder::new(PAGE, WebviewUrl::External(parsed))
-        .on_navigation(|u| u.scheme() == "about" || web::fetch::check_public_url_blocking(u).is_ok());
+    // `on_navigation` chạy trên luồng giao diện: chỉ kiểm không cần DNS ở đây (tránh đứng app khi DNS chậm);
+    // phần phân giải tên miền làm nền, nếu trỏ vào mạng nội bộ thì đưa trang về about:blank.
+    let nav_app = app.clone();
+    let page = WebviewBuilder::new(PAGE, WebviewUrl::External(parsed)).on_navigation(move |u| {
+        if u.scheme() == "about" {
+            return true;
+        }
+        if web::fetch::check_public_url_no_dns(u).is_err() {
+            return false;
+        }
+        let (app, u) = (nav_app.clone(), u.clone());
+        tauri::async_runtime::spawn(async move {
+            if let Err(e) = web::fetch::check_public_url(&u).await {
+                if let Some(page) = app.get_webview(PAGE) {
+                    if let Ok(blank) = "about:blank".parse() {
+                        let _ = page.navigate(blank);
+                    }
+                }
+                let _ = app.emit("web-navigation-blocked", e.to_string());
+            }
+        });
+        true
+    });
     window
         .add_child(page, PhysicalPosition::new(0, bar as i32), PhysicalSize::new(size.width, size.height.saturating_sub(bar)))
         .map_err(terr)?;
