@@ -11,7 +11,8 @@ use bookup_core::model::{Book, Chapter, Translation, WebSource};
 use std::time::Instant;
 
 fn para(i: usize, len: usize) -> String {
-    let base = format!("Đoạn {i}: Một buổi sáng đẹp trời, con mèo ngồi bên cửa sổ ngắm những chiếc lá rơi và nghĩ về chuyện đã qua. ");
+    let base =
+        format!("Đoạn {i}: Một buổi sáng đẹp trời, con mèo ngồi bên cửa sổ ngắm những chiếc lá rơi và nghĩ về chuyện đã qua. ");
     base.repeat(len / base.chars().count() + 1).chars().take(len).collect()
 }
 
@@ -26,7 +27,10 @@ fn make(id: &str, chapters: usize, paras: usize, plen: usize, web: bool) -> Book
         ocr_pages: 0,
         language: Some("vi".into()),
         chapters: (0..chapters)
-            .map(|c| Chapter { title: format!("Chương {}", c + 1), paragraphs: (0..paras).map(|p| para(c * paras + p, plen)).collect() })
+            .map(|c| Chapter {
+                title: format!("Chương {}", c + 1),
+                paragraphs: (0..paras).map(|p| para(c * paras + p, plen)).collect(),
+            })
             .collect(),
         web: web.then(|| WebSource {
             url: format!("https://truyen.example/{id}/"),

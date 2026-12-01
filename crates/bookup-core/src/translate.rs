@@ -577,7 +577,18 @@ pub async fn translate_chapter(
     cancel: &std::sync::atomic::AtomicBool,
     on_progress: &(dyn Fn(usize, usize) + Send + Sync),
 ) -> Result<()> {
-    translate_chapter_stream(library, book, translation, chapter, translator, cancel, on_progress, &|_| {}, std::time::Duration::ZERO).await
+    translate_chapter_stream(
+        library,
+        book,
+        translation,
+        chapter,
+        translator,
+        cancel,
+        on_progress,
+        &|_| {},
+        std::time::Duration::ZERO,
+    )
+    .await
 }
 
 /// Giống `translate_chapter` nhưng: (1) sau mỗi lô gọi `on_delta` với các đoạn mới dịch — `(Some(chỉ số đoạn), bản dịch)`,
@@ -923,7 +934,11 @@ mod gemini_tests {
                         if let Some(i) = text.find("\r\n\r\n") {
                             let len = text[..i]
                                 .lines()
-                                .find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse::<usize>().unwrap()))
+                                .find_map(|l| {
+                                    l.to_ascii_lowercase()
+                                        .strip_prefix("content-length:")
+                                        .map(|v| v.trim().parse::<usize>().unwrap())
+                                })
                                 .unwrap_or(0);
                             if buf.len() >= i + 4 + len {
                                 break text[i + 4..].to_string();
@@ -939,7 +954,8 @@ mod gemini_tests {
                     tokio::time::sleep(Duration::from_millis((9 - d) * 40)).await; // lô sau xong trước
                     inf.fetch_sub(1, Ordering::SeqCst);
                     let out: Vec<String> = items.iter().map(|p| format!("T{}", &p[..1])).collect();
-                    let content = json!({"choices": [{"message": {"content": serde_json::to_string(&out).unwrap()}}]}).to_string();
+                    let content =
+                        json!({"choices": [{"message": {"content": serde_json::to_string(&out).unwrap()}}]}).to_string();
                     let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{content}", content.len());
                     sock.write_all(resp.as_bytes()).await.unwrap();
                 });

@@ -603,7 +603,8 @@ impl VieneuService {
         quiet(&mut cmd);
         let child = cmd.spawn().context("không khởi động được sidecar VieNeu")?;
         let url = format!("http://127.0.0.1:{port}");
-        *lock(&self.inner.running) = Some(Running { child: Some(child), base_url: url.clone(), token: Some(token), sig: sig_of(s) });
+        *lock(&self.inner.running) =
+            Some(Running { child: Some(child), base_url: url.clone(), token: Some(token), sig: sig_of(s) });
         Ok(url)
     }
 

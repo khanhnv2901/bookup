@@ -28,7 +28,8 @@ use std::time::{Duration, Instant};
 /// Khóa công khai minisign (cùng cặp khóa với updater của Tauri).
 pub const EMBEDDED_PUBKEY: &str = include_str!("components.pub");
 /// URL manifest mặc định (asset của Release `components`).
-pub const DEFAULT_MANIFEST_URL: &str = "https://github.com/khanhnv2901/bookup-release/releases/download/components/components.json";
+pub const DEFAULT_MANIFEST_URL: &str =
+    "https://github.com/khanhnv2901/bookup-release/releases/download/components/components.json";
 
 const CANCELLED: &str = "Đã hủy tải.";
 
