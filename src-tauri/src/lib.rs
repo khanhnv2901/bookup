@@ -1,6 +1,7 @@
 //! BookUp — app desktop Tauri 2: nối `bookup_core` với frontend tĩnh `ui/`.
 
 mod commands;
+mod edit_cmds;
 mod open_files;
 mod state;
 mod updater;
@@ -123,6 +124,15 @@ pub fn run() {
             commands::set_window_title,
             commands::set_window_fullscreen,
             commands::set_window_disguise_icon,
+            edit_cmds::list_edits,
+            edit_cmds::edit_paragraph,
+            edit_cmds::edit_paragraphs,
+            edit_cmds::undo_paragraph_edit,
+            edit_cmds::restore_paragraph_original,
+            edit_cmds::translate_paragraph,
+            edit_cmds::proofread_text,
+            edit_cmds::proofread_chapter,
+            edit_cmds::cancel_proofread,
             vocab_cmds::vocab_list,
             vocab_cmds::vocab_add,
             vocab_cmds::vocab_update,

@@ -348,6 +348,33 @@ impl Translator {
         }
     }
 
+    /// Chạy một lượt gọi LLM với system prompt riêng (soát lỗi dùng chung đường gọi, khóa API và CLI với việc dịch).
+    pub(crate) async fn run_with_system(&self, system: String, items: &[String]) -> Result<Vec<String>> {
+        let mut t = self.clone();
+        t.system_override = Some(system);
+        t.translate_raw(items).await
+    }
+
+    pub(crate) fn is_google(&self) -> bool {
+        matches!(self.provider, Provider::Google)
+    }
+
+    pub(crate) fn is_fake(&self) -> bool {
+        matches!(self.provider, Provider::Fake)
+    }
+
+    /// Bộ dịch giả cho test (không cần mạng).
+    #[cfg(test)]
+    pub(crate) fn fake() -> Self {
+        Self {
+            provider: Provider::Fake,
+            source: None,
+            target: "vi".into(),
+            client: reqwest::Client::new(),
+            system_override: None,
+        }
+    }
+
     /// Dịch vụ là LLM (hiểu được ngữ cảnh) chứ không phải Google Dịch.
     pub fn is_llm(&self) -> bool {
         !matches!(self.provider, Provider::Google | Provider::Fake)
@@ -616,22 +643,26 @@ pub async fn translate_chapter_stream(
         items.push((TITLE, ch.title.clone()));
     }
     for (i, p) in ch.paragraphs.iter().enumerate() {
-        if translation.chapters[chapter][i].is_none() {
+        // Đoạn chưa dịch, hoặc bản gốc đã được sửa sau khi dịch (bản dịch cũ): dịch (lại).
+        if translation.needs_translation(chapter, i) {
             items.push((i, p.clone()));
         }
     }
     let total = items.len();
     let mut done = 0;
     on_progress(0, total);
-    let save = |t: &crate::model::Translation| {
-        let (lib, id, t) = (library.clone(), book.id.clone(), t.clone());
+    // Ghi kiểu đọc–gộp–ghi: chỉ các đoạn vừa dịch xong được đưa vào file hiện có trên đĩa, nên việc người dùng sửa tay,
+    // sửa bản gốc (dấu "cũ"), hoàn tác hay dịch lại một đoạn trong lúc đang dịch không bị lần ghi này đè mất.
+    let lang = translation.lang.clone();
+    let save = |items: Vec<crate::library::edit::MergeItem>| {
+        let (lib, id, lang) = (library.clone(), book.id.clone(), lang.clone());
         async move {
-            tokio::task::spawn_blocking(move || lib.save_translation(&id, &t))
+            tokio::task::spawn_blocking(move || lib.save_translation_merge(&id, &lang, chapter, &items))
                 .await
                 .map_err(|e| anyhow!("luồng ghi bản dịch bị lỗi: {e}"))?
         }
     };
-    let mut dirty = false;
+    let mut pending: Vec<crate::library::edit::MergeItem> = Vec::new();
     let mut last_save = std::time::Instant::now();
     let batches = translator.make_batches(items);
     let width = translator.concurrency();
@@ -669,12 +700,25 @@ pub async fn translate_chapter_stream(
             for (batch, r) in group.iter().zip(results) {
                 match r.expect("mỗi lô đều có kết quả") {
                     Ok(out) => {
-                        for ((idx, _), t) in batch.iter().zip(out) {
+                        for ((idx, src), t) in batch.iter().zip(out) {
                             if *idx == TITLE {
                                 translation.chapter_titles[chapter] = Some(t.clone());
+                                pending.push(crate::library::edit::MergeItem {
+                                    paragraph: None,
+                                    text: t.clone(),
+                                    source: src.clone(),
+                                    seen: None,
+                                });
                                 delta.push((None, t));
                             } else {
-                                translation.chapters[chapter][*idx] = Some(t.clone());
+                                let seen = translation.chapters[chapter][*idx].replace(t.clone());
+                                translation.clear_stale(chapter, *idx);
+                                pending.push(crate::library::edit::MergeItem {
+                                    paragraph: Some(*idx),
+                                    text: t.clone(),
+                                    source: src.clone(),
+                                    seen,
+                                });
                                 delta.push((Some(*idx), t));
                             }
                         }
@@ -686,10 +730,8 @@ pub async fn translate_chapter_stream(
                 }
             }
             if !delta.is_empty() {
-                dirty = true;
                 if last_save.elapsed() >= save_every {
-                    save(translation).await?;
-                    dirty = false;
+                    save(std::mem::take(&mut pending)).await?;
                     last_save = std::time::Instant::now();
                 }
                 on_delta(delta);
@@ -703,13 +745,13 @@ pub async fn translate_chapter_stream(
     }
     .await;
     // Hết chương / hủy / lỗi: ghi nốt phần chưa ghi (lỗi của chính lần dịch được ưu tiên báo).
-    if dirty {
-        let saved = save(translation).await;
-        run?;
-        saved?;
-        return Ok(());
+    let saved = if pending.is_empty() { Ok(()) } else { save(std::mem::take(&mut pending)).await };
+    if saved.is_ok() {
+        // Lấy lại bản đã gộp trên đĩa (có cả thay đổi của người dùng) để trả về / hiển thị.
+        *translation = library.load_translation(book, &lang);
     }
-    run
+    run?;
+    saved
 }
 
 #[cfg(test)]

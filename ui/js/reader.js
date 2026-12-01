@@ -11,6 +11,7 @@ import { togglePlayer, isPlayerOpen, closePlayer, listenParagraph, listenState }
 import { setupSelection, hideBubble, isBubbleOpen } from './reader-select.js';
 import { setVocabUnderline } from './vocab-store.js';
 import { setupNotes, notesPanel, noteCount, setParaText } from './reader-notes.js';
+import { setupEdit, isEditing, editGuard, closeEdit, openProofreadChapter } from './reader-edit.js';
 import { openSearch, closeSearch, isSearchOpen, resetSearch, searchStep, clearSearchMarks } from './reader-search.js';
 
 let host = null;
@@ -49,6 +50,7 @@ export async function openBook(id, chapter, paragraph) {
     state.translating = null;
     state.bookmarks = bundle.bookmarks || [];
     state.annotations = bundle.annotations || [];
+    state.edits = bundle.edits || [];
     emit('goto', { view: 'reader', scrollTo: visiblePara });
   } catch (e) { toastError('Không mở được sách', e); }
 }
@@ -59,6 +61,7 @@ export async function goChapter(ci, opts = {}) {
   if (!state.book) return;
   ci = clamp(ci);
   if (ci === state.chapter && !opts.force) return;
+  if (editGuard()) return;
   state.chapter = ci;
   visiblePara = 0; state.visiblePara = 0;
   state.activePara = -1;
@@ -71,7 +74,7 @@ export function stepChapter(d) { return goChapter(state.chapter + d); }
 
 /** Đổi ngôn ngữ đích của cuốn đang đọc (lưu riêng theo sách) và nạp bản dịch tương ứng (có thể chưa có). */
 export async function changeTarget(lang) {
-  if (!state.book || lang === state.target || busyTranslating()) return;
+  if (!state.book || lang === state.target || busyTranslating() || editGuard()) return;
   const id = state.book.id;
   try {
     state.target = await api.setBookTarget(id, lang);
@@ -82,6 +85,7 @@ export async function changeTarget(lang) {
 }
 
 export function setMode(m) {
+  if (editGuard()) return;
   state.mode = m;
   store.set('mode', m);
   emit('mode-changed', { mode: m });
@@ -204,6 +208,7 @@ function buildTools() {
   });
   T.moreMenu.append(
     item('search', 'Tìm trong sách', openSearch, 'Ctrl+F'),
+    item('highlighter', 'Soát lỗi chương này bằng AI…', openProofreadChapter),
     item('eye', 'Chế độ tập trung', () => toggleZen(true), 'Z'),
     item('book', 'Từ vựng', () => emit('goto', { view: 'vocab' })),
     item('download', 'Xuất…', () => openExportDialog(b.id, b.title)),
@@ -627,6 +632,7 @@ function onReaderKey(e) {
   if (state.view !== 'reader' || !state.book || state.skin || state.panic || document.querySelector('#modals .modal')) return;
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.key === 'f' || e.key === 'F')) { e.preventDefault(); openSearch(); return; }
   if (isSearchOpen() && e.key === 'F3') { e.preventDefault(); searchStep(e.shiftKey ? -1 : 1); return; }
+  if (e.key === 'Escape' && isEditing()) return;   // ô sửa tự xử lý Esc (hủy sửa)
   if (e.key === 'Escape' && !(isBubbleOpen() && !isTyping(e)) && !document.querySelector('.menu:not([hidden])')) {   // bong bóng bôi đen tự xử lý Esc
     if (isSearchOpen()) { e.preventDefault(); closeSearch(true); } else if (state.zen) { e.preventDefault(); toggleZen(false); }
     return;
@@ -636,6 +642,7 @@ function onReaderKey(e) {
 
 export function setupTranslateEvents() {
   setupNotes();
+  setupEdit();
   document.addEventListener('keydown', onReaderKey, true);
   setupSelection();
   api.onTranslateProgress((p) => {
@@ -663,6 +670,7 @@ async function exportMarks() {
 }
 
 export function leaveReader() {
+  closeEdit();
   resetSearch(); hideBubble();
   state.zen = false; host?.classList.remove('rd-zen', 'rd-peek');
   flushProgress();

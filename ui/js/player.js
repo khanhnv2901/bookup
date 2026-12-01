@@ -2,7 +2,7 @@
 // Thanh tiến độ tính trên cả chương (mỗi đoạn là một khúc); đoạn nào đã sinh audio thì dùng thời lượng thật.
 import { api, makeAudio } from './api.js';
 import { state, emit, on, chapterOriginal, chapterTitle, ttsItem, originalLang, targetLang } from './state.js';
-import { h, clear, icon, toast, toastError, store, $ } from './util.js';
+import { h, clear, icon, toast, toastError, store, hash, $ } from './util.js';
 import { groupVoices, groupKokoro, systemFor } from './voices.js';
 import { installDialog, VOICE_ID, KOKORO_ID, refreshComponents, needComponent } from './components.js';
 
@@ -135,7 +135,7 @@ async function loadVoices(force = false) {
 }
 
 // ---------- cache audio + thời lượng ----------
-function keyFor(ch, i, voice, lang, text) { return `${ch}|${i}|${voice}|${lang}|${text.length}|${text.slice(0, 24)}`; }
+function keyFor(ch, i, voice, lang, text) { return `${ch}|${i}|${voice}|${lang}|${text.length}|${hash(text)}`; }   // hash cả đoạn: sửa chữ (cùng độ dài) không được dùng nhầm audio cũ
 const voiceOf = (it) => voiceOverrides[it.lang] || it.voice;
 
 function disposeAudio(p) {

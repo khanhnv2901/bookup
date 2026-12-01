@@ -101,6 +101,25 @@ export const api = {
   deleteAnnotation: (id, annId) => call('delete_annotation', { id, annId }),
   /** Xuất đánh dấu + tô sáng + ghi chú ra .md; trả đường dẫn hoặc null nếu bỏ qua. */
   exportNotes: (id) => call('export_notes', { id }),
+  // ---- sửa chữ trong sách + soát lỗi bằng AI (docs/EDITING.md) ----
+  // layer: 'orig' (bản gốc) | 'trans:<lang>' (bản dịch). Mọi lệnh sửa trả EditOutcome:
+  // { layer, chapter, changes: [{ paragraph, text, edit }], annotations, bookmarks, moved, orphaned, stale_langs }.
+  listEdits: (id) => call('list_edits', { id }),
+  editParagraph: (id, layer, chapter, paragraph, text) => call('edit_paragraph', { id, layer, chapter, paragraph, text }),
+  /** items: [[đoạn, văn bản mới], …] — một lần ghi cho cả lô (duyệt đề xuất AI của cả chương). */
+  editParagraphs: (id, layer, chapter, items) => call('edit_paragraphs', { id, layer, chapter, items }),
+  /** Hoàn tác lần sửa gần nhất của đoạn. */
+  undoParagraphEdit: (id, layer, chapter, paragraph) => call('undo_paragraph_edit', { id, layer, chapter, paragraph }),
+  /** Khôi phục đoạn về bản gốc ban đầu (trước mọi lần sửa). */
+  restoreParagraphOriginal: (id, layer, chapter, paragraph) => call('restore_paragraph_original', { id, layer, chapter, paragraph }),
+  /** Dịch lại một đoạn có bản dịch cũ (bản gốc đã sửa). Trả bản dịch mới. */
+  translateParagraph: (id, chapter, paragraph, lang) => call('translate_paragraph', { id, chapter, paragraph, lang }),
+  /** AI đề xuất sửa cho đoạn đang gõ (không ghi gì): [{ start, end, find, replace, reason }] (vị trí UTF-16 trong `text`). */
+  proofreadText: (id, layer, text) => call('proofread_text', { id, layer, text }),
+  /** AI soát cả chương (không ghi gì): { paragraphs: [{ paragraph, text, fixes }], checked, total, cancelled, error }. Tiến độ: sự kiện proofread-progress. */
+  proofreadChapter: (id, layer, chapter) => call('proofread_chapter', { id, layer, chapter }),
+  cancelProofread: () => call('cancel_proofread'),
+  onProofreadProgress: (cb) => on('proofread-progress', cb),
   // ---- đọc từ link (docs/WEB-IMPORT.md §5) ----
   /** Xem trước một link: { kind, title, site, author, first_chapter_title, paragraphs_preview, has_next, toc_count, toc_more, is_toc, epub, blocked, can_open_in_app, existing_id, url }. */
   webPreview: (url) => call('web_preview', { url }),

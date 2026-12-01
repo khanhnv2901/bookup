@@ -11,6 +11,7 @@
 pub mod cli_ai;
 pub mod components;
 pub mod cover;
+pub mod edit;
 pub mod export;
 pub mod import;
 pub mod layout;
@@ -21,6 +22,7 @@ pub mod model;
 pub mod ocr;
 pub mod ocr_lang;
 pub mod pdf_render;
+pub mod proofread;
 pub mod safe;
 pub mod secrets;
 pub mod settings;
