@@ -145,5 +145,7 @@ fn huy_giua_cac_trang_ocr() {
     )
     .unwrap_err();
     assert!(bookup_core::import::is_cancelled(&err));
-    assert_eq!(pages_seen.load(Ordering::Relaxed), 1, "phải dừng ngay sau trang đầu");
+    // Trang đang OCR dở lúc bấm Hủy vẫn có thể xong (ocrs chạy 1 trang/lần, kênh đệm 1 trang), nhưng không OCR nốt cả sách.
+    let seen = pages_seen.load(Ordering::Relaxed);
+    assert!((1..=2).contains(&seen), "phải dừng ngay sau trang đầu (thấy {seen} trang)");
 }

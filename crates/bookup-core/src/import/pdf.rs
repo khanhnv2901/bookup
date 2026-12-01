@@ -154,6 +154,10 @@ fn ocr_run(
             scope.spawn(move || loop {
                 let job = job_rx.lock().unwrap_or_else(|e| e.into_inner()).recv();
                 let Ok((n, png)) = job else { break };
+                // Đã hủy: bỏ các trang còn trong hàng đợi thay vì OCR nốt.
+                if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+                    break;
+                }
                 if res_tx.send((n, engine.recognize_layout_png_with(&png, parallel))).is_err() {
                     break;
                 }
@@ -172,12 +176,13 @@ fn ocr_run(
             );
         };
         for (n, &i) in order.iter().enumerate() {
+            // Ghi nhận trang vừa xong trước (người dùng có thể bấm Hủy ngay trong báo tiến độ), rồi mới kiểm hủy.
+            while let Ok(done) = res_rx.try_recv() {
+                record(done, &mut finished);
+            }
             if cancel.load(std::sync::atomic::Ordering::Relaxed) {
                 cancelled = true;
                 break;
-            }
-            while let Ok(done) = res_rx.try_recv() {
-                record(done, &mut finished);
             }
             match r.render_png(i as u32, 2000) {
                 Ok(png) => {

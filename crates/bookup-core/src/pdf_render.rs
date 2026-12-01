@@ -204,6 +204,8 @@ fn dedupe_overlaps(segs: &mut [Seg]) {
 impl PdfRenderer {
     /// Các dòng chữ của lớp chữ trang `index` (0-based) kèm vị trí, để dựng đoạn/chương như trang OCR.
     /// Chỉ pdfium có; `None` nếu trang không có chữ hoặc backend không hỗ trợ.
+    // Trên Linux/macOS enum chỉ có biến thể Pdfium nên mẫu luôn khớp; Windows có thêm WinRT.
+    #[allow(irrefutable_let_patterns)]
     pub fn text_layout(&self, index: u32) -> Option<crate::layout::PageLayout> {
         let Self::Pdfium(d) = self else { return None };
         let page = d.pages().get(index as _).ok()?;
