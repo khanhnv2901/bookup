@@ -98,6 +98,17 @@ fn entry(name: &str) -> Result<keyring::Entry, String> {
     keyring::Entry::new(SERVICE, name).map_err(|e| e.to_string())
 }
 
+/// Chạy thao tác kho mật khẩu ngoài runtime tokio. Trên Linux, keyring dùng zbus bản đồng bộ, tự `block_on` một
+/// runtime riêng → panic "Cannot start a runtime from within a runtime" nếu gọi từ trong tác vụ async
+/// (lệnh Tauri async, dịch, VieNeu). Đang ở trong runtime thì chạy trên một luồng thường riêng.
+fn off_runtime<T: Send>(f: impl FnOnce() -> T + Send) -> T {
+    if tokio::runtime::Handle::try_current().is_ok() {
+        std::thread::scope(|s| s.spawn(f).join().expect("luồng kho mật khẩu bị panic"))
+    } else {
+        f()
+    }
+}
+
 /// Đọc từ kho. `Ok(None)` = không có mục; `Err` = kho không khả dụng.
 fn store_get(name: &str) -> Result<Option<String>, String> {
     if MEMORY_MODE.load(Ordering::SeqCst) {
@@ -105,7 +116,7 @@ fn store_get(name: &str) -> Result<Option<String>, String> {
     }
     #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
     {
-        match entry(name)?.get_password() {
+        match off_runtime(|| entry(name).map(|e| e.get_password()))? {
             Ok(v) => Ok(Some(v)),
             Err(keyring::Error::NoEntry) => Ok(None),
             Err(e) => Err(e.to_string()),
@@ -127,7 +138,7 @@ fn store_set(name: &str, value: &str) -> Result<(), String> {
     }
     #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
     {
-        entry(name)?.set_password(value).map_err(|e| e.to_string())?;
+        off_runtime(|| entry(name).map(|e| e.set_password(value)))?.map_err(|e| e.to_string())?;
         // Đọc lại để chắc chắn kho thật sự giữ được khóa (một số kho ghi "thành công" rồi mất).
         match store_get(name)? {
             Some(v) if v == value => Ok(()),
@@ -148,7 +159,7 @@ pub(crate) fn store_delete(name: &str) -> Result<(), String> {
     }
     #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
     {
-        match entry(name)?.delete_credential() {
+        match off_runtime(|| entry(name).map(|e| e.delete_credential()))? {
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
             Err(e) => Err(e.to_string()),
         }
