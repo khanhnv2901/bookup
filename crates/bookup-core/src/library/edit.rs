@@ -112,6 +112,58 @@ impl Library {
         Ok(())
     }
 
+    /// Ghi các đoạn vừa dịch xong của một chương vào bản dịch **hiện có trên đĩa** (đọc–gộp–ghi dưới khóa sách).
+    /// `items`: `(Some(đoạn) | None = tiêu đề chương, bản dịch, chữ gốc đã gửi đi dịch)`.
+    /// - Đoạn đã có bản dịch mới hơn (không còn thiếu và không cũ: người dùng sửa tay / dịch lại giữa chừng) → không ghi đè.
+    /// - Đoạn đã có lịch sử sửa tay của lớp dịch → không ghi đè.
+    /// - Chữ gốc hiện tại khác chữ đã gửi đi (bị sửa trong lúc dịch) → vẫn lưu bản dịch nhưng giữ/đặt dấu "cũ".
+    pub fn save_translation_merge(
+        &self,
+        id: &str,
+        lang: &str,
+        chapter: usize,
+        items: &[(Option<usize>, String, String)],
+    ) -> Result<()> {
+        validate_id(id)?;
+        let Layer::Trans(lang) = Layer::parse(&format!("trans:{lang}"))? else { unreachable!() };
+        let book = self.load_book(id)?;
+        {
+            lock_book!(self, id);
+            let mut t = self.load_translation(&book, &lang);
+            let edits = self.load_edits(id);
+            let layer = Layer::Trans(lang.clone()).as_str();
+            for (idx, text, src) in items {
+                match idx {
+                    None => {
+                        if let Some(slot) = t.chapter_titles.get_mut(chapter) {
+                            if slot.is_none() {
+                                *slot = Some(text.clone());
+                            }
+                        }
+                    }
+                    Some(pi) => {
+                        let pi = *pi;
+                        if !t.needs_translation(chapter, pi)
+                            || edits.iter().any(|e| e.layer == layer && e.chapter == chapter && e.paragraph == pi)
+                        {
+                            continue;
+                        }
+                        let Some(cur) = book.chapters.get(chapter).and_then(|c| c.paragraphs.get(pi)) else { continue };
+                        t.chapters[chapter][pi] = Some(text.clone());
+                        if cur == src {
+                            t.clear_stale(chapter, pi);
+                        } else {
+                            t.mark_stale(chapter, pi);
+                        }
+                    }
+                }
+            }
+            write_json(&self.book_dir(id).join(format!("translation.{lang}.json")), &t)?;
+        }
+        self.write_index(&self.build_index(&book));
+        Ok(())
+    }
+
     fn write_edits(&self, id: &str, edits: &[ParaEdit]) -> Result<()> {
         let path = self.edits_path(id);
         if edits.is_empty() {
@@ -536,6 +588,63 @@ mod tests {
         // Lịch sử của lớp gốc và lớp dịch tách biệt.
         assert_eq!(lib.load_edits("b1").iter().filter(|e| e.layer == "orig").count(), 1);
         assert_eq!(lib.load_edits("b1").iter().filter(|e| e.layer == "trans:vi").count(), 0);
+    }
+
+    #[test]
+    fn luu_ban_dich_gop_khong_de_mat_sua_tay_va_dau_cu() {
+        let (_d, lib, book) = lib_with_book();
+        // Tác vụ dịch chương 0 bắt đầu: nhớ chữ gốc lúc gửi đi.
+        let src0 = book.chapters[0].paragraphs[0].clone();
+        let src1 = book.chapters[0].paragraphs[1].clone();
+        let mut t = Translation::empty_for(&book, "vi");
+        t.chapters[0][1] = Some("Bản dịch cũ đoạn 1".into());
+        lib.save_translation("b1", &t).unwrap();
+        lib.edit_paragraph("b1", "orig", 0, 1, "Second paragraph here, edited.").unwrap(); // đoạn 1 thành cũ → cần dịch lại
+
+        // Trong lúc tác vụ chạy, người dùng: dịch lại đoạn 1; điền + sửa tay đoạn 0 lớp dịch; sửa gốc đoạn 0.
+        lib.set_retranslated("b1", "vi", 0, 1, "Dịch lại tay đoạn 1").unwrap();
+        let mut t = lib.load_translation(&book, "vi");
+        t.chapters[0][0] = Some("Đoạn 0 người dùng điền".into());
+        lib.save_translation("b1", &t).unwrap();
+        lib.edit_paragraph("b1", "trans:vi", 0, 0, "Đoạn 0 sửa tay").unwrap();
+        lib.edit_paragraph("b1", "orig", 0, 0, "I receive the letter today.").unwrap();
+
+        // Tác vụ lưu lô của nó.
+        lib.save_translation_merge(
+            "b1",
+            "vi",
+            0,
+            &[
+                (None, "Chương một".into(), "One".into()),
+                (Some(0), "Dịch máy 0".into(), src0),
+                (Some(1), "Dịch máy 1".into(), src1),
+            ],
+        )
+        .unwrap();
+        let t = lib.load_translation(&book, "vi");
+        assert_eq!(t.chapter_titles[0].as_deref(), Some("Chương một"));
+        assert_eq!(t.chapters[0][0].as_deref(), Some("Đoạn 0 sửa tay"), "chỗ sửa tay còn nguyên");
+        assert_eq!(t.chapters[0][1].as_deref(), Some("Dịch lại tay đoạn 1"), "đoạn đã được dịch lại không bị đè");
+        assert_eq!(
+            lib.load_edits("b1").iter().filter(|e| e.layer == "trans:vi").count(),
+            1,
+            "lịch sử sửa còn khớp với file dịch"
+        );
+
+        // Chữ gốc đổi sau khi gửi đi: vẫn có bản dịch nhưng dấu cũ phải còn; khớp chữ hiện tại thì bỏ dấu.
+        let mut t2 = Translation::empty_for(&book, "en");
+        t2.chapters[1][0] = Some("old".into());
+        lib.save_translation("b1", &t2).unwrap();
+        lib.edit_paragraph("b1", "orig", 1, 0, "Another chapter edited twice.").unwrap();
+        assert!(lib.load_translation(&book, "en").is_stale(1, 0));
+        lib.save_translation_merge("b1", "en", 1, &[(Some(0), "new".into(), "Another chapter.".into())]).unwrap();
+        let en = lib.load_translation(&book, "en");
+        assert_eq!(en.chapters[1][0].as_deref(), Some("new"));
+        assert!(en.is_stale(1, 0), "chữ gốc đã đổi sau khi gửi đi: dấu cũ phải còn");
+        lib.save_translation_merge("b1", "en", 1, &[(Some(0), "newest".into(), "Another chapter edited twice.".into())]).unwrap();
+        let en = lib.load_translation(&book, "en");
+        assert_eq!(en.chapters[1][0].as_deref(), Some("newest"));
+        assert!(!en.is_stale(1, 0), "khớp chữ gốc hiện tại thì bỏ dấu cũ");
     }
 
     #[test]

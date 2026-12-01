@@ -651,15 +651,18 @@ pub async fn translate_chapter_stream(
     let total = items.len();
     let mut done = 0;
     on_progress(0, total);
-    let save = |t: &crate::model::Translation| {
-        let (lib, id, t) = (library.clone(), book.id.clone(), t.clone());
+    // Ghi kiểu đọc–gộp–ghi: chỉ các đoạn vừa dịch xong được đưa vào file hiện có trên đĩa, nên việc người dùng sửa tay,
+    // sửa bản gốc (dấu "cũ"), hoàn tác hay dịch lại một đoạn trong lúc đang dịch không bị lần ghi này đè mất.
+    let lang = translation.lang.clone();
+    let save = |items: Vec<(Option<usize>, String, String)>| {
+        let (lib, id, lang) = (library.clone(), book.id.clone(), lang.clone());
         async move {
-            tokio::task::spawn_blocking(move || lib.save_translation(&id, &t))
+            tokio::task::spawn_blocking(move || lib.save_translation_merge(&id, &lang, chapter, &items))
                 .await
                 .map_err(|e| anyhow!("luồng ghi bản dịch bị lỗi: {e}"))?
         }
     };
-    let mut dirty = false;
+    let mut pending: Vec<(Option<usize>, String, String)> = Vec::new();
     let mut last_save = std::time::Instant::now();
     let batches = translator.make_batches(items);
     let width = translator.concurrency();
@@ -697,13 +700,15 @@ pub async fn translate_chapter_stream(
             for (batch, r) in group.iter().zip(results) {
                 match r.expect("mỗi lô đều có kết quả") {
                     Ok(out) => {
-                        for ((idx, _), t) in batch.iter().zip(out) {
+                        for ((idx, src), t) in batch.iter().zip(out) {
                             if *idx == TITLE {
                                 translation.chapter_titles[chapter] = Some(t.clone());
+                                pending.push((None, t.clone(), src.clone()));
                                 delta.push((None, t));
                             } else {
                                 translation.chapters[chapter][*idx] = Some(t.clone());
                                 translation.clear_stale(chapter, *idx);
+                                pending.push((Some(*idx), t.clone(), src.clone()));
                                 delta.push((Some(*idx), t));
                             }
                         }
@@ -715,10 +720,8 @@ pub async fn translate_chapter_stream(
                 }
             }
             if !delta.is_empty() {
-                dirty = true;
                 if last_save.elapsed() >= save_every {
-                    save(translation).await?;
-                    dirty = false;
+                    save(std::mem::take(&mut pending)).await?;
                     last_save = std::time::Instant::now();
                 }
                 on_delta(delta);
@@ -732,13 +735,13 @@ pub async fn translate_chapter_stream(
     }
     .await;
     // Hết chương / hủy / lỗi: ghi nốt phần chưa ghi (lỗi của chính lần dịch được ưu tiên báo).
-    if dirty {
-        let saved = save(translation).await;
-        run?;
-        saved?;
-        return Ok(());
+    let saved = if pending.is_empty() { Ok(()) } else { save(std::mem::take(&mut pending)).await };
+    if saved.is_ok() {
+        // Lấy lại bản đã gộp trên đĩa (có cả thay đổi của người dùng) để trả về / hiển thị.
+        *translation = library.load_translation(book, &lang);
     }
-    run
+    run?;
+    saved
 }
 
 #[cfg(test)]
