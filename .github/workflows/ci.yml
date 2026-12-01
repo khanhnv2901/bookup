@@ -1,10 +1,7 @@
 name: CI
 
-# Tiết kiệm phút Actions của repo private (macOS tính x10, Windows x2):
-# - push lên main và PR: chỉ Linux (Windows đã kiểm ở máy trước khi merge).
-# - Đủ Windows + macOS + Linux: chạy tay (`gh workflow run ci.yml`, bắt buộc trước khi phát hành),
-#   push tag v*, và mỗi thứ Hai để bắt sớm lỗi chỉ có trên một hệ điều hành.
-# - Thay đổi chỉ ở tài liệu không chạy CI.
+# Repo công khai nên Actions miễn phí: chạy đủ Windows + macOS + Linux cho mọi push lên main, PR, tag v*,
+# chạy tay và mỗi thứ Hai. Thay đổi chỉ ở tài liệu không chạy CI.
 on:
   push:
     branches: [main]
@@ -82,8 +79,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Push lên main / PR: chỉ Linux; chạy tay, tag v*, lịch tuần: đủ 3 hệ điều hành (xem ghi chú đầu file).
-        os: ${{ fromJSON(((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'pull_request') && '["ubuntu-22.04"]' || '["windows-latest", "macos-latest", "ubuntu-22.04"]') }}
+        os: [windows-latest, macos-latest, ubuntu-22.04]
     steps:
       - uses: actions/checkout@v4
 

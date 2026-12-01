@@ -5,6 +5,9 @@ Ghi chú của mục khớp với phiên bản được dùng làm nội dung Re
 
 ## [Chưa phát hành]
 
+### Giấy phép
+- **Mã nguồn BookUp công khai** tại https://github.com/khanhnv2901/bookup (MIT). LAME (mã hóa MP3 khi xuất sách nói, LGPL-2.0-or-later, liên kết tĩnh) nay có thông báo và toàn văn giấy phép trong `licenses/` và trong Cài đặt › Giấy phép bên thứ ba (hiện cả khi chưa tải gói giọng đọc).
+
 ### Bảo mật
 - **Sidecar giọng đọc có xác thực**: app sinh token ngẫu nhiên 256 bit mỗi lần khởi động sidecar, truyền qua biến môi trường `BOOKUP_SIDECAR_TOKEN` (không nằm trong tham số dòng lệnh). Mọi yêu cầu phải có `Authorization: Bearer <token>` (so sánh hằng thời gian), sai hoặc thiếu trả 401; yêu cầu có header `Origin` (từ trang web trong trình duyệt) hoặc `Host` lạ (DNS rebinding) bị từ chối 403. Trước đây trang web bất kỳ có thể POST lên `127.0.0.1:<cổng>` để ép tải mô hình hoặc ghi file vào `voices/custom/`. Chế độ `--fake` cũng kiểm token; chạy `voice_server.py` bằng tay giờ phải đặt `BOOKUP_SIDECAR_TOKEN` (≥ 32 ký tự).
 - **Bật CSP** cho giao diện (trước đây tắt): chỉ nạp script/ảnh/âm thanh từ chính app, `bookup://` (bìa) và `blob:` (giọng đọc); chặn mọi kết nối mạng từ trang giao diện ngoài IPC. Đã kiểm trong app thật: thư viện và bìa, mở sách, nghe, cài đặt, sổ từ vựng, 6 giao diện ngụy trang và cửa sổ trang web đều không có vi phạm CSP.

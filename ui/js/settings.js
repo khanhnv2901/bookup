@@ -512,9 +512,8 @@ function licensesBlock() {
       const r = await api.thirdPartyLicenses();
       clear(box);
       box.append(h('p', { class: 'desc' }, 'BookUp dùng các thành phần mã nguồn mở bên dưới (chạy trong tiến trình riêng, giao tiếp qua HTTP trên máy bạn). Gồm cả espeak-ng (GPL-3.0-or-later, qua gói espeakng-loader) dùng để phát âm tiếng Anh cho Kokoro; mã nguồn: https://github.com/espeak-ng/espeak-ng và https://github.com/thewh1teagle/espeakng-loader.'));
-      if (!r.installed || !r.sections.length) {
-        box.append(h('div', { class: 'note' }, 'Chưa cài gói giọng đọc nên chưa có danh sách giấy phép chi tiết. Sau khi tải gói giọng đọc ở “Thư viện & Thành phần”, nội dung đầy đủ sẽ hiện ở đây.'));
-        return;
+      if (!r.installed) {
+        box.append(h('div', { class: 'note' }, 'Chưa cài gói giọng đọc nên chưa có danh sách giấy phép của gói đó. Sau khi tải gói giọng đọc ở “Thư viện & Thành phần”, nội dung đầy đủ sẽ hiện ở đây.'));
       }
       for (const sec of r.sections) {
         box.append(h('details', { style: { margin: '6px 0' } }, h('summary', null, sec.title),

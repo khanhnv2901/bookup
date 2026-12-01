@@ -262,6 +262,9 @@ pub async fn third_party_licenses(state: State<'_, AppState>) -> Res<Licenses> {
                 sections.push(LicenseSection { title, text });
             }
         };
+        // LAME (LGPL, liên kết tĩnh để xuất MP3): luôn có, không phụ thuộc gói tải thêm.
+        add("LAME — mã hóa MP3 (LGPL)".into(), include_str!("../../licenses/LAME-NOTICE.txt").into());
+        add("LAME — giấy phép (LGPL)".into(), include_str!("../../licenses/LAME-COPYING.txt").into());
         if let Some(t) = read(&lic.join("README.txt")) {
             add("Tổng quan".into(), t);
         }

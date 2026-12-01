@@ -95,7 +95,7 @@ Dự phòng: **giọng hệ thống** (chọn "Giọng hệ thống" ở Cài đ
 
 ## Giấy phép
 
-MIT.
+MIT (xem `LICENSE`). Xuất sách nói ra MP3 dùng LAME (LGPL-2.0-or-later), liên kết tĩnh; thông báo và toàn văn giấy phép ở `licenses/` và trong app (Cài đặt › Giấy phép bên thứ ba).
 
 ## Thành phần tải thêm và gói dựng sẵn
 

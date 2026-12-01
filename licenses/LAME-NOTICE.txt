@@ -1,0 +1,8 @@
+BookUp dùng LAME 3.100 (thư viện mã hóa MP3, https://lame.sourceforge.io / www.mp3dev.org)
+để xuất sách nói ra file MP3. LAME được phát hành theo GNU Library General Public License
+phiên bản 2 (LGPL-2.0-or-later); toàn văn giấy phép ở mục "LAME — giấy phép (LGPL)".
+
+LAME được liên kết tĩnh vào BookUp qua crate Rust mp3lame-sys 0.1.11 (mã nguồn LAME không bị sửa đổi).
+Theo LGPL, bạn có quyền thay LAME bằng bản khác và liên kết lại: toàn bộ mã nguồn BookUp
+(giấy phép MIT) công khai tại https://github.com/khanhnv2901/bookup, kèm hướng dẫn build trong README.
+Mã nguồn LAME: https://sourceforge.net/projects/lame/files/lame/3.100/
