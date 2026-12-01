@@ -1,0 +1,12 @@
+# -*- coding: utf-8 -*-
+# Phụ thuộc Python của sidecar giọng đọc, dùng để quét lỗ hổng bằng `pip-audit` (xem docs/TESTING.md).
+# App KHÔNG cài từ file này: gói runtime do CI dựng (docs/DISTRIBUTION.md §5) và bản ghim nằm ở
+# crates/bookup-core/src/tts/vieneu.rs (VIENEU_VERSION, KOKORO_ONNX_VERSION) — hai nơi phải khớp nhau
+# (có test kiểm trong crates/bookup-core/tests/sidecar_requirements.rs).
+vieneu==3.8.5
+kokoro-onnx==0.6.1
+# Phụ thuộc trực tiếp mà voice_server.py nhập (numpy cũng cần cho test --fake).
+numpy
+scipy
+onnxruntime
+psutil

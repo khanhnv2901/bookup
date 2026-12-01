@@ -12,8 +12,19 @@ Ghi chú của mục khớp với phiên bản được dùng làm nội dung Re
 - **CSV không còn bị chèn công thức**: ô bắt đầu bằng `=`, `+`, `-`, `@`, tab hoặc xuống dòng được thêm `'` phía trước (xuất ngụy trang Excel/CSV và xuất sổ từ vựng). Tiêu đề chương ở bản ngụy trang CSV đổi từ `== … ==` (Excel báo `#NAME?`) thành `— … —`. Xuất Anki không đổi.
 - **Khóa `vieneu_api_key`** (server VieNeu bên ngoài) chuyển vào kho mật khẩu hệ điều hành như các khóa khác, tự di trú khỏi `settings.json`; cũng đọc được từ biến môi trường `BOOKUP_VIENEU_API_KEY`.
 - `bookup://` xử lý trên pool luồng chặn của Tauri thay vì tạo luồng mới cho mỗi bìa, và bỏ header CORS `*` không cần.
+- Nâng `zip` 2 → 9 (sửa 6 lỗ hổng RUSTSEC liên quan `extract`, symlink, AES), `lopdf` và `pdf-extract` (RUSTSEC-2026-0187: tràn stack khi PDF lồng sâu), `rust_xlsxwriter`, và `sha2` (bản 0.11.2 đã bị yanked).
+
+### Kiểm thử
+- **Test giao diện E2E** (`tests/ui/`, Playwright + dữ liệu giả, server tĩnh cổng ngẫu nhiên): thư viện (tìm, lọc, lưới/danh sách, menu ⋮), đọc (Gốc/Dịch/Song ngữ, bong bóng chọn chữ, tô sáng, Zen/Esc, trình phát), từ vựng (lưu từ, lật thẻ, phím 1–4, ← không thoát khi ôn), 6 giao diện ngụy trang không lộ giao diện thường, cài đặt. Mọi test fail nếu có lỗi console/`pageerror`.
+- **Quét trợ năng axe-core** cho Thư viện, Đọc, Từ vựng, Cài đặt ở cả 3 giao diện sáng/sepia/tối; fail khi có vi phạm serious/critical.
+- **`cargo deny`** (`deny.toml`: lỗ hổng RustSec, crate yanked, giấy phép, nguồn) và **`pip-audit`** cho phụ thuộc sidecar (`sidecar/requirements.txt`, có test giữ khớp với bản ghim trong mã); chạy trong CI.
+- **Test ngẫu nhiên bộ đọc file** (`proptest`, seed cố định, chạy trên stable): EPUB, DOCX, HTML, TXT/MD và ảnh hỏng không được làm panic hoặc treo. Thêm `fuzz/` (cargo-fuzz, nightly, chạy tay) cho EPUB và HTML.
+- CI: job `ui-e2e` mới; `cargo deny` và `pip-audit` chạy trong job Rust (Linux). Cách chạy từng lớp: `docs/TESTING.md`.
 
 ### Sửa
+- Menu ⋮ của thẻ sách ở cột đầu không còn tràn ra ngoài mép trái cửa sổ.
+- Nghe lần đầu khi chưa có giọng đọc chỉ hiện một hộp "Cần tải giọng đọc" (trước đây hai hộp xếp chồng, phải bấm "Để sau" hai lần).
+- Chữ phím tắt (`Space`) trên nút chính ở màn ôn từ vựng đạt tương phản WCAG AA ở giao diện sáng.
 - Tiến độ đọc, đánh dấu trang, tô sáng và `meta.json` không còn ghi đè lẫn nhau khi lưu tiến độ và ghi nhận mở sách chạy cùng lúc (khóa theo sách trong thư viện, có test đa luồng).
 - Ôn thẻ: phím ← không còn thoát khỏi màn Từ vựng khi đang ôn (Esc vẫn thoát).
 - Tô sáng không bị lệch khi có chữ thêm vào nút trong đoạn (đếm vị trí cùng cách với `paraText()`).

@@ -1,0 +1,30 @@
+[package]
+name = "bookup-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+tempfile = "3"
+bookup-core = { path = "../crates/bookup-core" }
+
+# Tách khỏi workspace chính: cargo-fuzz cần nightly và cờ sanitizer riêng, không được ảnh hưởng `cargo test --workspace`.
+[workspace]
+
+[[bin]]
+name = "epub"
+path = "fuzz_targets/epub.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "html"
+path = "fuzz_targets/html.rs"
+test = false
+doc = false
+bench = false

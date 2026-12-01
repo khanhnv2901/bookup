@@ -10,3 +10,7 @@ src-tauri/tauri.noupdater.conf.json
 /vendor/
 __pycache__/
 *.pyc
+/fuzz/corpus/
+/fuzz/artifacts/
+/fuzz/target/
+/fuzz/Cargo.lock
