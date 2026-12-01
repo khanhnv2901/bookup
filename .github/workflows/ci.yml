@@ -75,6 +75,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Giải phóng ổ đĩa (Linux)
+        # Runner Ubuntu chỉ còn ~14 GB trống; build app Tauri + test OCR từng làm đầy ổ ("No space left on device").
+        if: runner.os == 'Linux'
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          df -h /
+
       - name: Cài thư viện hệ thống (Linux)
         if: runner.os == 'Linux'
         run: |
