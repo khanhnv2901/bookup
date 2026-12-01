@@ -154,7 +154,7 @@ fn csv_has_seven_columns_per_row() {
     assert_eq!(rows[0][6], "Ghi chú");
     assert!(rows.iter().all(|r| r[6].chars().count() <= 220 || r[4] == "Nhóm"));
     assert_eq!(rows[1][4], "Nhóm");
-    assert_eq!(rows[1][6], "== Chương 1: Khởi đầu ==");
+    assert_eq!(rows[1][6], "— Chương 1: Khởi đầu —");
 }
 
 #[test]

@@ -245,38 +245,13 @@ impl Fetcher {
 
     /// Kiểm tra scheme và địa chỉ đích (SSRF).
     async fn check_url(&self, url: &Url) -> Result<(), WebError> {
-        if !matches!(url.scheme(), "http" | "https") {
-            return Err(WebError::InvalidUrl("chỉ hỗ trợ http và https".into()));
-        }
-        let Some(host) = url.host_str() else {
-            return Err(WebError::InvalidUrl("thiếu tên miền".into()));
-        };
-        if self.allow_local {
+        let Some((h, port)) = screen_url(url, self.allow_local)? else {
             return Ok(());
-        }
-        let blocked = || WebError::InvalidUrl("không truy cập địa chỉ mạng nội bộ".into());
-        let h = host.trim_start_matches('[').trim_end_matches(']').to_ascii_lowercase();
-        if h == "localhost"
-            || h.ends_with(".localhost")
-            || h.ends_with(".local")
-            || h.ends_with(".internal")
-            || h.ends_with(".lan")
-        {
-            return Err(blocked());
-        }
-        if let Ok(ip) = h.parse::<IpAddr>() {
-            return if is_internal_ip(ip) { Err(blocked()) } else { Ok(()) };
-        }
-        let port = url.port_or_known_default().unwrap_or(80);
+        };
         let addrs = tokio::net::lookup_host((h.as_str(), port))
             .await
             .map_err(|e| WebError::Network(format!("không phân giải được tên miền ({e})")))?;
-        for a in addrs {
-            if is_internal_ip(a.ip()) {
-                return Err(blocked());
-            }
-        }
-        Ok(())
+        screen_addrs(addrs.map(|a| a.ip()))
     }
 
     /// Có được tải `url` theo robots.txt của host không (cache theo host). Lỗi mạng → coi như được phép.
@@ -362,6 +337,62 @@ pub fn looks_like_challenge(html: &str) -> bool {
     ]
     .iter()
     .any(|m| l.contains(m))
+}
+
+/// Bước kiểm SSRF không cần mạng: scheme http/https, có host, host không phải tên/IP nội bộ.
+/// Trả `Some((host, port))` khi host là tên miền còn phải phân giải rồi kiểm từng IP bằng [`screen_addrs`].
+fn screen_url(url: &Url, allow_local: bool) -> Result<Option<(String, u16)>, WebError> {
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err(WebError::InvalidUrl("chỉ hỗ trợ http và https".into()));
+    }
+    let Some(host) = url.host_str() else {
+        return Err(WebError::InvalidUrl("thiếu tên miền".into()));
+    };
+    if allow_local {
+        return Ok(None);
+    }
+    let blocked = || WebError::InvalidUrl("không truy cập địa chỉ mạng nội bộ".into());
+    let h = host.trim_start_matches('[').trim_end_matches(']').to_ascii_lowercase();
+    if h == "localhost" || h.ends_with(".localhost") || h.ends_with(".local") || h.ends_with(".internal") || h.ends_with(".lan") {
+        return Err(blocked());
+    }
+    if let Ok(ip) = h.parse::<IpAddr>() {
+        return if is_internal_ip(ip) { Err(blocked()) } else { Ok(None) };
+    }
+    Ok(Some((h, url.port_or_known_default().unwrap_or(80))))
+}
+
+fn screen_addrs(ips: impl Iterator<Item = IpAddr>) -> Result<(), WebError> {
+    for ip in ips {
+        if is_internal_ip(ip) {
+            return Err(WebError::InvalidUrl("không truy cập địa chỉ mạng nội bộ".into()));
+        }
+    }
+    Ok(())
+}
+
+/// Kiểm SSRF đồng bộ (phân giải DNS bằng luồng gọi) cho nơi không async được, như `on_navigation` của webview.
+/// Cùng quy tắc với bộ tải trang: chặn loopback, LAN, link-local, tên `.local`/`.internal`.
+pub fn check_public_url_blocking(url: &Url) -> Result<(), WebError> {
+    use std::net::ToSocketAddrs;
+    let Some((h, port)) = screen_url(url, false)? else {
+        return Ok(());
+    };
+    let addrs = (h.as_str(), port)
+        .to_socket_addrs()
+        .map_err(|e| WebError::Network(format!("không phân giải được tên miền ({e})")))?;
+    screen_addrs(addrs.map(|a| a.ip()))
+}
+
+/// Bản async của [`check_public_url_blocking`] (cho lúc mở URL lần đầu).
+pub async fn check_public_url(url: &Url) -> Result<(), WebError> {
+    let Some((h, port)) = screen_url(url, false)? else {
+        return Ok(());
+    };
+    let addrs = tokio::net::lookup_host((h.as_str(), port))
+        .await
+        .map_err(|e| WebError::Network(format!("không phân giải được tên miền ({e})")))?;
+    screen_addrs(addrs.map(|a| a.ip()))
 }
 
 pub fn is_internal_ip(ip: IpAddr) -> bool {
@@ -585,5 +616,28 @@ mod tests {
             let e = f.get(&Url::parse(u).unwrap(), false).await.unwrap_err();
             assert!(matches!(e, WebError::InvalidUrl(_)), "{u}: {e:?}");
         }
+    }
+
+    #[tokio::test]
+    async fn kiem_ssrf_dung_chung_cho_cua_so_web() {
+        for u in [
+            "http://127.0.0.1:8765/health",
+            "http://localhost/",
+            "http://192.168.0.10/",
+            "http://10.0.0.1/",
+            "http://169.254.169.254/latest/meta-data",
+            "http://[::1]/",
+            "http://[fe80::1]/",
+            "http://nas.local/",
+            "file:///C:/x",
+            "javascript:alert(1)",
+        ] {
+            let url = Url::parse(u).unwrap();
+            assert!(check_public_url(&url).await.is_err(), "async {u}");
+            assert!(check_public_url_blocking(&url).is_err(), "sync {u}");
+        }
+        let ok = Url::parse("http://93.184.216.34/").unwrap();
+        assert!(check_public_url(&ok).await.is_ok());
+        assert!(check_public_url_blocking(&ok).is_ok());
     }
 }

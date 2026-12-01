@@ -978,6 +978,8 @@ mod gemini_tests {
     fn from_settings_gemini_can_khoa() {
         let _g = crate::secrets::test_lock();
         std::env::remove_var("BOOKUP_GEMINI_API_KEY");
+        crate::secrets::use_memory_backend(); // không đụng kho thật; xóa khóa do test khác để lại
+        crate::secrets::store_delete("gemini_api_key").unwrap();
         let s = Settings { translator: "gemini".into(), ..Settings::default() };
         let e = Translator::from_settings(&s).err().unwrap().to_string();
         assert!(e.contains("khóa API Gemini"), "{e}");

@@ -5,6 +5,14 @@ Ghi chú của mục khớp với phiên bản được dùng làm nội dung Re
 
 ## [Chưa phát hành]
 
+### Bảo mật
+- **Sidecar giọng đọc có xác thực**: app sinh token ngẫu nhiên 256 bit mỗi lần khởi động sidecar, truyền qua biến môi trường `BOOKUP_SIDECAR_TOKEN` (không nằm trong tham số dòng lệnh). Mọi yêu cầu phải có `Authorization: Bearer <token>` (so sánh hằng thời gian), sai hoặc thiếu trả 401; yêu cầu có header `Origin` (từ trang web trong trình duyệt) hoặc `Host` lạ (DNS rebinding) bị từ chối 403. Trước đây trang web bất kỳ có thể POST lên `127.0.0.1:<cổng>` để ép tải mô hình hoặc ghi file vào `voices/custom/`. Chế độ `--fake` cũng kiểm token; chạy `voice_server.py` bằng tay giờ phải đặt `BOOKUP_SIDECAR_TOKEN` (≥ 32 ký tự).
+- **Bật CSP** cho giao diện (trước đây tắt): chỉ nạp script/ảnh/âm thanh từ chính app, `bookup://` (bìa) và `blob:` (giọng đọc); chặn mọi kết nối mạng từ trang giao diện ngoài IPC. Đã kiểm trong app thật: thư viện và bìa, mở sách, nghe, cài đặt, sổ từ vựng, 6 giao diện ngụy trang và cửa sổ trang web đều không có vi phạm CSP.
+- **Cửa sổ "Mở trang trong app" kiểm SSRF** như bộ tải trang: chặn localhost, mạng LAN, link-local và tên `.local`/`.internal`, cả ở link mở đầu lẫn khi trang tự chuyển hướng.
+- **CSV không còn bị chèn công thức**: ô bắt đầu bằng `=`, `+`, `-`, `@`, tab hoặc xuống dòng được thêm `'` phía trước (xuất ngụy trang Excel/CSV và xuất sổ từ vựng). Tiêu đề chương ở bản ngụy trang CSV đổi từ `== … ==` (Excel báo `#NAME?`) thành `— … —`. Xuất Anki không đổi.
+- **Khóa `vieneu_api_key`** (server VieNeu bên ngoài) chuyển vào kho mật khẩu hệ điều hành như các khóa khác, tự di trú khỏi `settings.json`; cũng đọc được từ biến môi trường `BOOKUP_VIENEU_API_KEY`.
+- `bookup://` xử lý trên pool luồng chặn của Tauri thay vì tạo luồng mới cho mỗi bìa, và bỏ header CORS `*` không cần.
+
 ## [0.1.3]
 
 ### Mới

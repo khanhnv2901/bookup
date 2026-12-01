@@ -168,6 +168,7 @@ impl Settings {
             KeyId::Claude => &mut self.claude_api_key,
             KeyId::OpenAi => &mut self.openai_api_key,
             KeyId::Gemini => &mut self.gemini_api_key,
+            KeyId::Vieneu => &mut self.vieneu_api_key,
         }
     }
 

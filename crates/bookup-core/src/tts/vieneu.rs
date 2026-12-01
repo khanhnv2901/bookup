@@ -345,6 +345,8 @@ pub fn setup(root: &Path, on_line: impl Fn(&str) + Sync) -> Result<()> {
 struct Running {
     child: Option<Child>,
     base_url: String,
+    /// Token Bearer ngẫu nhiên của sidecar do ta khởi động (None với server ngoài).
+    token: Option<String>,
     /// Chữ ký cấu hình đã khởi động, để biết khi nào phải khởi động lại.
     sig: String,
 }
@@ -379,6 +381,16 @@ fn sig_of(s: &Settings) -> String {
     } else {
         format!("managed|{}|{}", s.vieneu_model, s.vieneu_precision)
     }
+}
+
+/// Token Bearer 256 bit ngẫu nhiên (SHA-256 của nhiều UUID v4 lấy từ CSPRNG của hệ điều hành), hex.
+fn new_token() -> String {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    for _ in 0..3 {
+        h.update(uuid::Uuid::new_v4().as_bytes());
+    }
+    h.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -418,11 +430,15 @@ impl VieneuService {
     }
 
     fn auth(&self, rb: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
-        let key = self.settings().vieneu_api_key;
-        if key.is_empty() {
-            rb
+        let s = self.settings();
+        let key = if s.vieneu_mode == "external" {
+            crate::secrets::resolve(crate::secrets::KeyId::Vieneu, &s.vieneu_api_key)
         } else {
-            rb.bearer_auth(key)
+            lock(&self.inner.running).as_ref().and_then(|r| r.token.clone())
+        };
+        match key {
+            Some(k) if !k.is_empty() => rb.bearer_auth(k),
+            _ => rb,
         }
     }
 
@@ -519,7 +535,7 @@ impl VieneuService {
             }
             match self.health(&url, Some(engine)).await {
                 Some(_) => {
-                    *lock(&self.inner.running) = Some(Running { child: None, base_url: url.clone(), sig });
+                    *lock(&self.inner.running) = Some(Running { child: None, base_url: url.clone(), token: None, sig });
                     return self.wait_ready_with(&url, engine, &|_| {}).await;
                 }
                 None => bail!("Không kết nối được server VieNeu tại {url}. Hãy kiểm tra server đang chạy."),
@@ -577,7 +593,9 @@ impl VieneuService {
         if std::env::var_os("BOOKUP_VIENEU_FAKE").is_some() {
             cmd.arg("--fake");
         }
-        cmd.env("PYTHONIOENCODING", "utf-8")
+        let token = new_token();
+        cmd.env("BOOKUP_SIDECAR_TOKEN", &token) // qua biến môi trường, không qua tham số dòng lệnh
+            .env("PYTHONIOENCODING", "utf-8")
             .env("PYTHONUTF8", "1")
             .env("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
             .env("HF_HOME", hf_home(root));
@@ -585,7 +603,7 @@ impl VieneuService {
         quiet(&mut cmd);
         let child = cmd.spawn().context("không khởi động được sidecar VieNeu")?;
         let url = format!("http://127.0.0.1:{port}");
-        *lock(&self.inner.running) = Some(Running { child: Some(child), base_url: url.clone(), sig: sig_of(s) });
+        *lock(&self.inner.running) = Some(Running { child: Some(child), base_url: url.clone(), token: Some(token), sig: sig_of(s) });
         Ok(url)
     }
 
@@ -908,6 +926,13 @@ pub fn parse_voices(body: &str) -> Result<Vec<VoiceInfo>> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn token_sidecar_du_dai_va_khong_lap() {
+        let (a, b) = (super::new_token(), super::new_token());
+        assert_eq!(a.len(), 64);
+        assert_ne!(a, b);
+    }
+
     use super::*;
 
     #[test]
