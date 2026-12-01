@@ -21,6 +21,7 @@ pub mod model;
 pub mod ocr;
 pub mod ocr_lang;
 pub mod pdf_render;
+pub mod safe;
 pub mod secrets;
 pub mod settings;
 pub mod text;

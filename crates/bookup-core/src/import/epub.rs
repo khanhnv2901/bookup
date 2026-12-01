@@ -5,14 +5,14 @@ use super::Imported;
 use crate::model::Chapter;
 use anyhow::{anyhow, Context, Result};
 use std::collections::HashMap;
-use std::io::Read;
 use std::path::Path;
 
 pub fn import(path: &Path) -> Result<Imported> {
     let file = std::fs::File::open(path)?;
     let mut zip = zip::ZipArchive::new(file).context("file EPUB hỏng (không phải zip)")?;
+    let mut budget = crate::safe::MAX_TOTAL_BYTES;
 
-    let container = read_entry(&mut zip, "META-INF/container.xml")?;
+    let container = read_entry(&mut zip, "META-INF/container.xml", &mut budget)?;
     let cdoc = roxmltree::Document::parse(&container)?;
     let opf_path = cdoc
         .descendants()
@@ -22,7 +22,7 @@ pub fn import(path: &Path) -> Result<Imported> {
         .to_string();
     let opf_dir = opf_path.rsplit_once('/').map(|(d, _)| d.to_string()).unwrap_or_default();
 
-    let opf = read_entry(&mut zip, &opf_path)?;
+    let opf = read_entry(&mut zip, &opf_path, &mut budget)?;
     let odoc = roxmltree::Document::parse(&opf)?;
     let text_of = |name: &str| {
         odoc.descendants()
@@ -55,7 +55,7 @@ pub fn import(path: &Path) -> Result<Imported> {
         .filter_map(|n| n.attribute("idref").map(String::from))
         .collect();
 
-    let toc = read_toc(&mut zip, &manifest).unwrap_or_default();
+    let toc = read_toc(&mut zip, &manifest, &mut budget).unwrap_or_default();
 
     let mut chapters = Vec::new();
     for idref in spine {
@@ -63,7 +63,12 @@ pub fn import(path: &Path) -> Result<Imported> {
         if !(media.contains("html") || href.ends_with(".html") || href.ends_with(".xhtml") || href.ends_with(".htm")) {
             continue;
         }
-        let Ok(content) = read_entry(&mut zip, href) else { continue };
+        let content = match read_entry(&mut zip, href, &mut budget) {
+            Ok(c) => c,
+            // Vượt trần giải nén là dấu hiệu file độc hại: dừng hẳn, không lặng lẽ bỏ qua chương.
+            Err(e) if e.to_string().contains(crate::safe::TOO_BIG_MARK) => return Err(e),
+            Err(_) => continue,
+        };
         let doc = html::parse(&content);
         if doc.blocks.is_empty() {
             continue;
@@ -95,10 +100,12 @@ pub fn import(path: &Path) -> Result<Imported> {
     Ok(Imported { title, author, chapters, ocr_pages: 0 })
 }
 
-fn read_entry<R: std::io::Read + std::io::Seek>(zip: &mut zip::ZipArchive<R>, name: &str) -> Result<String> {
-    let mut f = zip.by_name(name).with_context(|| format!("EPUB thiếu {name}"))?;
-    let mut buf = Vec::new();
-    f.read_to_end(&mut buf)?;
+/// Đọc một mục trong EPUB, có trần mỗi mục và trần tổng (`budget` = số byte còn được giải nén).
+fn read_entry<R: std::io::Read + std::io::Seek>(zip: &mut zip::ZipArchive<R>, name: &str, budget: &mut u64) -> Result<String> {
+    let f = zip.by_name(name).with_context(|| format!("EPUB thiếu {name}"))?;
+    let max = crate::safe::MAX_ENTRY_BYTES.min(*budget);
+    let buf = crate::safe::read_limited(f, max, &format!("Mục «{name}» trong EPUB"))?;
+    *budget -= buf.len() as u64;
     Ok(crate::text::decode_text(&buf))
 }
 
@@ -123,11 +130,12 @@ fn resolve(base_dir: &str, href: &str) -> String {
 fn read_toc<R: std::io::Read + std::io::Seek>(
     zip: &mut zip::ZipArchive<R>,
     manifest: &HashMap<String, (String, String, String)>,
+    budget: &mut u64,
 ) -> Result<HashMap<String, String>> {
     let mut map = HashMap::new();
     if let Some((href, _, _)) = manifest.values().find(|(_, _, props)| props.split_whitespace().any(|p| p == "nav")) {
         let dir = href.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
-        let content = read_entry(zip, href)?;
+        let content = read_entry(zip, href, budget)?;
         // Tìm các <a href="...">tiêu đề</a> trong nav.
         let mut rest = content.as_str();
         while let Some(pos) = rest.find("<a ") {
@@ -150,7 +158,7 @@ fn read_toc<R: std::io::Read + std::io::Seek>(
     }
     if let Some((href, _, _)) = manifest.values().find(|(_, m, _)| m == "application/x-dtbncx+xml") {
         let dir = href.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
-        let content = read_entry(zip, href)?;
+        let content = read_entry(zip, href, budget)?;
         let doc = roxmltree::Document::parse(&content)?;
         for np in doc.descendants().filter(|n| n.tag_name().name() == "navPoint") {
             let label = np.descendants().find(|n| n.tag_name().name() == "text").and_then(|n| n.text()).map(crate::text::clean);
@@ -169,5 +177,32 @@ mod tests {
     fn resolve_paths() {
         assert_eq!(super::resolve("OEBPS/text", "../images/a%20b.png"), "OEBPS/images/a b.png");
         assert_eq!(super::resolve("", "ch1.xhtml#x"), "ch1.xhtml");
+    }
+
+    /// Zip bomb nhỏ: một mục XHTML giải nén vượt trần phải báo lỗi rõ ràng, không phình RAM.
+    #[test]
+    fn zip_bomb_bi_chan() {
+        use std::io::Write;
+        let mut buf = std::io::Cursor::new(Vec::new());
+        {
+            let mut w = zip::ZipWriter::new(&mut buf);
+            let o = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+            w.start_file("META-INF/container.xml", o).unwrap();
+            // 65 MB số 0 nén còn vài chục KB.
+            let chunk = vec![b' '; 1024 * 1024];
+            for _ in 0..(crate::safe::MAX_ENTRY_BYTES / 1024 / 1024 + 1) {
+                w.write_all(&chunk).unwrap();
+            }
+            w.finish().unwrap();
+        }
+        let bytes = buf.into_inner();
+        assert!(bytes.len() < 1024 * 1024, "zip bomb thử phải nhỏ, thực tế {}", bytes.len());
+        let dir = std::env::temp_dir().join(format!("bookup-bomb-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("bomb.epub");
+        std::fs::write(&path, bytes).unwrap();
+        let err = super::import(&path).err().expect("phải lỗi").to_string();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(err.contains("quá lớn"), "{err}");
     }
 }

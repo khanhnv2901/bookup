@@ -14,6 +14,7 @@
 //!
 //! Chế độ dev: đặt `BOOKUP_COMPONENTS_DIR=<thư mục>` → đọc `components.json` và gói từ thư mục đó
 //! (không cần mạng, **bỏ qua chữ ký** nhưng vẫn kiểm sha256). `BOOKUP_COMPONENTS_URL` đổi URL manifest.
+//! Cả hai chỉ có hiệu lực ở bản debug/test; bản phát hành bỏ qua.
 
 use anyhow::{anyhow, bail, Context, Result};
 use base64::Engine as _;
@@ -153,7 +154,11 @@ pub enum Source {
 }
 
 impl Source {
+    /// Hai biến môi trường chỉ có hiệu lực ở bản debug/test; bản phát hành luôn dùng manifest ký chính thức.
     pub fn from_env() -> Self {
+        if !(cfg!(debug_assertions) || cfg!(test)) {
+            return Source::Remote { manifest_urls: vec![DEFAULT_MANIFEST_URL.to_string()] };
+        }
         if let Some(d) = std::env::var_os("BOOKUP_COMPONENTS_DIR") {
             return Source::Local(PathBuf::from(d));
         }

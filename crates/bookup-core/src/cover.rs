@@ -16,7 +16,7 @@ pub fn can_have_cover(format: &str) -> bool {
 
 /// Thu nhỏ ảnh bất kỳ (PNG/JPEG/…) về JPEG ≤ MAX_W×MAX_H.
 pub fn thumbnail_jpeg(bytes: &[u8]) -> Result<Vec<u8>> {
-    let img = image::load_from_memory(bytes).context("không đọc được ảnh bìa")?;
+    let img = crate::safe::decode_image(bytes).context("không đọc được ảnh bìa")?;
     let small = img.thumbnail(MAX_W, MAX_H).to_rgb8();
     let mut out = std::io::Cursor::new(Vec::new());
     small.write_to(&mut out, image::ImageFormat::Jpeg)?;
@@ -28,7 +28,7 @@ pub fn extract(source: &Path, format: &str) -> Option<Vec<u8>> {
     let raw = match format {
         "epub" => epub_cover(source).ok().flatten()?,
         "pdf" => pdf_cover(source).ok()?,
-        "image" => std::fs::read(source).ok()?,
+        "image" => read_capped(source)?,
         "images" => first_image_in(source)?,
         _ => return None,
     };
@@ -43,6 +43,14 @@ fn pdf_cover(path: &Path) -> Result<Vec<u8>> {
     r.render_png(0, MAX_W * 2)
 }
 
+/// Đọc file ảnh nguồn nhưng bỏ qua nếu quá lớn (tránh nạp file khổng lồ vào RAM).
+fn read_capped(p: &Path) -> Option<Vec<u8>> {
+    if std::fs::metadata(p).ok()?.len() > crate::safe::MAX_TOTAL_BYTES {
+        return None;
+    }
+    std::fs::read(p).ok()
+}
+
 fn first_image_in(dir: &Path) -> Option<Vec<u8>> {
     let mut files: Vec<_> = std::fs::read_dir(dir)
         .ok()?
@@ -55,7 +63,7 @@ fn first_image_in(dir: &Path) -> Option<Vec<u8>> {
         })
         .collect();
     files.sort();
-    std::fs::read(files.first()?).ok()
+    read_capped(files.first()?)
 }
 
 /// Ảnh bìa khai báo trong OPF: `properties="cover-image"` (EPUB3), `<meta name="cover">` (EPUB2),
@@ -95,17 +103,13 @@ pub fn epub_cover(path: &Path) -> Result<Option<Vec<u8>>> {
         .or_else(|| items.iter().find(|i| i.0.to_lowercase().contains("cover") || i.1.to_lowercase().contains("cover")));
     let Some((_, href, _)) = pick else { return Ok(None) };
     let name = resolve(opf_dir, href);
-    let mut f = zip.by_name(&name).with_context(|| format!("EPUB thiếu {name}"))?;
-    let mut buf = Vec::new();
-    f.read_to_end(&mut buf)?;
-    Ok(Some(buf))
+    let f = zip.by_name(&name).with_context(|| format!("EPUB thiếu {name}"))?;
+    Ok(Some(crate::safe::read_limited(f, crate::safe::MAX_ENTRY_BYTES, "Ảnh bìa EPUB")?))
 }
 
 fn read_text<R: Read + std::io::Seek>(zip: &mut zip::ZipArchive<R>, name: &str) -> Result<String> {
-    let mut f = zip.by_name(name).with_context(|| format!("EPUB thiếu {name}"))?;
-    let mut buf = Vec::new();
-    f.read_to_end(&mut buf)?;
-    Ok(crate::text::decode_text(&buf))
+    let f = zip.by_name(name).with_context(|| format!("EPUB thiếu {name}"))?;
+    Ok(crate::text::decode_text(&crate::safe::read_limited(f, crate::safe::MAX_ENTRY_BYTES, "Mục EPUB")?))
 }
 
 fn resolve(base_dir: &str, href: &str) -> String {

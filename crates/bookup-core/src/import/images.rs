@@ -46,7 +46,7 @@ pub fn import_files(files: &[PathBuf], ocr: &OcrSettings, progress: ProgressFn, 
 
 /// Chuẩn hoá ảnh về PNG xám (OCR ổn định hơn với ảnh xám, nhẹ hơn khi truyền).
 pub fn to_png(path: &Path) -> Result<Vec<u8>> {
-    let img = image::open(path)?;
+    let img = crate::safe::open_image(path)?;
     let gray = img.to_luma8();
     let mut out = std::io::Cursor::new(Vec::new());
     gray.write_to(&mut out, image::ImageFormat::Png)?;

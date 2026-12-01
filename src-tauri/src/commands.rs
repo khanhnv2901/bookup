@@ -856,6 +856,7 @@ pub async fn export_notes(app: AppHandle, state: State<'_, AppState>, id: String
     .map_err(join_err)?;
     let Some(path) = picked else { return Ok(None) };
     std::fs::write(&path, md).map_err(|e| format!("Không ghi được file: {e}"))?;
+    state.note_exported(&path);
     Ok(Some(path.to_string_lossy().into_owned()))
 }
 
@@ -1138,6 +1139,7 @@ pub async fn export_book(
         .await
         .map_err(join_err)?
         .map_err(aerr)?;
+    state.note_exported(&path);
     Ok(Some(path.to_string_lossy().into_owned()))
 }
 
@@ -1177,6 +1179,7 @@ pub async fn export_audiobook(
             .map_err(join_err)?
     };
     let Some(dir) = dir else { return Ok(None) };
+    state.note_exported(&dir);
     // Rỗng = chọn giọng theo ngôn ngữ từng đoạn (Cài đặt › Sách nói); khác rỗng = ép một giọng cho cả sách.
     let voice = voice.unwrap_or_default();
     state.cancel_audiobook.store(false, Ordering::Relaxed);
@@ -1289,12 +1292,14 @@ pub fn open_url(url: String) -> Res<()> {
 }
 
 #[tauri::command]
-pub fn reveal_path(path: String) -> Res<()> {
-    let p = PathBuf::from(&path);
+pub fn reveal_path(state: State<'_, AppState>, path: String) -> Res<()> {
+    let exported = state.exported.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let p = crate::state::reveal_target(state.library.root(), &exported, &path)?;
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        let win = path.replace('/', "\\");
+        // Đã canonicalize và đã từ chối `"`/ký tự điều khiển, nên ghép chuỗi cho explorer là an toàn.
+        let win = p.to_string_lossy().replace('/', "\\");
         let mut cmd = std::process::Command::new("explorer");
         if p.is_dir() {
             cmd.raw_arg(format!("\"{win}\""));

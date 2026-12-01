@@ -101,7 +101,7 @@ pub fn ocr_layout(png: &[u8], lang: &str) -> Result<PageLayout> {
     init();
     // Thu nhỏ nếu vượt kích thước tối đa engine cho phép.
     let max = OcrEngine::MaxImageDimension().unwrap_or(2600);
-    let img = image::load_from_memory(png)?;
+    let img = crate::safe::decode_image(png)?;
     let bytes = if img.width() > max || img.height() > max {
         let resized = img.resize(max, max, image::imageops::FilterType::Lanczos3);
         let mut out = std::io::Cursor::new(Vec::new());

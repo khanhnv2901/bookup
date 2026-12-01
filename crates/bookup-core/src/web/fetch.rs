@@ -19,6 +19,15 @@ pub const MAX_REDIRECTS: usize = 5;
 pub const TIMEOUT: Duration = Duration::from_secs(20);
 const MAX_RETRIES: u32 = 3;
 
+/// Hàng rào SSRF chỉ được tắt ở bản debug hoặc khi chạy test; bản phát hành bỏ qua.
+fn local_allowed_build() -> bool {
+    cfg!(debug_assertions) || cfg!(test)
+}
+
+fn allow_local_env() -> bool {
+    local_allowed_build() && std::env::var("BOOKUP_WEB_ALLOW_LOCAL").map(|v| v == "1").unwrap_or(false)
+}
+
 pub fn user_agent() -> String {
     format!("BookUp/{} (+https://github.com/khanhnv2901/bookup-release)", env!("CARGO_PKG_VERSION"))
 }
@@ -90,9 +99,30 @@ impl Fetched {
     }
 }
 
+/// Bộ phân giải DNS của reqwest: phân giải MỘT lần, kiểm IP rồi chỉ trả đúng các IP đã duyệt,
+/// nên kết nối thật luôn dùng IP đã kiểm (chặn DNS rebinding giữa lúc kiểm và lúc kết nối;
+/// áp dụng cho cả mỗi bước chuyển hướng vì mỗi bước là một kết nối mới).
+struct VettingResolver {
+    allow_local: Arc<AtomicBool>,
+}
+
+impl reqwest::dns::Resolve for VettingResolver {
+    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        let allow = self.allow_local.clone();
+        Box::pin(async move {
+            let addrs: Vec<std::net::SocketAddr> = tokio::net::lookup_host((name.as_str(), 0)).await?.collect();
+            if !allow.load(Ordering::Relaxed) {
+                screen_addrs(addrs.iter().map(|a| a.ip()))?;
+            }
+            Ok(Box::new(addrs.into_iter()) as reqwest::dns::Addrs)
+        })
+    }
+}
+
 pub struct Fetcher {
     client: reqwest::Client,
     allow_local: bool,
+    allow_local_flag: Arc<AtomicBool>,
     /// Khoảng nghỉ tối thiểu và độ lệch ngẫu nhiên giữa hai request cùng host (khi `polite`).
     pub min_gap: Duration,
     pub jitter: Duration,
@@ -105,7 +135,10 @@ pub struct Fetcher {
 
 impl Fetcher {
     pub fn new(cancel: Arc<AtomicBool>) -> Self {
+        let allow_local = allow_local_env();
+        let allow_local_flag = Arc::new(AtomicBool::new(allow_local));
         let client = reqwest::Client::builder()
+            .dns_resolver(Arc::new(VettingResolver { allow_local: allow_local_flag.clone() }))
             .user_agent(user_agent())
             .redirect(reqwest::redirect::Policy::none())
             .timeout(TIMEOUT)
@@ -113,7 +146,8 @@ impl Fetcher {
             .expect("reqwest client");
         Self {
             client,
-            allow_local: std::env::var("BOOKUP_WEB_ALLOW_LOCAL").map(|v| v == "1").unwrap_or(false),
+            allow_local,
+            allow_local_flag,
             min_gap: Duration::from_millis(1500),
             jitter: Duration::from_millis(500),
             retry_cap: Duration::from_secs(30),
@@ -124,8 +158,11 @@ impl Fetcher {
     }
 
     /// Cho phép địa chỉ nội bộ (chỉ để test với server cục bộ).
+    /// Chỉ có tác dụng ở bản debug/test; bản phát hành luôn chặn địa chỉ nội bộ.
     pub fn allow_local(mut self, yes: bool) -> Self {
+        let yes = yes && local_allowed_build();
         self.allow_local = yes;
+        self.allow_local_flag.store(yes, Ordering::Relaxed);
         self
     }
 
@@ -369,6 +406,12 @@ fn screen_addrs(ips: impl Iterator<Item = IpAddr>) -> Result<(), WebError> {
         }
     }
     Ok(())
+}
+
+/// Phần kiểm SSRF KHÔNG cần DNS (scheme, IP literal, tên `localhost/.local/.internal/.lan`): an toàn để gọi
+/// trên luồng giao diện. Tên miền thường vẫn phải kiểm IP bằng [`check_public_url`] ở luồng khác.
+pub fn check_public_url_no_dns(url: &Url) -> Result<(), WebError> {
+    screen_url(url, false).map(|_| ())
 }
 
 /// Kiểm SSRF đồng bộ (phân giải DNS bằng luồng gọi) cho nơi không async được, như `on_navigation` của webview.
