@@ -5,6 +5,8 @@ Ghi chú của mục khớp với phiên bản được dùng làm nội dung Re
 
 ## [Chưa phát hành]
 
+## [0.1.3]
+
 ### Mới
 - **Sổ từ vựng và ôn tập** (chung cho cả thư viện, lưu ở `vocab.json` cạnh sách nên đổi chỗ thư viện là mang theo):
   - Bôi đen một từ hoặc cụm ≤ 6 từ ở văn bản gốc, bấm **Lưu từ** (hoặc phím V). Sổ lưu từ kèm câu ví dụ, bản dịch đoạn nếu đã có và tên sách; lưu lại cùng từ ở sách khác thì gộp thêm ví dụ (tối đa 5), không tạo bản thứ hai. Không có mạng vẫn lưu được, nghĩa để trống và gõ tay.
@@ -16,9 +18,6 @@ Ghi chú của mục khớp với phiên bản được dùng làm nội dung Re
 - **Tô sáng và ghi chú**: bôi đen chữ rồi bấm "Tô sáng" (4 màu: vàng, xanh lá, xanh dương, hồng) hoặc "Ghi chú" (Ctrl+Enter để lưu). Bấm vào chữ đã tô để đổi màu, sửa ghi chú, sao chép trích dẫn hoặc xóa; rê chuột vào chữ có ghi chú để xem. Tô được cả trên bản gốc lẫn bản dịch, không giới hạn độ dài, và vẫn đúng chỗ khi đổi Gốc/Dịch/Song ngữ. Mọi thứ lưu trong thư mục thư viện (`annotations.json`), không gửi gì lên mạng.
 - Tab "Đánh dấu" ở mục lục thành **"Ghi chú"**: gộp đánh dấu trang, tô sáng và ghi chú theo chương, lọc theo "Có ghi chú" hoặc màu, bấm để nhảy tới đoạn. Nút "Xuất ghi chú (.md)" (cũng có ở menu ⋮) xuất cả ba loại.
 - Ghi chú cho cả đoạn: nút 💬 ở lề trái, dưới nút đánh dấu trang.
-
-### Sửa
-- **Chọn "Antigravity CLI" để dịch không còn gửi chữ của sách lên Google Dịch.** Trước đây giá trị `agy-cli` không được nhận ra nên rơi về Google dù bạn đã chọn AI trên máy. Giờ mọi AI cài trên máy đều được nhận đúng, còn giá trị cài đặt lạ sẽ báo lỗi rõ ràng thay vì lặng lẽ dùng Google.
 
 ### Nhanh hơn
 - Dịch: dùng chung một kết nối HTTP cho mọi lần dịch; Claude và endpoint kiểu OpenAI (Ollama, LM Studio...) dịch 3 lô cùng lúc (thứ tự, nút Hủy và tiến độ giữ nguyên; lỗi một lô không làm mất các lô khác). Google, Gemini và AI cài trên máy vẫn 1 lô một lúc.
@@ -35,6 +34,7 @@ Ghi chú của mục khớp với phiên bản được dùng làm nội dung Re
 - Bản dịch được làm lại mà chữ tô sáng không còn khớp thì không tô sai chỗ: mục đó ghi "không còn khớp" trong danh sách (dữ liệu vẫn còn).
 
 ### Đã sửa
+- **Chọn "Antigravity CLI" để dịch không còn gửi chữ của sách lên Google Dịch.** Trước đây giá trị `agy-cli` không được nhận ra nên rơi về Google dù bạn đã chọn AI trên máy. Giờ mọi AI cài trên máy đều được nhận đúng, còn giá trị cài đặt lạ sẽ báo lỗi rõ ràng thay vì lặng lẽ dùng Google.
 - **Thư viện**: menu ⋮ của sách không còn bị cắt (nhất là ở dạng danh sách) và tự mở lên trên khi sát mép dưới; chip lọc rỗng được ẩn để thanh lọc gọn một hàng; số cuốn chỉ hiện khi đang lọc/tìm; nút "Đọc" của ô link chỉ nổi bật khi có link; ký hiệu bìa bỏ qua từ nối (on, of, và, của…).
 - **Đọc từ link**: ô số không còn nằm trong nút (bấm vào ô số không chạy nữa), nhãn "Lấy … chương" khớp khoảng thực sự sẽ lấy, nhãn tiếng Việt cho trợ năng, thanh tiến độ "đang xử lý" khi chưa biết tổng, xóa ô link sau khi nhập.
 - **Trình phát**: điều khiển bên phải chỉ gom vào ⋮ dưới 1080px; nhãn "Hẹn giờ tắt"/"Danh sách đoạn" bấm được; popover hẹn giờ neo theo nút; thanh tua thêm Home/End/↑/↓; chữ đoạn đang đọc đạt tương phản AA; sửa nhịp hẹn giờ phút bị tăng đôi; toast và hộp nhập sách nổi lên trên thanh phát.
