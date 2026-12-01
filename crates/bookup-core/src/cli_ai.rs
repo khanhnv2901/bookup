@@ -173,7 +173,8 @@ pub fn locate(kind: CliKind) -> Option<PathBuf> {
 /// Với CLI nhận nội dung sách qua tham số: nếu `path` là wrapper `.cmd/.bat` thì thay bằng `.exe` cùng thư mục;
 /// không có thì từ chối (không đưa nội dung không tin cậy qua cmd.exe).
 fn native_binary(path: PathBuf) -> Result<PathBuf> {
-    let is_batch = path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("cmd") || e.eq_ignore_ascii_case("bat"));
+    let is_batch =
+        path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("cmd") || e.eq_ignore_ascii_case("bat"));
     if !is_batch {
         return Ok(path);
     }
