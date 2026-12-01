@@ -1,9 +1,20 @@
 name: CI
 
+# Tiết kiệm phút Actions của repo private (macOS tính x10, Windows x2):
+# - push lên main và PR: chỉ Linux (Windows đã kiểm ở máy trước khi merge).
+# - Đủ Windows + macOS + Linux: chạy tay (`gh workflow run ci.yml`, bắt buộc trước khi phát hành),
+#   push tag v*, và mỗi thứ Hai để bắt sớm lỗi chỉ có trên một hệ điều hành.
+# - Thay đổi chỉ ở tài liệu không chạy CI.
 on:
   push:
     branches: [main]
+    tags: ["v*"]
+    paths-ignore: ["docs/**", "**/*.md", "LICENSE"]
   pull_request:
+    paths-ignore: ["docs/**", "**/*.md", "LICENSE"]
+  workflow_dispatch:
+  schedule:
+    - cron: "0 2 * * 1"
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -71,7 +82,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest, ubuntu-22.04]
+        # Push lên main / PR: chỉ Linux; chạy tay, tag v*, lịch tuần: đủ 3 hệ điều hành (xem ghi chú đầu file).
+        os: ${{ fromJSON(((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'pull_request') && '["ubuntu-22.04"]' || '["windows-latest", "macos-latest", "ubuntu-22.04"]') }}
     steps:
       - uses: actions/checkout@v4
 

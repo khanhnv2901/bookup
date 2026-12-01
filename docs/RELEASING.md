@@ -49,6 +49,7 @@ gh workflow run ci.yml -R khanhnv2901/bookup-release -f source_ref=main
 
 ## Quy trình phát hành
 
+0. Chạy CI đủ 3 hệ điều hành trên `main` và chờ xanh: `gh workflow run ci.yml -R khanhnv2901/bookup --ref main`. Push thường chỉ chạy Linux để tiết kiệm phút Actions (macOS tính x10), nên lỗi chỉ có trên macOS/Windows chỉ lộ ở lần chạy này hoặc lần chạy theo lịch thứ Hai.
 1. Sửa `[workspace.package] version` trong `Cargo.toml`, chạy `node scripts/sync-version.mjs`, thêm mục `## [x.y.z]` vào `CHANGELOG.md`.
 2. Commit, `git tag vx.y.z`, push nhánh và tag lên repo `bookup`.
 3. Chạy `release.yml` với `source_ref=vx.y.z`; kiểm tra Release nháp (bộ cài + `latest.json`) rồi bấm **Publish**, và đảm bảo ô **Set as the latest release** được tick (bản beta/prerelease không thể là Latest). Updater đọc `releases/latest/download/latest.json` nên Latest phải là bản app.
