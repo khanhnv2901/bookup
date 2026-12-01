@@ -5,6 +5,19 @@ Ghi chú của mục khớp với phiên bản được dùng làm nội dung Re
 
 ## [Chưa phát hành]
 
+### Sửa
+- Tiến độ đọc, đánh dấu trang, tô sáng và `meta.json` không còn ghi đè lẫn nhau khi lưu tiến độ và ghi nhận mở sách chạy cùng lúc (khóa theo sách trong thư viện, có test đa luồng).
+- Ôn thẻ: phím ← không còn thoát khỏi màn Từ vựng khi đang ôn (Esc vẫn thoát).
+- Tô sáng không bị lệch khi có chữ thêm vào nút trong đoạn (đếm vị trí cùng cách với `paraText()`).
+- Tab Ghi chú: thanh lọc 4 màu vừa trên một dòng.
+- Nút chấm điểm "Dễ" dùng viền xanh dương, không còn cùng tông đỏ/cam với "Quên".
+
+### Cải thiện
+- Tìm trong danh sách từ vựng có debounce 120 ms; hạn ôn và chuỗi tìm không dấu được tính một lần cho mỗi từ.
+- Icon đủ cỡ: `icon.icns` cho macOS, `128x128@2x.png`, PNG 512 px và `.ico` nhiều cỡ tới 256.
+- CI: job kiểm tra nhẹ `node --check` giao diện, tương phản màu (`scripts/contrast.mjs --fail`) và biên dịch thử sidecar Python.
+- Thêm giấy phép MIT (`LICENSE`).
+
 ## [0.1.3]
 
 ### Mới

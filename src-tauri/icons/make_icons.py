@@ -28,12 +28,17 @@ def png(n):
         c = struct.pack('>I', len(d)) + t + d
         return c + struct.pack('>I', zlib.crc32(t+d) & 0xffffffff)
     return b'\x89PNG\r\n\x1a\n' + ch(b'IHDR', struct.pack('>IIBBBBB', n, n, 8, 6, 0, 0, 0)) + ch(b'IDAT', zlib.compress(raw, 9)) + ch(b'IEND', b'')
-for name, n in (('32x32.png',32),('128x128.png',128),('icon.png',256)):
+for name, n in (('32x32.png',32),('128x128.png',128),('128x128@2x.png',256),('icon.png',512)):
     open(os.path.join(out,name),'wb').write(png(n))
-# ico with PNG entries
-sizes=[16,32,48,256]
+# ico với các mục PNG, tới 256
+sizes=[16,24,32,48,64,128,256]
 imgs=[png(s) for s in sizes]
 hdr=struct.pack('<HHH',0,1,len(sizes)); off=6+16*len(sizes); ent=b''; body=b''
 for s,i in zip(sizes,imgs):
     ent+=struct.pack('<BBBBHHII', s%256, s%256, 0,0,1,32,len(i),off+len(body)); body+=i
 open(os.path.join(out,'icon.ico'),'wb').write(hdr+ent+body)
+# icns (macOS) với các mục PNG: ic07 128, ic08 256, ic09 512
+chunks=b''
+for typ,n in ((b'ic07',128),(b'ic08',256),(b'ic09',512)):
+    d=png(n); chunks+=typ+struct.pack('>I',8+len(d))+d
+open(os.path.join(out,'icon.icns'),'wb').write(b'icns'+struct.pack('>I',8+len(chunks))+chunks)

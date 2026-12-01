@@ -1,7 +1,7 @@
 // Màn "Từ vựng": Ôn tập (thẻ lật, phím 1–4), Danh sách (tìm, lọc, sửa, xóa, xuất). Dữ liệu: vocab-store.js.
 import { api } from './api.js';
 import { state, emit } from './state.js';
-import { h, clear, icon, toast, toastError, confirmBox, isTyping, $ } from './util.js';
+import { h, clear, icon, toast, toastError, confirmBox, isTyping, debounce, $ } from './util.js';
 import { topbar, dropdown } from './chrome.js';
 import { openBook, jumpTo } from './reader.js';
 import { vocab, refreshVocab, applyEntry, dropEntry, fold, fmtInterval, highlightTerm, speak, stopSpeak } from './vocab-store.js';
@@ -166,16 +166,27 @@ function paintReview() {
 // ---------- Danh sách ----------
 function dueLabel(e) {
   if (e.suspended) return 'Đã thuộc';
-  const d = (new Date(e.due).getTime() - Date.now()) / 864e5;
+  const d = (dv(e).due - Date.now()) / 864e5;
   return d <= 0 ? 'Đến hạn' : `Ôn sau ${fmtInterval(d)}`;
+}
+
+// Hạn ôn dạng số + chuỗi tìm không dấu: tính một lần cho mỗi bản ghi (applyEntry thay object mới nên tự làm mới).
+const derived = new WeakMap();
+function dv(e) {
+  let d = derived.get(e);
+  if (!d || d.sig !== `${e.term}|${e.meaning}|${e.detail}|${e.due}`) {
+    d = { sig: `${e.term}|${e.meaning}|${e.detail}|${e.due}`, due: new Date(e.due).getTime(), hay: fold(`${e.term} ${e.meaning} ${e.detail}`) };
+    derived.set(e, d);
+  }
+  return d;
 }
 
 function filtered() {
   const q = fold(lf.q.trim());
   const now = Date.now();
   let l = vocab.list.filter((e) => {
-    if (q && !fold(`${e.term} ${e.meaning} ${e.detail}`).includes(q)) return false;
-    if (lf.filter === 'due') return !e.suspended && new Date(e.due).getTime() <= now;
+    if (q && !dv(e).hay.includes(q)) return false;
+    if (lf.filter === 'due') return !e.suspended && dv(e).due <= now;
     if (lf.filter === 'done') return e.suspended || e.interval_days >= 21;
     if (lf.filter.startsWith('book:')) return e.examples.some((x) => x.book_id === lf.filter.slice(5));
     return true;
@@ -194,7 +205,7 @@ function paintList() {
     return s;
   };
   const search = h('input', { type: 'search', class: 'vl-search', placeholder: 'Tìm từ hoặc nghĩa (không cần gõ dấu)', 'aria-label': 'Tìm trong sổ từ vựng', value: lf.q,
-    oninput: (ev) => { lf.q = ev.target.value; lf.shown = 200; paintRows(); } });
+    oninput: (ev) => { lf.q = ev.target.value; lf.shown = 200; searchRows(); } });
   const menu = h('div', { class: 'menu', hidden: true, role: 'menu' },
     h('button', { role: 'menuitem', type: 'button', onclick: () => doExport('csv') }, 'CSV (mở bằng Excel)'),
     h('button', { role: 'menuitem', type: 'button', onclick: () => doExport('anki') }, 'Anki (.txt)'),
@@ -218,6 +229,8 @@ async function doExport(format) {
   } catch (e) { toastError('Không xuất được từ vựng', e); }
 }
 
+const searchRows = debounce(() => paintRows(), 120);
+
 function paintRows() {
   const box = $('#vl-rows'); if (!box) return;
   clear(box);
@@ -239,7 +252,7 @@ function row(e) {
   meaning.addEventListener('change', save);
   meaning.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); meaning.blur(); } });
   const listen = h('button', { class: 'btn btn-icon btn-ghost', type: 'button', title: 'Nghe từ', 'aria-label': `Nghe "${e.term}"`, onclick: () => speak(listen, e.term, e.lang, '') }, icon('headphones', 16));
-  const status = h('span', { class: 'vl-due' + (!e.suspended && new Date(e.due).getTime() <= Date.now() ? ' now' : '') }, dueLabel(e));
+  const status = h('span', { class: 'vl-due' + (!e.suspended && dv(e).due <= Date.now() ? ' now' : '') }, dueLabel(e));
   const toggle = h('button', { class: 'btn btn-sm', type: 'button', title: e.suspended ? 'Cho vào lịch ôn lại' : 'Đã thuộc, không ôn nữa', onclick: async () => {
     try { e = await api.vocabUpdate({ ...e, suspended: !e.suspended }); applyEntry(e); paintRows(); } catch (err) { toastError('Không cập nhật được', err); }
   } }, e.suspended ? 'Ôn lại' : 'Đã thuộc');
@@ -270,7 +283,7 @@ export function setupVocabView() {
       e.preventDefault(); goBack(); return;
     }
     if (isTyping(e)) return;
-    if (e.key === 'ArrowLeft' && !e.target.closest?.('[role=tablist]')) { e.preventDefault(); goBack(); return; }
+    if (e.key === 'ArrowLeft' && tab !== 'review' && !e.target.closest?.('[role=tablist]')) { e.preventDefault(); goBack(); return; }
     if (tab !== 'review' || !rv?.cur) return;
     if (e.key === ' ' || e.key === 'Enter') {
       if (!rv.flipped && !e.target.closest?.('button:not(.btn-primary)')) { e.preventDefault(); flip(); }

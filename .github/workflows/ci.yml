@@ -16,6 +16,25 @@ env:
   BOOKUP_PDFIUM_DIR: ${{ github.workspace }}/src-tauri/resources/pdfium
 
 jobs:
+  ui-checks:
+    name: Kiểm tra giao diện và sidecar
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: node --check mọi file JS giao diện
+        run: |
+          for f in ui/js/*.js ui/js/skins/*.js; do node --check "$f"; done
+      - name: Tương phản màu (WCAG)
+        run: node scripts/contrast.mjs --fail
+      - name: Biên dịch thử sidecar Python
+        run: python -m py_compile sidecar/voice_server.py
+
   check:
     name: ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
