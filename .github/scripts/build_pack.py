@@ -23,7 +23,7 @@ import socket
 VIENEU_VERSION = "3.8.5"
 KOKORO_ONNX_VERSION = "0.6.1"  # docs/TTS-Kokoro.md §4: cùng Python với vieneu
 # Bản tối thiểu của phụ thuộc gián tiếp (lỗ hổng đã công bố, pip-audit); khớp SECURITY_FLOORS trong tts/vieneu.rs.
-SECURITY_FLOORS = ["pillow>=13.0.0", "filelock>=4.2.1"]
+SECURITY_FLOORS = ["pillow>=13.0.0; python_version >= '3.11'", "filelock>=4.2.1; python_version >= '3.11'"]
 KOKORO_BASE = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/"
 KOKORO_FILES = {  # sha256 ghim sẵn (kiểm 2026-11-29)
     "kokoro-v1.0.fp16.onnx": "f3a290d384fbb27966d462905c71a46cef9e5fd00516b40df32a0b4afe77ac96",

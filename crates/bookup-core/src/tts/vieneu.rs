@@ -31,8 +31,8 @@ pub const KOKORO_ID: &str = "voice-en-kokoro";
 /// Bản `kokoro-onnx` ghim khi cài dự phòng (khớp `build_pack.py`).
 pub const KOKORO_ONNX_VERSION: &str = "0.6.1";
 /// Bản tối thiểu của phụ thuộc gián tiếp để tránh lỗ hổng đã công bố (pip-audit); khớp `build_pack.py` và
-/// `sidecar/requirements.txt`.
-pub const SECURITY_FLOORS: &[&str] = &["pillow>=13.0.0", "filelock>=4.2.1"];
+/// `sidecar/requirements.txt`. Chỉ áp từ Python 3.11 (pillow 13 bỏ 3.10; đường dự phòng Python hệ thống có thể là 3.10).
+pub const SECURITY_FLOORS: &[&str] = &["pillow>=13.0.0; python_version >= '3.11'", "filelock>=4.2.1; python_version >= '3.11'"];
 
 /// Engine của sidecar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

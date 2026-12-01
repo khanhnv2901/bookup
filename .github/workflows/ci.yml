@@ -117,7 +117,10 @@ jobs:
 
       - name: pip-audit (phụ thuộc sidecar)
         if: runner.os == 'Linux'
-        run: pipx run pip-audit -r sidecar/requirements.txt
+        # Python 3.12 của setup-python (giống sidecar thật), không dùng pipx (Python hệ thống 3.10 của runner).
+        run: |
+          python -m pip install --disable-pip-version-check pip-audit
+          python -m pip_audit -r sidecar/requirements.txt
 
       - name: cargo build (app Tauri)
         run: cargo build -p bookup-app
