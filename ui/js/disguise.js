@@ -118,6 +118,7 @@ function paint() {
 function show() {
   const el = layer();
   el.hidden = false;
+  document.body.classList.add('disguised');
   el.tabIndex = -1;
   $('#shell').inert = true;
   $('#modals').replaceChildren();
@@ -143,6 +144,7 @@ export function exitSkin() {
   current = null; state.skin = null; state.panic = false; fromNormal = false;
   const el = layer();
   clear(el); el.hidden = true; el.className = '';
+  document.body.classList.remove('disguised');
   $('#shell').inert = false;
   setTitle('BookUp');
   restoreWindowMode();

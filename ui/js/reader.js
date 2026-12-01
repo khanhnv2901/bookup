@@ -115,6 +115,7 @@ export function renderReader(el, opts = {}) {
     .observe(T.bar, { attributes: true, attributeFilter: ['hidden'], subtree: true });
   T.bar.addEventListener('focusin', () => setPeek(true));
   T.bar.addEventListener('focusout', (e) => { if (!T.bar.contains(e.relatedTarget)) setPeek(false); });
+  $('#rd-col').addEventListener('click', onColClick);
   bookStarts = []; let acc = 0; for (const c of state.book.chapters) { bookStarts.push(acc); acc += c.paragraphs.length; } bookTotal = Math.max(1, acc);
   $('#rd-scroll').addEventListener('scroll', updateMeter, { passive: true });
   paintToc();
@@ -123,10 +124,20 @@ export function renderReader(el, opts = {}) {
   paintChapter(opts.scrollTo ?? visiblePara, false, true);
 }
 
+/** Event delegation cho nút nghe / đánh dấu của từng đoạn (thay cho listener riêng từng nút). */
+function onColClick(e) {
+  const t = e.target.closest?.('.para-listen, .para-mark');
+  if (!t) return;
+  e.stopPropagation();
+  const i = Number(t.dataset.i);
+  if (t.classList.contains('para-listen')) { detached = false; listenParagraph(i, t.dataset.side); }
+  else toggleMark(i);
+}
+
 /** Nút tai nghe ở góc trên bên phải của một đoạn: bấm để nghe từ đoạn này. */
 function listenBtn(i, sd) {
-  const b = h('button', { class: 'para-listen', type: 'button', title: 'Nghe đoạn này', 'aria-label': 'Nghe đoạn này', dataset: { i, side: sd },
-    onclick: (e) => { e.stopPropagation(); detached = false; listenParagraph(i, sd); } });
+  // Không gắn listener từng nút: bấm được xử lý một chỗ trên khung đọc (onColClick).
+  const b = h('button', { class: 'para-listen', type: 'button', title: 'Nghe đoạn này', 'aria-label': 'Nghe đoạn này', dataset: { i, side: sd } });
   paintListen(b, listenState());
   return b;
 }
@@ -352,7 +363,7 @@ function paintMark(b, on) {
   b.title = t; b.setAttribute('aria-label', t);
 }
 function markBtn(i) {
-  const b = h('button', { class: 'para-mark', type: 'button', dataset: { i }, onclick: (e) => { e.stopPropagation(); toggleMark(i); } }, icon('bookmark', 16));
+  const b = h('button', { class: 'para-mark', type: 'button', dataset: { i } }, icon('bookmark', 16));
   paintMark(b, isMarked(state.chapter, i));
   return b;
 }

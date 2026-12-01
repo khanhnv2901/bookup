@@ -200,8 +200,14 @@ export function setupSelection() {
     else if ((e.key === 'n' || e.key === 'N') && bubble.lBtn) { e.preventDefault(); doListen(bubble.lBtn); }
     else if ((e.key === 'v' || e.key === 'V') && bubble.vBtn?.isConnected) { e.preventDefault(); bubble.vBtn.click(); }
   }, true);
-  document.addEventListener('scroll', () => { if (bubble) place(); }, true);
-  window.addEventListener('resize', () => { if (bubble) place(); });
+  // Dồn scroll/resize về tối đa một lần đặt vị trí mỗi khung hình (không tính layout theo từng sự kiện).
+  let placeRaf = 0;
+  const placeSoon = () => {
+    if (!bubble || placeRaf) return;
+    placeRaf = requestAnimationFrame(() => { placeRaf = 0; if (bubble) place(); });
+  };
+  document.addEventListener('scroll', placeSoon, { capture: true, passive: true });
+  window.addEventListener('resize', placeSoon);
   on('chapter-painted', hideBubble);
   on('goto', hideBubble);
   on('skin-enter', hideBubble);

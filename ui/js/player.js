@@ -49,7 +49,7 @@ const announce = () => emit('player-state', listenState());
 export function openPlayer() {
   if (open) return;
   open = true;
-  idx = Math.max(0, state.activePara >= 0 ? state.activePara : state.visiblePara || 0); rate = store.get('rate', null) || rateFromSettings(); tl = null; loadVoices(); warmUp(); startTicker();
+  idx = Math.max(0, state.activePara >= 0 ? state.activePara : state.visiblePara || 0); rate = store.get('rate', null) || rateFromSettings(); tl = null; loadVoices(); warmUp();
   paint();
 }
 export function togglePlayer() {
@@ -462,6 +462,7 @@ function popover(len, chTitle) {
 }
 
 export function paint() {
+  syncTicker();
   const hostEl = $('#player-host');
   if (!hostEl) return;
   if (!open || !state.book) { clear(hostEl); return; }
@@ -576,6 +577,12 @@ function tick(force = false) {
   bar.setAttribute('aria-valuetext', `${fmt(e)} trên ${T.exact ? '' : 'khoảng '}${fmt(T.total)}`);
 }
 
+/** Timer chỉ chạy khi đang phát (hoặc đang hẹn giờ ngủ theo phút); tạm dừng thì không còn tick ngầm. */
+function syncTicker() {
+  const want = open && (playing || sleep?.mode === 'min');
+  if (want && !ticker) startTicker();
+  else if (!want && ticker) stopTicker();
+}
 function startTicker() {
   stopTicker();
   let n = 0;
