@@ -156,6 +156,8 @@ pub async fn web_capture(app: AppHandle, state: State<'_, AppState>, webview: We
 pub(crate) async fn capture(app: &AppHandle, state: &AppState) -> Res<WebCaptured> {
     let page = app.get_webview(PAGE).ok_or("Cửa sổ trang web chưa mở.")?;
     let url = page.url().map_err(terr)?;
+    // Trang có thể đã tự chuyển sang địa chỉ nội bộ trước khi bị đưa về about:blank: kiểm lại, không đọc DOM.
+    web::fetch::check_public_url(&url).await.map_err(werr)?;
 
     let (tx, rx) = tokio::sync::oneshot::channel::<String>();
     let tx = Mutex::new(Some(tx));

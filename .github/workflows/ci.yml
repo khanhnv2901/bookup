@@ -41,6 +41,8 @@ jobs:
       - name: node --check mọi file JS giao diện
         run: |
           for f in ui/js/*.js ui/js/skins/*.js; do node --check "$f"; done
+      - name: node --check trang tải (site/app.js)
+        run: node --check site/app.js
       - name: Tương phản màu (WCAG)
         run: node scripts/contrast.mjs --fail
       - name: Biên dịch thử sidecar Python
