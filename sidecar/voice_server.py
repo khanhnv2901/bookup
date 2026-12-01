@@ -20,6 +20,7 @@ PCM luôn 24 kHz mono s16le. `speed` (0,5–2,0) chỉ Kokoro dùng. `--fake` si
 """
 import argparse
 import hashlib
+import hmac
 import io
 import json
 import math
@@ -432,9 +433,41 @@ def add_voice(name, filename, data):
 
 
 # ---------------------------------------------------------------- HTTP
+TOKEN = ""  # Bearer token do BookUp sinh mỗi lần chạy, truyền qua biến môi trường BOOKUP_SIDECAR_TOKEN
+
+
+def check_request(headers, token, port=None):
+    """Trả (mã, thông báo) nếu phải từ chối yêu cầu, None nếu hợp lệ.
+
+    - Có header Origin (trình duyệt gọi chéo trang) → 403.
+    - Host không phải localhost/127.0.0.1 (DNS rebinding) → 403.
+    - Thiếu/sai `Authorization: Bearer <token>` → 401 (so sánh hằng thời gian).
+    """
+    if headers.get("Origin") is not None:
+        return 403, "Không nhận yêu cầu từ trình duyệt"
+    host = (headers.get("Host") or "").rsplit(":", 1)[0].strip("[]").lower()
+    if host not in ("127.0.0.1", "localhost", "::1"):
+        return 403, "Host không hợp lệ"
+    got = headers.get("Authorization") or ""
+    scheme, _, cred = got.partition(" ")
+    ok = scheme.lower() == "bearer" and bool(token) and hmac.compare_digest(cred.strip().encode("utf-8"), token.encode("utf-8"))
+    if not ok:
+        return 401, "Thiếu hoặc sai token"
+    return None
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     server_version = "BookUpVoice/2.0"
+
+    def _guard(self):
+        """True nếu được phép xử lý; nếu không đã trả lỗi. Kết nối được đóng sau khi từ chối."""
+        bad = check_request(self.headers, TOKEN)
+        if bad is None:
+            return True
+        self.close_connection = True
+        self._error(*bad)
+        return False
 
     def log_message(self, fmt, *args):  # im lặng; log thật đi qua log()
         pass
@@ -462,6 +495,8 @@ class Handler(BaseHTTPRequestHandler):
         return self.rfile.read(n) if n else b""
 
     def do_GET(self):
+        if not self._guard():
+            return
         path, _, query = self.path.partition("?")
         q = dict(kv.split("=", 1) for kv in query.split("&") if "=" in kv)
         if path == "/health":
@@ -483,6 +518,8 @@ class Handler(BaseHTTPRequestHandler):
             self._error(404, "Không có đường dẫn này")
 
     def do_POST(self):
+        if not self._guard():
+            return
         path = self.path.split("?")[0]
         try:
             if path == "/v1/audio/speech":
@@ -611,7 +648,7 @@ def watch_parent(pid):
 
 
 def main():
-    global ARGS
+    global ARGS, TOKEN
     for stream in (sys.stdout, sys.stderr):  # log tiếng Việt không được làm sập server trên console cp1252
         try:
             stream.reconfigure(encoding="utf-8", errors="replace")
@@ -631,6 +668,10 @@ def main():
     ARGS = ap.parse_args()
     if ARGS.host not in ("127.0.0.1", "localhost", "::1"):
         sys.exit("Sidecar chỉ được nghe trên localhost")
+    TOKEN = os.environ.get("BOOKUP_SIDECAR_TOKEN", "").strip()
+    if len(TOKEN) < 32:
+        sys.exit("Thiếu biến môi trường BOOKUP_SIDECAR_TOKEN (>= 32 ký tự): sidecar không chạy khi không có token")
+    os.environ.pop("BOOKUP_SIDECAR_TOKEN", None)  # không để lọt sang tiến trình con
     STATE["mode"] = ARGS.mode
     os.makedirs(ARGS.voices_dir, exist_ok=True)
     if ARGS.parent_pid:

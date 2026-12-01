@@ -53,14 +53,14 @@ enum Cmd {
         id: String,
         #[arg(long)]
         chapter: Option<usize>,
-        /// google | claude | gemini | openai (mặc định theo cài đặt)
+        /// google | claude | gemini | openai | vieneu (mặc định theo cài đặt)
         #[arg(long)]
         provider: Option<String>,
         /// Ngôn ngữ đích (en | vi | ...); mặc định: sách tiếng Việt → en, sách khác → vi (hoặc lựa chọn riêng của sách)
         #[arg(long)]
         to: Option<String>,
     },
-    /// Quản lý khóa API trong kho mật khẩu hệ điều hành: status | set <tên> (đọc khóa từ stdin) | clear <tên>; tên: claude | gemini | openai
+    /// Quản lý khóa API trong kho mật khẩu hệ điều hành: status | set <tên> (đọc khóa từ stdin) | clear <tên>; tên: claude | gemini | openai | vieneu
     Key { action: String, name: Option<String> },
     /// Xuất sách
     Export {
@@ -313,7 +313,7 @@ async fn run(cli: Cli) -> Result<()> {
         }
         Cmd::Key { action, name } => {
             use bookup_core::secrets::{self, KeyId};
-            let id = || name.as_deref().and_then(KeyId::parse).context("cần tên khóa: claude | gemini | openai");
+            let id = || name.as_deref().and_then(KeyId::parse).context("cần tên khóa: claude | gemini | openai | vieneu");
             match action.as_str() {
                 "status" => {
                     for k in KeyId::ALL {

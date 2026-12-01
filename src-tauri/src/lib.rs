@@ -36,15 +36,14 @@ pub fn run() {
         .register_asynchronous_uri_scheme_protocol("bookup", |ctx, request, responder| {
             let lib = ctx.app_handle().state::<state::AppState>().library.clone();
             let path = request.uri().path().to_string();
-            std::thread::spawn(move || {
+            tauri::async_runtime::spawn_blocking(move || {
                 let resp = match commands::serve_cover(&lib, &path) {
                     Some(jpg) => tauri::http::Response::builder()
                         .status(200)
                         .header("Content-Type", "image/jpeg")
                         .header("Cache-Control", "max-age=3600")
-                        .header("Access-Control-Allow-Origin", "*")
                         .body(jpg),
-                    None => tauri::http::Response::builder().status(404).header("Access-Control-Allow-Origin", "*").body(Vec::new()),
+                    None => tauri::http::Response::builder().status(404).body(Vec::new()),
                 };
                 responder.respond(resp.expect("phản hồi bìa hợp lệ"));
             });

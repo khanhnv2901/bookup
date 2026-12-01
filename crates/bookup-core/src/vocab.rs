@@ -383,7 +383,16 @@ pub async fn lookup(translator: &Translator, term: &str, sentence: &str, from: &
 
 // ---------- xuất ----------
 
+/// Ô CSV an toàn cho bảng tính: ô bắt đầu bằng `=`, `+`, `-`, `@`, tab hoặc CR sẽ bị Excel/Sheets hiểu là công thức
+/// (CSV formula injection), nên thêm `'` phía trước để thành chữ thường.
 fn csv_field(s: &str) -> String {
+    let guarded;
+    let s = if s.starts_with(['=', '+', '-', '@', '\t', '\r']) {
+        guarded = format!("'{s}");
+        guarded.as_str()
+    } else {
+        s
+    };
     if s.contains(['"', ',', '\n', '\r', ';']) {
         format!("\"{}\"", s.replace('"', "\"\""))
     } else {
@@ -452,6 +461,16 @@ pub fn vocab_anki_tsv(entries: &[VocabEntry]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn csv_field_chan_cong_thuc() {
+        for s in ["=1+1", "+cmd", "-2", "@SUM(A1)", "\tx", "\rx"] {
+            assert!(csv_field(s).trim_matches('"').starts_with('\''), "{s:?} -> {:?}", csv_field(s));
+        }
+        assert_eq!(csv_field("=A1"), "'=A1");
+        assert_eq!(csv_field("bình thường"), "bình thường");
+        assert_eq!(csv_field("a,b"), "\"a,b\"");
+    }
     use chrono::TimeZone;
 
     fn t0() -> DateTime<Local> {

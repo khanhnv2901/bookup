@@ -123,7 +123,7 @@ fn build_rows(book: &Book, chapters: &[ResolvedChapter]) -> Vec<Row> {
             dept: "",
             status: "Nhóm",
             amount: 0,
-            note: format!("== {} ==", one_line(&c.title)),
+            note: format!("— {} —", one_line(&c.title)),
             group: true,
         });
         for cl in clusters(&c.paragraphs, 220) {
@@ -223,7 +223,16 @@ pub fn xlsx(book: &Book, chapters: &[ResolvedChapter], out: &Path) -> Result<()>
     Ok(())
 }
 
+/// Ô CSV an toàn cho bảng tính: ô bắt đầu bằng `=`, `+`, `-`, `@`, tab hoặc CR sẽ bị Excel/Sheets hiểu là công thức
+/// (CSV formula injection), nên thêm `'` phía trước để thành chữ thường.
 fn csv_field(s: &str) -> String {
+    let guarded;
+    let s = if s.starts_with(['=', '+', '-', '@', '\t', '\r']) {
+        guarded = format!("'{s}");
+        guarded.as_str()
+    } else {
+        s
+    };
     if s.contains([',', '"', '\n', '\r']) {
         format!("\"{}\"", s.replace('"', "\"\""))
     } else {
@@ -556,4 +565,19 @@ pub fn minutes(book: &Book, chapters: &[ResolvedChapter], out: &Path) -> Result<
         s.push_str(&format!("| {} | {} | {} | {:02}/12/2026 |\n", i + 1, what, who, rng.range(2, 28)));
     }
     write_text(out, &s)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::csv_field;
+
+    #[test]
+    fn csv_field_chan_cong_thuc() {
+        for s in ["=1+1", "+cmd", "-2", "@SUM(A1)", "\tx", "\rx"] {
+            assert!(csv_field(s).trim_matches('"').starts_with('\''), "{s:?} -> {:?}", csv_field(s));
+        }
+        assert_eq!(csv_field("=A1"), "'=A1");
+        assert_eq!(csv_field("Chương 1"), "Chương 1");
+        assert_eq!(csv_field("a,b"), "\"a,b\"");
+    }
 }

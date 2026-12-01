@@ -72,11 +72,41 @@ async fn sidecar_gia_tong_hop_va_xuat_chuong() {
     let voices = svc.voices().await.unwrap();
     assert!(voices.iter().any(|v| v.id == "vieneu:Giọng của tôi" && v.custom), "{voices:?}");
 
-    // External: trỏ tới đúng sidecar đang chạy.
+    // External: sidecar của app có token riêng nên server ngoài không có khóa thì bị từ chối (401)...
     let ext = Settings { vieneu_mode: "external".into(), vieneu_url: st.url.clone().unwrap(), ..Settings::default() };
+    std::env::remove_var("BOOKUP_VIENEU_API_KEY");
+    assert!(!VieneuService::new(tmp.path(), &ext).status().await.running);
+    // ...còn server ngoài có khóa (biến môi trường BOOKUP_VIENEU_API_KEY) thì dùng được.
+    let key = "khoa-ngoai-0123456789abcdef0123456789abcdef";
+    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sidecar/voice_server.py");
+    let mut ext_srv = std::process::Command::new(python())
+        .arg("-u")
+        .arg(script)
+        .args(["--fake", "--port", &port.to_string(), "--voices-dir"])
+        .arg(tmp.path().join("ext-voices"))
+        .env("BOOKUP_SIDECAR_TOKEN", key)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    std::env::set_var("BOOKUP_VIENEU_API_KEY", key);
+    let ext = Settings { vieneu_mode: "external".into(), vieneu_url: format!("http://127.0.0.1:{port}"), ..Settings::default() };
     let svc2 = VieneuService::new(tmp.path(), &ext);
-    assert!(svc2.status().await.running);
-    assert!(svc2.synthesize_pcm("thử external", "Hải Đăng", 1.0).await.unwrap().0.len() > 1000);
+    let mut up = false;
+    for _ in 0..50 {
+        if svc2.ensure_running().await.is_ok() {
+            up = true;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    }
+    let pcm_len = if up { svc2.synthesize_pcm("thử external", "Hải Đăng", 1.0).await.map(|r| r.0.len()).unwrap_or(0) } else { 0 };
+    std::env::remove_var("BOOKUP_VIENEU_API_KEY");
+    let _ = ext_srv.kill();
+    let _ = ext_srv.wait();
+    assert!(up, "server ngoài có khóa phải kết nối được");
+    assert!(pcm_len > 1000);
 
     svc.shutdown();
     assert!(!svc.status().await.running);
@@ -268,5 +298,23 @@ async fn that_kokoro_va_song_ngu() {
     .unwrap();
     println!("sách nói song ngữ: {} byte {} trong {:.0}s", book.bytes.len(), book.mime, t.elapsed().as_secs_f64());
     std::fs::write(out.join(format!("song-ngu.{}", book.extension())), &book.bytes).unwrap();
+    svc.shutdown();
+}
+
+#[tokio::test]
+async fn sidecar_tu_choi_yeu_cau_khong_co_token_hoac_co_origin() {
+    let _env = ENV_LOCK.lock().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let svc = fake_service(tmp.path());
+    let url = svc.ensure_running().await.unwrap(); // gọi có token → chạy được
+    let http = reqwest::Client::builder().no_proxy().build().unwrap();
+    let r = http.get(format!("{url}/health")).send().await.unwrap();
+    assert_eq!(r.status().as_u16(), 401, "không token phải 401");
+    let r = http.get(format!("{url}/health")).bearer_auth("sai-token").send().await.unwrap();
+    assert_eq!(r.status().as_u16(), 401, "sai token phải 401");
+    let r = http.post(format!("{url}/v1/audio/speech")).json(&serde_json::json!({"input":"x"})).send().await.unwrap();
+    assert_eq!(r.status().as_u16(), 401);
+    let r = http.get(format!("{url}/health")).header("Origin", "https://evil.example").send().await.unwrap();
+    assert_eq!(r.status().as_u16(), 403, "có Origin phải bị từ chối");
     svc.shutdown();
 }

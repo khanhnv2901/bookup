@@ -81,6 +81,8 @@ pub async fn web_open_window(
 
 pub(crate) async fn open_window(app: &AppHandle, state: &AppState, url: &str, book_id: Option<String>) -> Res<()> {
     let parsed = web::chain::normalize_url(url).map_err(|e| e.to_string())?;
+    // Chặn loopback/LAN/link-local như bộ tải trang (SSRF): trang web không được trỏ vào dịch vụ nội bộ.
+    web::fetch::check_public_url(&parsed).await.map_err(|e| e.to_string())?;
     *state.web_target.lock().unwrap_or_else(|p| p.into_inner()) = book_id;
 
     if let Some(win) = app.get_window(WIN) {
@@ -109,7 +111,7 @@ pub(crate) async fn open_window(app: &AppHandle, state: &AppState, url: &str, bo
         .map_err(terr)?;
     // Trang từ xa: chỉ http/https; không có capability nào (xem ghi chú đầu file).
     let page = WebviewBuilder::new(PAGE, WebviewUrl::External(parsed))
-        .on_navigation(|u| matches!(u.scheme(), "http" | "https" | "about"));
+        .on_navigation(|u| u.scheme() == "about" || web::fetch::check_public_url_blocking(u).is_ok());
     window
         .add_child(page, PhysicalPosition::new(0, bar as i32), PhysicalSize::new(size.width, size.height.saturating_sub(bar)))
         .map_err(terr)?;

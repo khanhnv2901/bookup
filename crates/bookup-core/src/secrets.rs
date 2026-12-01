@@ -16,10 +16,12 @@ pub enum KeyId {
     Claude,
     OpenAi,
     Gemini,
+    /// Khóa Bearer của server VieNeu bên ngoài (chế độ `external`).
+    Vieneu,
 }
 
 impl KeyId {
-    pub const ALL: [KeyId; 3] = [KeyId::Claude, KeyId::OpenAi, KeyId::Gemini];
+    pub const ALL: [KeyId; 4] = [KeyId::Claude, KeyId::OpenAi, KeyId::Gemini, KeyId::Vieneu];
 
     /// Tên mục trong kho (và tên trường cũ trong settings.json).
     pub fn entry(self) -> &'static str {
@@ -27,6 +29,7 @@ impl KeyId {
             KeyId::Claude => "claude_api_key",
             KeyId::OpenAi => "openai_api_key",
             KeyId::Gemini => "gemini_api_key",
+            KeyId::Vieneu => "vieneu_api_key",
         }
     }
 
@@ -35,6 +38,7 @@ impl KeyId {
             KeyId::Claude => "BOOKUP_CLAUDE_API_KEY",
             KeyId::OpenAi => "BOOKUP_OPENAI_API_KEY",
             KeyId::Gemini => "BOOKUP_GEMINI_API_KEY",
+            KeyId::Vieneu => "BOOKUP_VIENEU_API_KEY",
         }
     }
 
@@ -137,7 +141,7 @@ fn store_set(name: &str, value: &str) -> Result<(), String> {
     }
 }
 
-fn store_delete(name: &str) -> Result<(), String> {
+pub(crate) fn store_delete(name: &str) -> Result<(), String> {
     if MEMORY_MODE.load(Ordering::SeqCst) {
         mem().retain(|(k, _)| k != name);
         return Ok(());
@@ -290,6 +294,20 @@ mod tests {
         assert_eq!(resolve(KeyId::Gemini, "").as_deref(), Some("AIza-file-key-4321"));
         // UI không nhận khóa nào.
         assert!(s.redacted().gemini_api_key.is_empty());
+    }
+
+    #[test]
+    fn khoa_vieneu_di_tru_vao_kho() {
+        let _g = test_lock();
+        use_memory_backend();
+        store_delete("vieneu_api_key").unwrap();
+        let mut s = Settings { vieneu_api_key: "vn-secret-123456".into(), ..Settings::default() };
+        assert!(migrate(&mut s));
+        assert!(s.vieneu_api_key.is_empty());
+        assert_eq!(store_get("vieneu_api_key").unwrap().as_deref(), Some("vn-secret-123456"));
+        assert_eq!(resolve(KeyId::Vieneu, &s.vieneu_api_key).as_deref(), Some("vn-secret-123456"));
+        assert!(s.redacted().vieneu_api_key.is_empty());
+        store_delete("vieneu_api_key").unwrap();
     }
 
     #[test]
