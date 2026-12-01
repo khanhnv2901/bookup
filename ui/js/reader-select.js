@@ -7,7 +7,7 @@ import { pausePlayback } from './player.js';
 import { findEntry, applyEntry, sentenceAround, speak, stopSpeak } from './vocab-store.js';
 import { selectionParts, addHighlights, lastColor, swatchRow, noteEditor } from './reader-notes.js';
 
-const MAX_CHARS = 300;
+const MAX_CHARS = 2000;   // Dịch/Nghe: đủ cho vài đoạn liền nhau
 let bubble = null;       // { root, rect, text, lang, el }
 let wired = false;
 let dismissed = '';      // nội dung vừa đóng bằng tay: không bật lại cho tới khi chọn cái khác
@@ -23,12 +23,16 @@ function currentSelection() {
   if (!col) return null;
   const range = sel.getRangeAt(0);
   if (!col.contains(range.startContainer) || !col.contains(range.endContainer)) return null;
-  const text = sel.toString().replace(/\s+/g, ' ').trim();
-  if (!text) return null;
   const parts = selectionParts(range);   // mỗi đoạn một phần; rỗng nếu vùng chọn không nằm trong đoạn nào
   if (!parts.length) return null;
-  // Dịch/Nghe: ≤ 300 ký tự và trong một đoạn. Tô sáng/Ghi chú: không giới hạn độ dài.
-  return { text, lang: parts[0].el.lang || originalLang(), rect: range.getBoundingClientRect(), parts, canTr: text.length <= MAX_CHARS && parts.length === 1 };
+  // Giữ ranh giới đoạn (xuống dòng) để bản dịch/giọng đọc không dính các đoạn vào nhau.
+  const text = parts.map((p) => p.quote.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n\n');
+  if (!text) return null;
+  const lang = parts[0].el.lang || originalLang();
+  // Dịch/Nghe: ≤ MAX_CHARS và cùng một lớp (không trộn bản gốc với bản dịch khi xem song ngữ).
+  // Lưu từ vựng: chỉ cụm ngắn trong một đoạn. Tô sáng/Ghi chú: mọi vùng chọn.
+  const oneLayer = parts.every((p) => p.layer === parts[0].layer && (p.el.lang || originalLang()) === lang);
+  return { text, lang, rect: range.getBoundingClientRect(), parts, canTr: text.length <= MAX_CHARS && oneLayer, canVocab: parts.length === 1 && text.length <= 300 };
 }
 
 function place() {
@@ -68,7 +72,7 @@ function show(info) {
   const body = h('div', { class: 'sel-body' });
   const root = h('div', { class: 'sel-bubble', role: 'toolbar', 'aria-label': 'Dịch, tô sáng và ghi chú phần đã chọn', onmousedown: (e) => { if (!e.target.closest('input, textarea')) e.preventDefault(); } }, body);
   document.body.append(root);
-  bubble = { root, body, text: info.text, lang: info.lang, rect: info.rect, info, tBtn: info.canTr ? tBtn : null, lBtn: info.canTr ? lBtn : null, vBtn: info.canTr ? vocabButton(info) : null };
+  bubble = { root, body, text: info.text, lang: info.lang, rect: info.rect, info, tBtn: info.canTr ? tBtn : null, lBtn: info.canTr ? lBtn : null, vBtn: info.canTr && info.canVocab ? vocabButton(info) : null };
   fillButtons(bubble);
   place();
 }
@@ -77,13 +81,13 @@ function fillButtons(b) {
   b.body.replaceChildren(...(b.info.canTr ? [b.tBtn, b.lBtn, b.vBtn].filter(Boolean) : []), ...annotateButtons(b.info));
 }
 
-/** Nút Tô sáng ▾ (bấm = màu gần nhất, ▾ mở 4 chấm màu) và Ghi chú (chỉ khi vùng chọn nằm trong một đoạn). */
+/** Nút Tô sáng ▾ (bấm = màu gần nhất, ▾ mở 4 chấm màu) và Ghi chú (nhiều đoạn: ghi chú gắn vào đoạn đầu, các đoạn sau chỉ tô sáng). */
 function annotateButtons(info) {
   const color = lastColor();
   const hl = h('button', { class: 'btn btn-sm', type: 'button', title: 'Tô sáng phần đã chọn', onclick: () => doHighlight(lastColor()) }, h('i', { class: `sw sw-${color}`, 'aria-hidden': 'true' }), 'Tô sáng');
   const more = h('button', { class: 'btn btn-sm btn-icon', type: 'button', title: 'Chọn màu tô sáng', 'aria-label': 'Chọn màu tô sáng', 'aria-expanded': 'false', onclick: () => toggleColors(more) }, '▾');
   const out = [h('span', { class: 'btn-split' }, hl, more)];
-  if (info.parts.length === 1) out.push(h('button', { class: 'btn btn-sm', type: 'button', title: 'Ghi chú cho phần đã chọn (cũng tô sáng)', onclick: () => doNote() }, icon('note', 15), 'Ghi chú'));
+  out.push(h('button', { class: 'btn btn-sm', type: 'button', title: 'Ghi chú cho phần đã chọn (cũng tô sáng)', onclick: () => doNote() }, icon('note', 15), 'Ghi chú'));
   return out;
 }
 

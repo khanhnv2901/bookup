@@ -107,7 +107,8 @@ async function saveOne(a) {
 /** Tô sáng (kèm ghi chú nếu có) cho các phần vùng chọn. Lỗi thì báo và dừng. */
 export async function addHighlights(parts, color, note = '') {
   try {
-    for (const p of parts) await saveOne({ id: '', chapter: p.ci, paragraph: p.pi, layer: p.layer, start: p.start, end: p.end, quote: p.quote, color, note, created_at: '', updated_at: '' });
+    // Nhiều đoạn: ghi chú chỉ gắn vào phần đầu để bảng Ghi chú không lặp lại cùng một ghi chú.
+    for (const [i, p] of parts.entries()) await saveOne({ id: '', chapter: p.ci, paragraph: p.pi, layer: p.layer, start: p.start, end: p.end, quote: p.quote, color, note: i === 0 ? note : '', created_at: '', updated_at: '' });
     setLastColor(color);
     emit('annotations-changed');
     return true;

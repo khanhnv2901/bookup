@@ -42,6 +42,29 @@ test.describe('Đọc', () => {
     await expect(page.locator('#rd-col mark.hl').first()).toContainText('By November');
   });
 
+  test('chọn nhiều đoạn: vẫn có Dịch / Nghe / Ghi chú (không có Lưu từ); ghi chú chỉ gắn vào đoạn đầu', async ({ page }) => {
+    await openReader(page);
+    await page.evaluate(() => {
+      const ps = document.querySelectorAll('#rd-col p.para');
+      ps[1].scrollIntoView({ block: 'center' });
+      const t = (p) => [...p.childNodes].find((n) => n.nodeType === 3);
+      const r = document.createRange(); r.setStart(t(ps[0]), 0); r.setEnd(t(ps[1]), 10);
+      const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+      document.dispatchEvent(new Event('selectionchange'));
+    });
+    const bubble = page.locator('.sel-bubble');
+    await expect(bubble).toBeVisible();
+    await expect(bubble.getByRole('button', { name: 'Dịch', exact: true })).toBeVisible();
+    await expect(bubble.getByRole('button', { name: 'Nghe', exact: true })).toBeVisible();
+    await expect(bubble.getByRole('button', { name: /Lưu từ/ })).toHaveCount(0);
+    await bubble.getByRole('button', { name: /Ghi chú/ }).click();
+    await bubble.locator('textarea').fill('ghi chú nhiều đoạn');
+    await bubble.getByRole('button', { name: /^Lưu/ }).click();
+    await expect(page.locator('#rd-col mark.hl')).toHaveCount(2);
+    const notes = await page.evaluate(async () => (await import('/js/state.js')).state.annotations.map((a) => a.note));
+    expect(notes.filter((n) => n === 'ghi chú nhiều đoạn')).toHaveLength(1);
+  });
+
   test('Zen: phím Z bật/tắt; Esc khi đang chọn chữ chỉ đóng bong bóng, không thoát Zen', async ({ page }) => {
     await openReader(page);
     const host = page.locator('#app > *').first();

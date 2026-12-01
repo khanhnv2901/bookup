@@ -29,6 +29,7 @@ Ghi chú của mục khớp với phiên bản được dùng làm nội dung Re
 - CI: job `ui-e2e` mới; `cargo deny` và `pip-audit` chạy trong job Rust (Linux). Cách chạy từng lớp: `docs/TESTING.md`.
 
 ### Sửa
+- **Bôi đen nhiều đoạn** giờ vẫn hiện Dịch / Nghe / Ghi chú (trước đây chỉ còn Tô sáng). Bản dịch giữ ranh giới đoạn; ghi chú gắn vào đoạn đầu, các đoạn sau chỉ tô sáng. Lưu từ vẫn chỉ cho cụm ngắn trong một đoạn.
 - Menu ⋮ của thẻ sách ở cột đầu không còn tràn ra ngoài mép trái cửa sổ.
 - Nghe lần đầu khi chưa có giọng đọc chỉ hiện một hộp "Cần tải giọng đọc" (trước đây hai hộp xếp chồng, phải bấm "Để sau" hai lần).
 - Chữ phím tắt (`Space`) trên nút chính ở màn ôn từ vựng đạt tương phản WCAG AA ở giao diện sáng.
