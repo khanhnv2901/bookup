@@ -53,6 +53,24 @@ test.describe('Ngụy trang', () => {
     });
   }
 
+  test('mặc định KHÔNG toàn màn hình (cửa sổ thường, ẩn nút giả); bật trong cài đặt thì toàn màn hình', async ({ page }) => {
+    const fsCalls = [];
+    page.on('console', (m) => { const t = m.text(); if (t.includes('[mock] set_window_fullscreen')) fsCalls.push(t.trim().split(/\s+/).pop()); });
+    await openReader(page);
+    await enterSkinFromMenu(page, 0);
+    await expect(page.locator('#skin-layer')).toHaveClass(/no-wc/);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('body')).not.toHaveClass(/disguised/);
+    expect(fsCalls, 'không được gọi set_window_fullscreen khi tùy chọn đang tắt').toEqual([]);
+
+    await page.evaluate(() => localStorage.setItem('bookup.disguiseFullscreen', 'true'));
+    await enterSkinFromMenu(page, 0);
+    await expect(page.locator('#skin-layer')).not.toHaveClass(/no-wc/);
+    await expect.poll(() => fsCalls).toEqual(['true']);
+    await page.keyboard.press('Escape');
+    await expect.poll(() => fsCalls).toEqual(['true', 'false']);
+  });
+
   test('Ctrl+Shift+D chuyển vòng qua mọi skin; F12 (phím sếp) bật/tắt', async ({ page }) => {
     await openReader(page);
     for (const id of SKINS) {

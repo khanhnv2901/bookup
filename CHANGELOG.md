@@ -5,6 +5,9 @@ Ghi chú của mục khớp với phiên bản được dùng làm nội dung Re
 
 ## [Chưa phát hành]
 
+### Thay đổi
+- **Ngụy trang mặc định không còn tự chuyển toàn màn hình**: skin hiện trong cửa sổ thường (ẩn nút giả ở góc, tên cửa sổ là tên tệp giả). Muốn như cũ thì bật "Toàn màn hình khi ngụy trang" trong Cài đặt › Ngụy trang; ai đã tự bật/tắt tùy chọn này thì giữ nguyên lựa chọn.
+
 ## [0.1.4]
 
 ### Giấy phép

@@ -19,8 +19,8 @@ const layer = () => $('#skin-layer');
 let wasFullscreen = null;    // trạng thái toàn màn hình trước khi vào skin (null = chưa áp dụng)
 let pendingScroll = null;    // đoạn cần cuộn tới sau lần vẽ kế tiếp
 
-/** Tùy chọn "Toàn màn hình khi ngụy trang" (mặc định bật). */
-export const getDisguiseFullscreen = () => store.get('disguiseFullscreen', true) !== false;
+/** Tùy chọn "Toàn màn hình khi ngụy trang" (mặc định tắt: tự chiếm cả màn hình gây bất ngờ). */
+export const getDisguiseFullscreen = () => store.get('disguiseFullscreen', false) === true;
 export const setDisguiseFullscreen = (v) => store.set('disguiseFullscreen', !!v);
 
 export function getPanicSkin() {
