@@ -21,8 +21,13 @@ Ghi chú của mục khớp với phiên bản được dùng làm nội dung Re
 - **`reveal_path` (nút "Mở thư mục") chỉ mở được thư mục thư viện hoặc file/thư mục BookUp vừa xuất** (đã chuẩn hóa đường dẫn, từ chối `"` và ký tự điều khiển, chặn thoát bằng `..`); trước đây nhận đường dẫn tùy ý.
 - **Antigravity (`agy`) không chạy qua wrapper `.cmd/.bat`**: nội dung sách đi qua tham số `-p`, nên nếu `agy` chỉ có dạng `.cmd/.bat` thì dùng `agy.exe` cùng thư mục, không có thì từ chối với hướng dẫn (tránh cmd.exe diễn giải `%`, `^`, `&` trong nội dung sách).
 - **Biến môi trường tắt hàng rào chỉ có hiệu lực ở bản debug/test**: `BOOKUP_WEB_ALLOW_LOCAL`, `BOOKUP_COMPONENTS_DIR` (bỏ kiểm chữ ký) và `BOOKUP_COMPONENTS_URL`; bản phát hành bỏ qua.
+- **Nhập DOCX chống zip bomb**: `word/document.xml` và `docProps/core.xml` đọc có trần 64 MB như EPUB (trước đây đọc không giới hạn), `core.xml` chỉ đọc một lần; DOCX độc bị từ chối gọn thay vì cạn RAM. Các đường mở zip khác trong `crates/` đã dùng `safe` hoặc chỉ giải nén gói uv đã kiểm sha256.
+- **Cửa sổ "Mở trang trong app" kiểm lại URL ngay trước khi đọc nội dung** (`capture`): trang đã chuyển sang địa chỉ nội bộ/loopback thì bị từ chối, không đọc DOM.
 
 - Nâng `zip` 2 → 9 (sửa 6 lỗ hổng RUSTSEC liên quan `extract`, symlink, AES), `lopdf` và `pdf-extract` (RUSTSEC-2026-0187: tràn stack khi PDF lồng sâu), `rust_xlsxwriter`, và `sha2` (bản 0.11.2 đã bị yanked).
+
+### Sửa
+- **Thêm giọng (sidecar)**: chờ VieNeu nạp xong như khi đọc (sau 20 phút rảnh engine bị gỡ khỏi bộ nhớ nên trước đây báo "loading"), và trả lỗi rõ ràng, dọn file mẫu, nếu engine bị gỡ đúng lúc đang thêm thay vì văng `AttributeError`. CI kiểm thêm cú pháp `site/app.js`.
 
 ### Kiểm thử
 - **Test giao diện E2E** (`tests/ui/`, Playwright + dữ liệu giả, server tĩnh cổng ngẫu nhiên): thư viện (tìm, lọc, lưới/danh sách, menu ⋮), đọc (Gốc/Dịch/Song ngữ, bong bóng chọn chữ, tô sáng, Zen/Esc, trình phát), từ vựng (lưu từ, lật thẻ, phím 1–4, ← không thoát khi ôn), 6 giao diện ngụy trang không lộ giao diện thường, cài đặt. Mọi test fail nếu có lỗi console/`pageerror`.

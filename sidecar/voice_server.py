@@ -426,6 +426,12 @@ def add_voice(name, filename, data):
     with open(path, "wb") as f:
         f.write(data)
     with VIENEU_LOCK:
+        if not ARGS.fake and MODEL is None:  # unload_idle chạy chen vào giữa
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+            raise RuntimeError("Engine VieNeu vừa bị giải phóng vì rảnh, hãy thử lại sau vài giây")
         if not ARGS.fake:
             MODEL.add_voice(name, path)
         CUSTOM[name] = fn
@@ -591,6 +597,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _add_voice(self):
         ensure_engine("vieneu")
+        wait_loaded("vieneu")  # sau khi bị giải phóng vì rảnh, phải chờ nạp lại như _speech()
         if STATE["status"] != "ok":
             return self._error(*engine_error("vieneu"))
         ctype = self.headers.get("Content-Type", "")

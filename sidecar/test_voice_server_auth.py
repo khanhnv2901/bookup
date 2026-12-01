@@ -80,5 +80,43 @@ class AuthTest(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0)
 
 
+class AddVoiceTest(unittest.TestCase):
+    """add_voice gọi trực tiếp (không cần mô hình): engine bị gỡ giữa chừng phải báo lỗi rõ, không AttributeError."""
+
+    def setUp(self):
+        sys.path.insert(0, HERE)
+        import argparse
+        import voice_server as vs
+        self.vs = vs
+        self.tmp = tempfile.TemporaryDirectory()
+        self._saved = (vs.ARGS, vs.MODEL, dict(vs.CUSTOM), vs.custom_dir)
+        vs.ARGS = argparse.Namespace(fake=False)
+        vs.MODEL = None
+        vs.CUSTOM.clear()
+        vs.custom_dir = lambda: self.tmp.name
+
+    def tearDown(self):
+        vs = self.vs
+        vs.ARGS, vs.MODEL, custom, vs.custom_dir = self._saved
+        vs.CUSTOM.clear()
+        vs.CUSTOM.update(custom)
+        self.tmp.cleanup()
+
+    def test_engine_bi_go_giua_chung_bao_loi_ro(self):
+        with self.assertRaises(RuntimeError) as cm:
+            self.vs.add_voice("Giong", "mau.wav", b"RIFF")
+        self.assertIn("giải phóng", str(cm.exception))
+        self.assertNotIn("Giong", self.vs.CUSTOM)
+        self.assertEqual(os.listdir(self.tmp.name), [])  # file mẫu đã được dọn
+
+    def test_engine_con_thi_them_duoc(self):
+        added = []
+        self.vs.MODEL = type("M", (), {"add_voice": lambda _s, n, p: added.append((n, p))})()
+        self.vs.save_manifest = lambda: None
+        self.vs.add_voice("Giong", "mau.wav", b"RIFF")
+        self.assertEqual(added[0][0], "Giong")
+        self.assertIn("Giong", self.vs.CUSTOM)
+
+
 if __name__ == "__main__":
     unittest.main()
