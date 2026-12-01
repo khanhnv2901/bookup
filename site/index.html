@@ -3,150 +3,265 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>BookUp — Đọc, dịch và nghe sách</title>
-<meta name="description" content="BookUp: ứng dụng máy tính để đọc, dịch và nghe sách PDF, EPUB, DOCX. Giọng đọc chạy offline, dịch Việt ↔ Anh. Miễn phí, cho Windows, macOS và Linux.">
-<meta name="theme-color" content="#f6f2ec">
-<meta property="og:title" content="BookUp — Đọc, dịch và nghe sách">
-<meta property="og:description" content="Một nút tải, cài như app thường. Giọng đọc offline, dịch Việt ↔ Anh, đọc từ link, OCR.">
-<meta property="og:image" content="img/shot-reader.png">
+<title>BookUp — Đọc, dịch, nghe và học từ vựng ngay trong sách</title>
+<meta name="description" content="BookUp: ứng dụng máy tính miễn phí để đọc song ngữ, dịch Việt ↔ Anh, nghe sách nói offline (VieNeu &amp; Kokoro), tô sáng ghi chú và ôn từ vựng SM-2. Cho Windows, macOS và Linux.">
+<meta name="theme-color" content="#f8f5ef" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#171412" media="(prefers-color-scheme: dark)">
+<meta property="og:title" content="BookUp — Đọc, dịch, nghe và học từ vựng ngay trong sách">
+<meta property="og:description" content="Một nút tải, cài như app thường. Đọc PDF/EPUB/DOCX/link web, dịch Việt ↔ Anh, sách nói offline, tô sáng, ôn từ vựng SM-2 và phím sếp.">
+<meta property="og:image" content="img/shot-bilingual.png">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif:ital,wght@0,600;0,700;1,700&subset=vietnamese&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,500;0,6..72,600;0,6..72,700;1,6..72,600&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<a class="skip-link" href="#top"><span lang="vi">Chuyển tới nội dung chính</span><span lang="en">Skip to main content</span></a>
 
 <header class="top">
   <div class="wrap top-in">
     <a class="brand" href="#top" aria-label="BookUp">
       <svg viewBox="0 0 32 32" width="28" height="28" aria-hidden="true"><rect width="32" height="32" rx="8" fill="currentColor"/><path d="M9 8.5h11.5a2.5 2.5 0 0 1 2.5 2.5v12.5H11.5A2.5 2.5 0 0 1 9 21V8.5z" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round"/><path d="M9 21a2.5 2.5 0 0 1 2.5-2.5H23" fill="none" stroke="#fff" stroke-width="2"/></svg>
-      BookUp
+      <span>BookUp</span>
     </a>
     <nav class="nav" aria-label="Chính">
+      <a href="#workflow"><span lang="vi">Cách dùng</span><span lang="en">How it works</span></a>
       <a href="#features"><span lang="vi">Tính năng</span><span lang="en">Features</span></a>
+      <a href="#all-downloads"><span lang="vi">Tải về</span><span lang="en">Download</span></a>
       <a href="#first-run"><span lang="vi">Mở lần đầu</span><span lang="en">First launch</span></a>
       <a href="#faq">FAQ</a>
     </nav>
-    <button class="lang" id="lang-toggle" type="button" aria-label="Đổi ngôn ngữ / Switch language">
-      <span lang="vi">English</span><span lang="en">Tiếng Việt</span>
-    </button>
+    <div class="top-actions">
+      <button class="icon-btn" id="theme-toggle" type="button" aria-label="Đổi giao diện sáng/tối / Toggle theme" aria-pressed="false" title="Sáng / Tối">
+        <svg class="icon-sun" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2v2.5M12 19.5V22M4.93 4.93l1.77 1.77M17.3 17.3l1.77 1.77M2 12h2.5M19.5 12H22M4.93 19.07l1.77-1.77M17.3 6.7l1.77-1.77" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        <svg class="icon-moon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+      </button>
+      <button class="lang" id="lang-toggle" type="button" aria-label="Đổi ngôn ngữ / Switch language">
+        <span lang="vi">EN</span><span lang="en">VI</span>
+      </button>
+    </div>
   </div>
 </header>
 
 <main id="top">
 
+<!-- ==================== HERO ==================== -->
 <section class="hero">
-  <div class="wrap hero-in">
-    <div class="hero-copy">
-      <p class="eyebrow"><span lang="vi">Miễn phí · Chạy offline · Windows, macOS, Linux</span><span lang="en">Free · Works offline · Windows, macOS, Linux</span></p>
-      <h1>
-        <span lang="vi">Đọc, dịch và <em>nghe</em> sách, trên máy của bạn.</span>
-        <span lang="en">Read, translate and <em>listen</em> to books, on your own computer.</span>
-      </h1>
-      <p class="lead">
-        <span lang="vi">Mở PDF, EPUB, DOCX hay cả sách scan. Dịch qua lại Việt ↔ Anh, rồi để giọng đọc tự nhiên chạy offline đọc cho bạn nghe. Một nút tải, cài như app bình thường, không cần gõ lệnh.</span>
-        <span lang="en">Open PDF, EPUB, DOCX or even scanned books. Translate between Vietnamese and English, then let a natural offline voice read it aloud. One download button, installs like any app, no commands to type.</span>
-      </p>
+  <div class="wrap">
+    <div class="hero-head">
+      <div class="hero-copy">
+        <p class="eyebrow">
+          <span class="dot" aria-hidden="true"></span>
+          <span lang="vi">Miễn phí · Chạy offline · Không tài khoản · Windows, macOS, Linux</span>
+          <span lang="en">Free · Offline-first · No account · Windows, macOS, Linux</span>
+        </p>
+        <h1>
+          <span lang="vi">Đọc, dịch, <em>nghe</em> và nhớ từ vựng — ngay trong sách của bạn.</span>
+          <span lang="en">Read, translate, <em>listen</em> and master vocabulary — right inside your books.</span>
+        </h1>
+        <p class="lead">
+          <span lang="vi">Mở PDF, EPUB, DOCX, sách scan hay link bài viết. Đọc song ngữ Việt ↔ Anh, nghe sách nói offline không tốn phí API, tô sáng ghi chú và ôn từ vựng lặp lại ngắt quãng ngay trên máy.</span>
+          <span lang="en">Open PDF, EPUB, DOCX, scanned books or web links. Read side-by-side Vietnamese ↔ English, listen with offline neural voices, highlight notes and review vocabulary with spaced repetition — all locally.</span>
+        </p>
+      </div>
 
-      <div class="cta" id="cta">
+      <div class="hero-cta-box" id="cta">
         <a class="btn-main" id="dl-main" href="https://github.com/khanhnv2901/bookup-release/releases/latest" rel="noopener">
-          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 3v11m0 0 4.5-4.5M12 14 7.5 9.5M5 19h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path d="M12 3v11m0 0 4.5-4.5M12 14 7.5 9.5M5 19h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
           <span id="dl-label">Tải BookUp</span>
         </a>
         <p class="cta-meta" id="dl-meta" aria-live="polite"></p>
         <p class="cta-note" id="dl-note" hidden></p>
+        <p class="small-link">
+          <a href="#all-downloads"><span lang="vi">Hệ điều hành khác</span><span lang="en">Other platforms</span></a>
+          <span aria-hidden="true">·</span>
+          <a href="#first-run"><span lang="vi">Cảnh báo khi mở lần đầu?</span><span lang="en">First-launch warning?</span></a>
+        </p>
+        <ul class="trust-pills" aria-label="Điểm nổi bật">
+          <li><span lang="vi">Không cần gõ lệnh</span><span lang="en">No CLI setup</span></li>
+          <li><span lang="vi">Tự cập nhật có chữ ký</span><span lang="en">Signed auto-updates</span></li>
+          <li><span lang="vi">Xuất Anki &amp; MP3</span><span lang="en">Anki &amp; MP3 export</span></li>
+        </ul>
       </div>
-      <p class="small-link"><a href="#all-downloads"><span lang="vi">Bản cho hệ điều hành khác</span><span lang="en">Other platforms</span></a> · <a href="#first-run"><span lang="vi">Cảnh báo khi mở lần đầu?</span><span lang="en">Warning on first launch?</span></a></p>
     </div>
 
-    <figure class="hero-shot">
-      <img src="img/shot-reader.png" width="1280" height="800" alt="Màn hình đọc sách của BookUp: mục lục bên trái, nội dung chương bên phải" data-alt-vi="Màn hình đọc sách của BookUp: mục lục bên trái, nội dung chương bên phải" data-alt-en="BookUp's reading view: table of contents on the left, chapter text on the right" fetchpriority="high">
-    </figure>
+    <!-- Interactive App Stage (Signature Element) -->
+    <div class="stage-wrap" id="preview">
+      <div class="stage-controls">
+        <div class="stage-tabs" role="tablist" aria-label="Xem trước các màn hình của BookUp">
+          <button role="tab" id="sc-tab-bilingual" aria-controls="stage-frame" aria-selected="true" data-shot="bilingual" tabindex="0">
+            <span lang="vi">Song ngữ</span><span lang="en">Bilingual</span>
+          </button>
+          <button role="tab" id="sc-tab-notes" aria-controls="stage-frame" aria-selected="false" data-shot="notes" tabindex="-1">
+            <span lang="vi">Tô sáng &amp; Ghi chú</span><span lang="en">Highlights &amp; Notes</span>
+          </button>
+          <button role="tab" id="sc-tab-vocab" aria-controls="stage-frame" aria-selected="false" data-shot="vocab" tabindex="-1">
+            <span lang="vi">Ôn từ vựng SRS</span><span lang="en">Vocab SRS</span>
+          </button>
+          <button role="tab" id="sc-tab-player" aria-controls="stage-frame" aria-selected="false" data-shot="player" tabindex="-1">
+            <span lang="vi">Sách nói offline</span><span lang="en">Offline Audio</span>
+          </button>
+          <button role="tab" id="sc-tab-library" aria-controls="stage-frame" aria-selected="false" data-shot="library" tabindex="-1">
+            <span lang="vi">Thư viện</span><span lang="en">Library</span>
+          </button>
+        </div>
+
+        <button class="boss-btn" id="boss-toggle" type="button" aria-pressed="false">
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="12" r="2.8" fill="none" stroke="currentColor" stroke-width="2"/><path class="boss-slash" d="M4 4l16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          <span class="boss-label-off"><span lang="vi">Thử phím sếp</span><span lang="en">Try Boss Key</span> <kbd>`</kbd></span>
+          <span class="boss-label-on" hidden><span lang="vi">Quay lại sách</span><span lang="en">Back to book</span> <kbd>`</kbd></span>
+        </button>
+      </div>
+
+      <figure class="stage" id="stage-frame" role="tabpanel" aria-labelledby="sc-tab-bilingual">
+        <div class="stage-chrome" aria-hidden="true">
+          <span class="win-dots"><i></i><i></i><i></i></span>
+          <span class="win-title" id="stage-title">BookUp — The Lantern Keeper</span>
+          <span class="win-badge" id="stage-badge" hidden>
+            <span lang="vi">Đang ngụy trang</span><span lang="en">Disguise active</span>
+          </span>
+        </div>
+        <div class="stage-viewport" id="stage-viewport">
+          <img id="stage-img" src="img/shot-bilingual.png" width="1280" height="800" alt="Chế độ đọc song ngữ hai cột của BookUp" fetchpriority="high">
+        </div>
+        <figcaption class="stage-caption" id="stage-caption" aria-live="polite">
+          <span lang="vi">Đọc song ngữ hai cột: bản gốc và bản dịch đối chiếu từng đoạn, đổi chiều Việt ↔ Anh linh hoạt cho từng cuốn sách.</span>
+          <span lang="en">Side-by-side bilingual view: original and translation aligned paragraph by paragraph, supporting both EN → VI and VI → EN.</span>
+        </figcaption>
+      </figure>
+    </div>
   </div>
 </section>
 
+<!-- ==================== THE 4-STEP READING LOOP ==================== -->
+<section class="section alt" id="workflow">
+  <div class="wrap">
+    <div class="sec-head">
+      <p class="kicker"><span lang="vi">Một vòng đọc trọn vẹn</span><span lang="en">One seamless reading loop</span></p>
+      <h2><span lang="vi">Từ file sách thô đến hiểu sâu và nhớ lâu</span><span lang="en">From raw files to deep comprehension and recall</span></h2>
+      <p class="lead-sm"><span lang="vi">Thay vì mở 4–5 công cụ rời rạc để đọc, tra từ, dịch đoạn, tạo audio rồi chép sang flashcard — mọi bước diễn ra liền mạch trong một cửa sổ.</span><span lang="en">Instead of juggling four separate tools to read, translate, generate audio and copy words to flashcards — every step stays in one quiet window.</span></p>
+    </div>
+
+    <ol class="loop-grid">
+      <li class="loop-card">
+        <span class="loop-num" aria-hidden="true">01</span>
+        <h3><span lang="vi">Mở mọi sách &amp; link web</span><span lang="en">Import any book or link</span></h3>
+        <p><span lang="vi">Thả file PDF, EPUB, DOCX, TXT, Markdown, HTML hoặc cả thư mục ảnh scan (OCR tự động). Hoặc dán thẳng link bài báo, truyện chữ nhiều chương để lưu về thư viện đọc không quảng cáo.</span><span lang="en">Drop PDF, EPUB, DOCX, TXT, Markdown, HTML or folders of scanned pages (with automatic OCR). Or paste an article or multi-chapter web link into a distraction-free library.</span></p>
+      </li>
+      <li class="loop-card">
+        <span class="loop-num" aria-hidden="true">02</span>
+        <h3><span lang="vi">Đọc song ngữ &amp; dịch tại chỗ</span><span lang="en">Read bilingual &amp; translate</span></h3>
+        <p><span lang="vi">Bật bản gốc, bản dịch hoặc song ngữ hai cột. Dùng miễn phí với Google hoặc Gemini, hay nối khóa Claude, OpenAI, Ollama và AI CLI có sẵn trên máy (Claude, Gemini, Antigravity).</span><span lang="en">Toggle original, translated or side-by-side layout. Use free Google or Gemini translation, or plug in Claude, OpenAI-compatible APIs, Ollama, or local AI CLIs already signed in on your machine.</span></p>
+      </li>
+      <li class="loop-card">
+        <span class="loop-num" aria-hidden="true">03</span>
+        <h3><span lang="vi">Nghe sách nói offline</span><span lang="en">Listen with offline voices</span></h3>
+        <p><span lang="vi">Nghe từng đoạn như ứng dụng nhạc: tua, hẹn giờ tắt, tốc độ đọc, thanh phát thu gọn. Tự chọn VieNeu cho đoạn tiếng Việt và Kokoro cho đoạn tiếng Anh; xuất MP3 theo chương mang đi nghe.</span><span lang="en">Play like a music app: seek, sleep timer, playback speed and mini-player bar. Automatically pairs VieNeu for Vietnamese and Kokoro for English, plus per-chapter MP3 export.</span></p>
+      </li>
+      <li class="loop-card">
+        <span class="loop-num" aria-hidden="true">04</span>
+        <h3><span lang="vi">Tô sáng, lưu từ &amp; ôn SM-2</span><span lang="en">Highlight, save &amp; review</span></h3>
+        <p><span lang="vi">Bôi đen để dịch nhanh, tô sáng 4 màu, viết ghi chú (xuất Markdown) hoặc lưu từ vựng kèm câu ví dụ. Ôn lại mỗi ngày bằng lịch lặp lại ngắt quãng SM-2 hoặc xuất thẳng sang Anki và CSV.</span><span lang="en">Select text to look up, highlight in 4 colors, attach margin notes (Markdown export) or save vocabulary with its sentence. Review daily with built-in SM-2 flashcards or export to Anki &amp; CSV.</span></p>
+      </li>
+    </ol>
+  </div>
+</section>
+
+<!-- ==================== BENTO DEEP-DIVE ==================== -->
 <section class="section" id="features">
   <div class="wrap">
-    <h2><span lang="vi">Mọi thứ bạn cần để đọc sách nước ngoài</span><span lang="en">Everything you need to read books in another language</span></h2>
-    <div class="grid3">
-      <article class="card">
-        <h3><span lang="vi">Mở được mọi sách</span><span lang="en">Opens any book</span></h3>
-        <p><span lang="vi">PDF, EPUB, DOCX, TXT, Markdown, HTML và ảnh. Sách scan được nhận diện chữ (OCR). Nhấp đúp file sách là mở thẳng trong BookUp.</span><span lang="en">PDF, EPUB, DOCX, TXT, Markdown, HTML and images. Scanned pages are read with OCR. Double-click a book file and it opens in BookUp.</span></p>
+    <div class="sec-head">
+      <p class="kicker"><span lang="vi">Điểm khác biệt của BookUp</span><span lang="en">Built for real reading habits</span></p>
+      <h2><span lang="vi">Những tính năng làm nên trải nghiệm riêng</span><span lang="en">Crafted around what desktop readers actually miss</span></h2>
+    </div>
+
+    <div class="bento">
+      <!-- Spotlight 1: Offline Neural Voices -->
+      <article class="bento-card bento-wide">
+        <div class="bento-tag"><span lang="vi">Sách nói chạy trên máy</span><span lang="en">Local Neural TTS</span></div>
+        <h3><span lang="vi">Giọng đọc tiếng Việt &amp; tiếng Anh tự nhiên — 0 đồng tiền API</span><span lang="en">Natural Vietnamese &amp; English voices — zero API fees</span></h3>
+        <p><span lang="vi">Cài một lần bằng một nút bấm trong app, không cần gõ lệnh Python. Sau khi tải mô hình, BookUp đọc hoàn toàn offline trên CPU, hỗ trợ nhân bản giọng từ file mẫu 3–8 giây và tự giải phóng RAM khi không dùng.</span><span lang="en">Install once with a single click inside the app — no Python commands. Once downloaded, voices run completely offline on your CPU, support 3–8s custom voice cloning, and auto-unload RAM when idle.</span></p>
+        <ul class="spec-pills">
+          <li><strong>VieNeu-TTS</strong> · <span lang="vi">Tiếng Việt (Turbo / Nano)</span><span lang="en">Vietnamese (Turbo / Nano)</span></li>
+          <li><strong>Kokoro-82M</strong> · <span lang="vi">54 giọng Anh–Mỹ</span><span lang="en">54 US/UK English voices</span></li>
+          <li><span lang="vi">Đổi giọng theo ngôn ngữ từng đoạn</span><span lang="en">Auto language switching per paragraph</span></li>
+          <li><span lang="vi">Xuất MP3 / WAV theo chương</span><span lang="en">Chapter MP3 / WAV export</span></li>
+        </ul>
       </article>
-      <article class="card">
-        <h3><span lang="vi">Đọc từ link</span><span lang="en">Read from a link</span></h3>
-        <p><span lang="vi">Dán link một bài báo hay truyện chữ nhiều chương, BookUp lấy phần chữ và đưa vào thư viện như một cuốn sách.</span><span lang="en">Paste the link of an article or a multi-chapter web novel and BookUp pulls the text into your library as a book.</span></p>
+
+      <!-- Spotlight 2: Disguise & Boss Key -->
+      <article class="bento-card bento-wide bento-accent">
+        <div class="bento-tag"><span lang="vi">Chế độ làm việc</span><span lang="en">Work Mode &amp; Disguise</span></div>
+        <h3><span lang="vi">Phím sếp tức thì &amp; xuất file "ngụy trang"</span><span lang="en">Instant Boss Key &amp; disguised document exports</span></h3>
+        <p><span lang="vi">Bấm <kbd>`</kbd> hoặc <kbd>F12</kbd> để biến cửa sổ đọc sách thành bảng tính Excel, trình soạn code VS Code, hộp thư hay cửa sổ chat — vị trí đọc đồng bộ hai chiều. Còn có thể xuất cuốn sách thành file XLSX, CSV, Python, TypeScript, Java hay SQL giống tài liệu công việc thật.</span><span lang="en">Press <kbd>`</kbd> or <kbd>F12</kbd> to turn your book into a spreadsheet, VS Code editor, inbox or chat window with synced scroll position. You can even export books as realistic XLSX, CSV, Python, TypeScript, Java or SQL files.</span></p>
+        <button class="inline-action" id="try-boss-scroll" type="button">
+          <span lang="vi">Thử bật giao diện ngụy trang ngay ↑</span>
+          <span lang="en">Preview the spreadsheet disguise above ↑</span>
+        </button>
       </article>
-      <article class="card">
-        <h3><span lang="vi">Dịch ngay trong sách</span><span lang="en">Translate in place</span></h3>
-        <p><span lang="vi">Xem bản gốc, bản dịch hoặc song ngữ. Dịch miễn phí bằng Google hoặc Gemini (khóa miễn phí). Muốn dịch hay hơn thì dùng Claude hay dịch vụ kiểu OpenAI. Đã cài sẵn Claude, Gemini hay Antigravity CLI trên máy thì dùng luôn.</span><span lang="en">View the original, the translation or both side by side. Translate free with Google or Gemini (free key). For better quality use Claude or an OpenAI-style service. Already have the Claude, Gemini or Antigravity CLI installed? Use that.</span></p>
+
+      <!-- Utility 1: OCR -->
+      <article class="bento-card">
+        <div class="bento-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22"><path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2M7 12h10M9 8h6M9 16h4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        </div>
+        <h3><span lang="vi">OCR sách scan một nút bấm</span><span lang="en">One-click OCR for scans</span></h3>
+        <p><span lang="vi">Tự nhận diện PDF scan và gợi ý tải gói ngôn ngữ Tesseract (Việt, Anh, Trung, Nhật, Hàn…) hoặc dùng OCR sẵn có của Windows và macOS Vision.</span><span lang="en">Automatically detects scanned PDFs, downloads Tesseract language packs with one click, or uses built-in Windows OCR and macOS Vision.</span></p>
       </article>
-      <article class="card">
-        <h3><span lang="vi">Dịch hai chiều Việt ↔ Anh</span><span lang="en">Vietnamese ↔ English, both ways</span></h3>
-        <p><span lang="vi">Đọc sách tiếng Anh bằng tiếng Việt, hoặc ngược lại. Chế độ song ngữ đặt hai bản cạnh nhau để học từ.</span><span lang="en">Read English books in Vietnamese, or the other way round. Bilingual view puts both versions side by side for learning.</span></p>
+
+      <!-- Utility 2: Study & Export -->
+      <article class="bento-card">
+        <div class="bento-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22"><path d="M5 4h10a2 2 0 0 1 2 2v14l-5-3-5 3V6a2 2 0 0 1 2-2Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M17 7h2a2 2 0 0 1 2 2v11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        </div>
+        <h3><span lang="vi">Dữ liệu mở, không khóa chặt</span><span lang="en">Open formats, zero lock-in</span></h3>
+        <p><span lang="vi">Xuất bản dịch sang EPUB, HTML, Markdown, TXT; xuất ghi chú ra Markdown; xuất sổ từ vựng sang Anki TSV và CSV. Di chuyển cả thư viện sang ổ khác ngay trong Cài đặt.</span><span lang="en">Export translations to EPUB, HTML, Markdown or TXT; notes to Markdown; vocabulary to Anki TSV and CSV. Move your entire library folder anytime in Settings.</span></p>
       </article>
-      <article class="card">
-        <h3><span lang="vi">Sách nói offline</span><span lang="en">Offline audiobooks</span></h3>
-        <p><span lang="vi">Giọng VieNeu (tiếng Việt) và Kokoro (tiếng Anh) chạy ngay trên máy, không cần mạng sau khi tải. Xuất MP3/WAV theo chương để nghe ở bất kỳ đâu.</span><span lang="en">VieNeu (Vietnamese) and Kokoro (English) voices run on your machine, no internet needed after download. Export MP3/WAV per chapter to listen anywhere.</span></p>
-      </article>
-      <article class="card">
-        <h3><span lang="vi">Trình phát kiểu nhạc</span><span lang="en">Music-style player</span></h3>
-        <p><span lang="vi">Nghe như mở một bài hát: phát/tạm dừng, tua, đoạn trước/sau, tốc độ đọc, thanh phát thu gọn khi bạn chuyển màn hình.</span><span lang="en">Listen like a music app: play/pause, seek, previous/next paragraph, speed, and a mini bar that follows you around the app.</span></p>
-      </article>
-      <article class="card">
-        <h3><span lang="vi">OCR tải bằng một nút</span><span lang="en">One-click OCR</span></h3>
-        <p><span lang="vi">Sách scan cần nhận diện chữ? Bấm một nút để tải Tesseract, có thanh tiến độ, sau đó chạy offline.</span><span lang="en">Scanned books need OCR? One button downloads Tesseract with a progress bar, then it runs offline.</span></p>
-      </article>
-      <article class="card">
-        <h3><span lang="vi">Chế độ "làm việc"</span><span lang="en">"Work mode" disguise</span></h3>
-        <p><span lang="vi">Một phím (<kbd>`</kbd> hoặc <kbd>F12</kbd>) đổi cửa sổ thành bảng tính, trình soạn code, thư, chat… Vị trí đọc được giữ nguyên khi vào và ra.</span><span lang="en">One key (<kbd>`</kbd> or <kbd>F12</kbd>) turns the window into a spreadsheet, code editor, mailbox, chat and more. Your reading position stays in sync going in and out.</span></p>
-      </article>
-      <article class="card">
-        <h3><span lang="vi">Nhẹ lúc đầu, tự cập nhật</span><span lang="en">Small to start, updates itself</span></h3>
-        <p><span lang="vi">Trình cài chỉ vài chục MB; giọng đọc và gói OCR tải khi cần. Có bản mới thì BookUp hỏi một lần rồi tự cập nhật; gói cập nhật được ký.</span><span lang="en">The installer is only a few dozen MB; voices and OCR download when needed. When a new version is out BookUp asks once and updates itself; updates are signed.</span></p>
+
+      <!-- Utility 3: Privacy & Light footprint -->
+      <article class="bento-card">
+        <div class="bento-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22"><path d="M12 3 5 6v6c0 4.5 3 7.8 7 9 4-1.2 7-4.5 7-9V6l-7-3Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="m9.5 12 1.8 1.8 3.5-3.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </div>
+        <h3><span lang="vi">Riêng tư &amp; gọn nhẹ từ đầu</span><span lang="en">Private &amp; lightweight install</span></h3>
+        <p><span lang="vi">Không đăng nhập, không telemetry. Khóa API lưu trong kho mật khẩu hệ điều hành (Credential Manager / Keychain). Trình cài nhẹ, tải giọng và OCR khi cần, tự cập nhật có chữ ký.</span><span lang="en">No login, no tracking. API keys live in your OS keyring (Credential Manager / Keychain). Small base installer; voice/OCR packs download on demand; signed updates.</span></p>
       </article>
     </div>
   </div>
 </section>
 
-<section class="section alt" id="screens">
+<!-- ==================== ALL DOWNLOADS ==================== -->
+<section class="section alt" id="all-downloads">
   <div class="wrap">
-    <h2><span lang="vi">Giao diện</span><span lang="en">A look inside</span></h2>
-    <div class="shots">
-      <figure>
-        <img loading="lazy" src="img/shot-library.png" width="1280" height="800" alt="Thư viện sách" data-alt-vi="Thư viện sách của BookUp: dải Tiếp tục đọc, ô tìm và bìa sách" data-alt-en="The BookUp library: Continue reading strip, search and book covers">
-        <figcaption><span lang="vi">Thư viện: "Tiếp tục đọc", ô tìm, bộ lọc và bìa sách.</span><span lang="en">Library: "Continue reading", search, filters and book covers.</span></figcaption>
-      </figure>
-      <figure>
-        <img loading="lazy" src="img/shot-bilingual.png" width="1280" height="800" alt="Chế độ song ngữ hai cột" data-alt-vi="Chế độ song ngữ: bản gốc bên trái, bản dịch bên phải" data-alt-en="Bilingual view: original on the left, translation on the right">
-        <figcaption><span lang="vi">Song ngữ: bản gốc và bản dịch cạnh nhau, đoạn nào ra đoạn đó.</span><span lang="en">Bilingual: original and translation side by side, paragraph by paragraph.</span></figcaption>
-      </figure>
-      <figure>
-        <img loading="lazy" src="img/shot-disguise.png" width="1280" height="800" alt="Giao diện ngụy trang dạng bảng tính" data-alt-vi="Giao diện ngụy trang dạng bảng tính" data-alt-en="Spreadsheet disguise skin">
-        <figcaption><span lang="vi">Phím sếp: đổi sang giao diện bảng tính chỉ với một phím.</span><span lang="en">Boss key: switch to a spreadsheet look with one key.</span></figcaption>
-      </figure>
+    <div class="sec-head">
+      <p class="kicker"><span lang="vi">Tải về miễn phí</span><span lang="en">Free desktop downloads</span></p>
+      <h2><span lang="vi">Chọn bản cho máy của bạn</span><span lang="en">All platforms</span></h2>
+      <p class="muted" id="release-line"><span lang="vi">Đang lấy thông tin bản phát hành…</span><span lang="en">Fetching release info…</span></p>
     </div>
-  </div>
-</section>
 
-<section class="section" id="all-downloads">
-  <div class="wrap">
-    <h2><span lang="vi">Tất cả bản tải</span><span lang="en">All downloads</span></h2>
-    <p class="muted" id="release-line"><span lang="vi">Đang lấy thông tin bản phát hành…</span><span lang="en">Fetching release info…</span></p>
     <div class="dl-grid" id="dl-grid">
       <article class="dl" data-os="windows">
-        <h3>Windows</h3>
-        <p class="muted"><span lang="vi">Windows 10 / 11 · 64-bit</span><span lang="en">Windows 10 / 11 · 64-bit</span></p>
+        <div class="dl-top">
+          <h3>Windows</h3>
+          <span class="dl-cur-badge"><span lang="vi">Máy của bạn</span><span lang="en">Your OS</span></span>
+        </div>
+        <p class="muted"><span lang="vi">Windows 10 / 11 · 64-bit · Không cần quyền admin</span><span lang="en">Windows 10 / 11 · 64-bit · No admin required</span></p>
         <ul class="files" data-files="windows"></ul>
       </article>
       <article class="dl" data-os="mac">
-        <h3>macOS</h3>
+        <div class="dl-top">
+          <h3>macOS</h3>
+          <span class="dl-cur-badge"><span lang="vi">Máy của bạn</span><span lang="en">Your OS</span></span>
+        </div>
         <p class="muted"><span lang="vi">macOS 12+ · Apple Silicon và Intel</span><span lang="en">macOS 12+ · Apple Silicon and Intel</span></p>
         <ul class="files" data-files="mac"></ul>
       </article>
       <article class="dl" data-os="linux">
-        <h3>Linux</h3>
+        <div class="dl-top">
+          <h3>Linux</h3>
+          <span class="dl-cur-badge"><span lang="vi">Máy của bạn</span><span lang="en">Your OS</span></span>
+        </div>
         <p class="muted"><span lang="vi">x86-64 · Ubuntu, Debian, Fedora…</span><span lang="en">x86-64 · Ubuntu, Debian, Fedora…</span></p>
         <ul class="files" data-files="linux"></ul>
       </article>
@@ -158,13 +273,17 @@
   </div>
 </section>
 
-<section class="section alt" id="first-run">
+<!-- ==================== FIRST LAUNCH GUIDE ==================== -->
+<section class="section" id="first-run">
   <div class="wrap">
-    <h2><span lang="vi">Mở lần đầu: vượt cảnh báo của hệ điều hành</span><span lang="en">First launch: getting past the OS warning</span></h2>
-    <p class="lead-sm">
-      <span lang="vi">BookUp là phần mềm miễn phí nên <strong>chưa được ký số</strong> bằng chứng chỉ trả phí của Microsoft/Apple. Vì vậy Windows và macOS hiện cảnh báo ở lần mở đầu tiên. Đây là hành vi bình thường với phần mềm chưa ký, chỉ cần làm một lần. Các bản phát hành công khai trên <a href="https://github.com/khanhnv2901/bookup-release" rel="noopener">GitHub</a>.</span>
-      <span lang="en">BookUp is free software and is <strong>not code-signed</strong> with a paid Microsoft/Apple certificate, so Windows and macOS show a warning the first time you open it. That is normal for unsigned software and you only do it once. All releases are public on <a href="https://github.com/khanhnv2901/bookup-release" rel="noopener">GitHub</a>.</span>
-    </p>
+    <div class="sec-head">
+      <p class="kicker"><span lang="vi">Hướng dẫn cài trong 10 giây</span><span lang="en">10-second setup note</span></p>
+      <h2><span lang="vi">Mở lần đầu: vượt cảnh báo của hệ điều hành</span><span lang="en">First launch: getting past the OS warning</span></h2>
+      <p class="lead-sm">
+        <span lang="vi">BookUp là phần mềm miễn phí nên <strong>chưa được ký số</strong> bằng chứng chỉ trả phí của Microsoft/Apple. Vì vậy Windows và macOS hiện cảnh báo ở lần mở đầu tiên. Đây là hành vi bình thường với phần mềm chưa ký, chỉ cần làm một lần. Các bản phát hành công khai trên <a href="https://github.com/khanhnv2901/bookup-release" rel="noopener">GitHub</a>.</span>
+        <span lang="en">BookUp is free software and is <strong>not code-signed</strong> with a paid Microsoft/Apple certificate, so Windows and macOS show a warning the first time you open it. That is normal for unsigned software and you only do it once. All releases are public on <a href="https://github.com/khanhnv2901/bookup-release" rel="noopener">GitHub</a>.</span>
+      </p>
+    </div>
 
     <div class="tabs" role="tablist" aria-label="Hệ điều hành">
       <button role="tab" id="tab-windows" aria-controls="panel-windows" aria-selected="true" data-tab="windows">Windows</button>
@@ -205,7 +324,7 @@
           </svg>
         </li>
       </ol>
-      <p class="muted small"><span lang="vi">Bản cập nhật sau này do chính BookUp tải và cài, nên không hiện lại cảnh báo này.</span><span lang="en">Later updates are downloaded and installed by BookUp itself, so this warning will not return.</span></p>
+      <p class="muted small panel-note"><span lang="vi">Bản cập nhật sau này do chính BookUp tải và cài, nên không hiện lại cảnh báo này.</span><span lang="en">Later updates are downloaded and installed by BookUp itself, so this warning will not return.</span></p>
     </div>
 
     <div class="panel" id="panel-mac" role="tabpanel" aria-labelledby="tab-mac" hidden>
@@ -216,7 +335,7 @@
           </div>
           <svg class="illus" viewBox="0 0 360 220" role="img" aria-label="Minh họa: menu chuột phải chọn Open">
             <rect width="360" height="220" rx="6" fill="#e9e9ee"/>
-            <rect x="30" y="30" width="56" height="56" rx="13" fill="#b5502d"/>
+            <rect x="30" y="30" width="56" height="56" rx="13" fill="#ae4825"/>
             <text x="58" y="104" font-size="12" text-anchor="middle" fill="#333" font-family="-apple-system, sans-serif">BookUp</text>
             <g font-family="-apple-system, sans-serif" font-size="13">
               <rect x="96" y="44" width="170" height="124" rx="8" fill="#fff" stroke="#c9c9d1"/>
@@ -237,7 +356,7 @@
           <svg class="illus" viewBox="0 0 360 220" role="img" aria-label="Minh họa: hộp thoại Gatekeeper với nút Open">
             <rect width="360" height="220" rx="6" fill="#e9e9ee"/>
             <rect x="52" y="30" width="256" height="160" rx="12" fill="#fff" stroke="#c9c9d1"/>
-            <rect x="70" y="48" width="40" height="40" rx="10" fill="#b5502d"/>
+            <rect x="70" y="48" width="40" height="40" rx="10" fill="#ae4825"/>
             <g font-family="-apple-system, sans-serif">
               <text x="124" y="64" font-size="13" font-weight="600" fill="#222">"BookUp" is from an unidentified</text>
               <text x="124" y="80" font-size="13" font-weight="600" fill="#222">developer. Open it anyway?</text>
@@ -265,49 +384,46 @@
   </div>
 </section>
 
-<section class="section" id="requirements">
-  <div class="wrap">
-    <h2><span lang="vi">Cần gì để chạy</span><span lang="en">System requirements</span></h2>
-    <ul class="req">
-      <li><strong>Windows</strong> 10 hoặc 11 (64-bit). <span lang="vi">Trình cài tự cài WebView2 nếu máy thiếu.</span><span lang="en">The installer sets up WebView2 if missing.</span></li>
-      <li><strong>macOS</strong> 12 Monterey <span lang="vi">trở lên, Apple Silicon hoặc Intel.</span><span lang="en">or later, Apple Silicon or Intel.</span></li>
-      <li><strong>Linux</strong> x86-64, <span lang="vi">có WebKitGTK 4.1 (Ubuntu 22.04+, Debian 12+, Fedora 38+).</span><span lang="en">with WebKitGTK 4.1 (Ubuntu 22.04+, Debian 12+, Fedora 38+).</span></li>
-      <li><span lang="vi">RAM 8 GB khuyến nghị nếu dùng giọng đọc VieNeu hay Kokoro. Dung lượng trống khoảng 1 GB cho giọng đọc và gói OCR (tải thêm sau).</span><span lang="en">8 GB RAM recommended for the VieNeu or Kokoro voices. About 1 GB of free disk for the voice and OCR packs (downloaded later).</span></li>
-    </ul>
-  </div>
-</section>
+<!-- ==================== REQUIREMENTS + FAQ ==================== -->
+<section class="section alt" id="requirements">
+  <div class="wrap split-bottom">
+    <div class="req-box">
+      <h2><span lang="vi">Yêu cầu hệ thống</span><span lang="en">System requirements</span></h2>
+      <ul class="req">
+        <li><strong>Windows</strong> 10 / 11 (64-bit). <span lang="vi">Trình cài tự cài WebView2 nếu máy thiếu.</span><span lang="en">The installer sets up WebView2 if missing.</span></li>
+        <li><strong>macOS</strong> 12 Monterey <span lang="vi">trở lên (Apple Silicon &amp; Intel).</span><span lang="en">or later (Apple Silicon &amp; Intel).</span></li>
+        <li><strong>Linux</strong> x86-64, <span lang="vi">WebKitGTK 4.1 (Ubuntu 22.04+, Debian 12+, Fedora 38+).</span><span lang="en">WebKitGTK 4.1 (Ubuntu 22.04+, Debian 12+, Fedora 38+).</span></li>
+        <li><strong>RAM &amp; <span lang="vi">Ổ đĩa</span><span lang="en">Disk</span>:</strong> <span lang="vi">Khuyến nghị 8 GB RAM và ~1 GB trống nếu tải giọng đọc offline VieNeu/Kokoro và gói OCR. Máy yếu có thể chọn mô hình Nano.</span><span lang="en">8 GB RAM and ~1 GB free space recommended for offline VieNeu/Kokoro voices and OCR packs. Older CPUs can use the lighter Nano model.</span></li>
+      </ul>
+    </div>
 
-<section class="section alt" id="faq">
-  <div class="wrap narrow">
-    <h2>FAQ</h2>
-    <details>
-      <summary><span lang="vi">BookUp có miễn phí không? Có thu thập dữ liệu của tôi không?</span><span lang="en">Is BookUp free? Does it collect my data?</span></summary>
-      <p><span lang="vi">Miễn phí, mã nguồn mở (MIT). Sách và cài đặt nằm trên máy bạn. App chỉ kết nối mạng khi bạn dịch bằng dịch vụ online (Google, Gemini, Claude, OpenAI…), đọc từ link, tải giọng đọc hoặc gói OCR, hoặc kiểm tra bản cập nhật.</span><span lang="en">Free and open source (MIT). Your books and settings stay on your machine. The app only goes online when you translate with an online service (Google, Gemini, Claude, OpenAI…), read from a link, download the voice or OCR packs, or check for updates.</span></p>
-    </details>
-    <details>
-      <summary><span lang="vi">Vì sao Windows/macOS báo "không rõ nhà phát hành"?</span><span lang="en">Why does Windows/macOS say "unknown publisher"?</span></summary>
-      <p><span lang="vi">Ký số cần chứng chỉ trả phí hằng năm. Phiên bản hiện tại chưa ký, nên hệ điều hành cảnh báo ở lần mở đầu. Làm theo <a href="#first-run">hướng dẫn mở lần đầu</a> ở trên; chỉ cần một lần.</span><span lang="en">Code signing needs a yearly paid certificate. This release is unsigned, so the OS warns on first launch. Follow the <a href="#first-run">first-launch guide</a> above; it is a one-time step.</span></p>
-    </details>
-    <details>
-      <summary><span lang="vi">Giọng đọc và OCR có sẵn trong trình cài không?</span><span lang="en">Are the voices and OCR included in the installer?</span></summary>
-      <p><span lang="vi">Không, để trình cài nhẹ. Lần đầu bấm nút nghe hoặc nhập sách scan, BookUp hỏi và tải gói cần thiết bằng một nút, có thanh tiến độ. Sau đó mọi thứ chạy offline.</span><span lang="en">No, to keep the installer small. The first time you press listen or import a scanned book, BookUp asks and downloads the needed pack with one click and a progress bar. After that everything runs offline.</span></p>
-    </details>
-    <details>
-      <summary><span lang="vi">Gỡ cài đặt thế nào? Thư viện của tôi có bị mất không?</span><span lang="en">How do I uninstall? Will I lose my library?</span></summary>
-      <p><span lang="vi"><strong>Windows:</strong> Settings → Apps → BookUp → Uninstall (mặc định giữ lại thư viện sách và giọng đọc). <strong>macOS:</strong> kéo BookUp vào Thùng rác. <strong>Linux:</strong> xóa file AppImage hoặc gỡ gói bằng trình cài phần mềm. Thư viện nằm ở <code>%APPDATA%\BookUp</code> (Windows), <code>~/Library/Application Support/BookUp</code> (macOS), <code>~/.local/share/BookUp</code> (Linux).</span><span lang="en"><strong>Windows:</strong> Settings → Apps → BookUp → Uninstall (your library and voices are kept by default). <strong>macOS:</strong> drag BookUp to the Trash. <strong>Linux:</strong> delete the AppImage or remove the package with your software installer. The library lives in <code>%APPDATA%\BookUp</code> (Windows), <code>~/Library/Application Support/BookUp</code> (macOS), <code>~/.local/share/BookUp</code> (Linux).</span></p>
-    </details>
-    <details>
-      <summary><span lang="vi">App cập nhật thế nào?</span><span lang="en">How does updating work?</span></summary>
-      <p><span lang="vi">BookUp kiểm tra bản mới khi khởi động (tối đa một lần mỗi ngày) và khi bạn bấm "Kiểm tra cập nhật". Có bản mới thì hỏi bạn, tải gói đã ký, cài và khởi động lại. Bản deb/rpm chỉ thông báo và mở lại trang này.</span><span lang="en">BookUp checks for a new version at startup (at most once a day) and when you click "Check for updates". If there is one it asks, downloads the signed package, installs it and restarts. The deb/rpm builds only notify you and point back to this page.</span></p>
-    </details>
-    <details>
-      <summary><span lang="vi">Tôi dùng Windows ARM / Linux ARM / máy Mac cũ?</span><span lang="en">I'm on Windows ARM / Linux ARM / an older Mac?</span></summary>
-      <p><span lang="vi">Windows 11 ARM chạy được bản x64 qua giả lập. Mac dùng chung một bản cho Apple Silicon và Intel (cần macOS 12+). Linux ARM64 sẽ có ở bản sau.</span><span lang="en">Windows 11 on ARM runs the x64 build through emulation. Macs share one build for Apple Silicon and Intel (macOS 12+ required). Linux ARM64 is planned for a later release.</span></p>
-    </details>
-    <details>
-      <summary><span lang="vi">Báo lỗi hoặc góp ý ở đâu?</span><span lang="en">Where do I report bugs or ideas?</span></summary>
-      <p><span lang="vi">Tại <a href="https://github.com/khanhnv2901/bookup-release/issues" rel="noopener">GitHub Issues</a>. Trong app có nút "Sao chép chi tiết lỗi" để dán vào báo cáo.</span><span lang="en">On <a href="https://github.com/khanhnv2901/bookup-release/issues" rel="noopener">GitHub Issues</a>. The app has a "Copy error details" button to paste into your report.</span></p>
-    </details>
+    <div class="faq-box" id="faq">
+      <h2><span lang="vi">Câu hỏi thường gặp</span><span lang="en">Frequently asked</span></h2>
+      <details>
+        <summary><span lang="vi">BookUp có miễn phí không? Có thu thập dữ liệu không?</span><span lang="en">Is BookUp free? Does it collect my data?</span></summary>
+        <p><span lang="vi">Miễn phí, giấy phép MIT. Sách, ghi chú và sổ từ vựng nằm hoàn toàn trên máy bạn. App chỉ kết nối mạng khi bạn dịch bằng dịch vụ online (Google, Gemini, Claude, OpenAI…), đọc từ link web, tải gói giọng/OCR, hoặc kiểm tra cập nhật.</span><span lang="en">Free under the MIT license. Your books, notes and vocabulary stay on your computer. BookUp only connects online when you translate via an online provider, import a web link, download voice/OCR packs, or check for updates.</span></p>
+      </details>
+      <details>
+        <summary><span lang="vi">Sổ từ vựng và ghi chú có xuất sang Anki được không?</span><span lang="en">Can I export my vocabulary and notes to Anki?</span></summary>
+        <p><span lang="vi">Có. Bạn có thể ôn trực tiếp trong BookUp bằng thuật toán SM-2, hoặc xuất toàn bộ từ vựng (kèm câu ví dụ in đậm và nghĩa) sang định dạng TSV nhập thẳng vào Anki, hoặc CSV cho Excel. Tô sáng và ghi chú xuất được ra file Markdown.</span><span lang="en">Yes. Review right inside BookUp with built-in SM-2 scheduling, or export your word list (complete with bolded example sentences and meanings) as Anki-ready TSV or CSV. Highlights and notes export cleanly to Markdown.</span></p>
+      </details>
+      <details>
+        <summary><span lang="vi">Giọng đọc offline và OCR có sẵn trong trình cài không?</span><span lang="en">Are offline voices and OCR bundled in the installer?</span></summary>
+        <p><span lang="vi">Không, để file cài nhẹ chỉ vài chục MB. Lần đầu bấm Nghe hoặc mở sách scan, BookUp hỏi và tải gói cần thiết bằng một nút (có thanh tiến độ và tải tiếp được nếu rớt mạng). Sau đó mọi thứ chạy offline.</span><span lang="en">No, keeping the base installer small. The first time you press Listen or open a scanned book, BookUp offers a one-click download with resumable progress. After that everything runs offline.</span></p>
+      </details>
+      <details>
+        <summary><span lang="vi">Vì sao Windows/macOS báo "không rõ nhà phát hành"?</span><span lang="en">Why does Windows/macOS say "unknown publisher"?</span></summary>
+        <p><span lang="vi">Ký số cần chứng chỉ trả phí hằng năm. Phiên bản hiện tại chưa ký, nên hệ điều hành cảnh báo ở lần mở đầu. Làm theo <a href="#first-run">hướng dẫn mở lần đầu</a> ở trên; chỉ cần một lần.</span><span lang="en">Code signing requires an annual paid certificate. This release is unsigned, so the OS warns on first launch. Follow the <a href="#first-run">first-launch guide</a> above; it is a one-time step.</span></p>
+      </details>
+      <details>
+        <summary><span lang="vi">Gỡ cài đặt có làm mất thư viện sách và từ vựng không?</span><span lang="en">Will uninstalling delete my library or vocabulary?</span></summary>
+        <p><span lang="vi">Không — thư viện sách, ghi chú, từ vựng và giọng đọc được giữ nguyên tại <code>%APPDATA%\BookUp</code> (Windows), <code>~/Library/Application Support/BookUp</code> (macOS), <code>~/.local/share/BookUp</code> (Linux), hoặc thư mục bạn tự chọn trong Cài đặt.</span><span lang="en">No — your books, notes, vocabulary and voice packs are kept at <code>%APPDATA%\BookUp</code> (Windows), <code>~/Library/Application Support/BookUp</code> (macOS), <code>~/.local/share/BookUp</code> (Linux), or your custom library folder.</span></p>
+      </details>
+      <details>
+        <summary><span lang="vi">App cập nhật thế nào và báo lỗi ở đâu?</span><span lang="en">How do updates work and where can I report bugs?</span></summary>
+        <p><span lang="vi">BookUp tự kiểm tra bản mới (tối đa mỗi ngày một lần), hỏi trước khi tải gói cập nhật đã ký và khởi động lại. Gặp lỗi hoặc có ý tưởng mới? Mở mục tại <a href="https://github.com/khanhnv2901/bookup-release/issues" rel="noopener">GitHub Issues</a> (app có nút "Sao chép chi tiết lỗi").</span><span lang="en">BookUp checks for updates (at most once a day), asks before installing signed packages and restarts. Found a bug or idea? Open a report on <a href="https://github.com/khanhnv2901/bookup-release/issues" rel="noopener">GitHub Issues</a> using the in-app "Copy error details" button.</span></p>
+      </details>
+    </div>
   </div>
 </section>
 
@@ -315,8 +431,15 @@
 
 <footer class="foot">
   <div class="wrap foot-in">
-    <span>© BookUp · MIT</span>
-    <span><a href="https://github.com/khanhnv2901/bookup-release" rel="noopener">GitHub</a> · <a href="https://github.com/khanhnv2901/bookup-release/releases" rel="noopener"><span lang="vi">Các bản phát hành</span><span lang="en">Releases</span></a></span>
+    <div class="foot-brand">
+      <strong>BookUp</strong> · <span lang="vi">Đọc, dịch, nghe và học từ vựng trên máy của bạn.</span><span lang="en">Read, translate, listen and learn on your own computer.</span>
+    </div>
+    <div class="foot-links">
+      <a href="https://github.com/khanhnv2901/bookup-release" rel="noopener">GitHub</a>
+      <a href="https://github.com/khanhnv2901/bookup-release/releases" rel="noopener"><span lang="vi">Các bản phát hành</span><span lang="en">Releases</span></a>
+      <a href="https://github.com/khanhnv2901/bookup-release/issues" rel="noopener"><span lang="vi">Báo lỗi</span><span lang="en">Issues</span></a>
+      <span>MIT</span>
+    </div>
   </div>
 </footer>
 
