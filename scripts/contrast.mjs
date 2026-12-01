@@ -48,6 +48,7 @@ const PAIRS = [
   ['accent-ink', 'accent', '.btn-primary, .seg .on'],
   ['danger', 'surface', '.result.err / panel'], ['danger', 'bg', 'chữ lỗi / nền app'],
   ['danger-ink', 'danger', '.btn-danger'],
+  ['info', 'surface', 'viền nút ôn "Dễ" / thẻ'], ['info', 'bg', 'xanh dương / nền app'],
   ['ok', 'surface', '.result.ok / panel'], ['ok', 'bg', 'chữ OK / nền app'], ['ok', 'surface2', 'chữ OK / nền phụ'],
   ['read-ink', 'read-bg', 'chữ sách / nền đọc'], ['ink', 'hl', 'chữ / đoạn đang đọc'],
   ['read-ink', 'hl-yellow', 'chữ / tô sáng vàng'], ['read-ink', 'hl-green', 'chữ / tô sáng xanh lá'], ['read-ink', 'hl-blue', 'chữ / tô sáng xanh dương'], ['read-ink', 'hl-pink', 'chữ / tô sáng hồng'],

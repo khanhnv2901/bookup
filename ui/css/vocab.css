@@ -55,7 +55,7 @@ kbd { font: 600 11.5px/1 var(--font-ui); padding: 3px 6px; border: 1px solid cur
 .vc-g1 { border-color: var(--danger); }
 .vc-g2 { border-color: var(--line); }
 .vc-g3 { border-color: var(--ok); }
-.vc-g4 { border-color: var(--accent); }
+.vc-g4 { border-color: var(--info); }
 @media (max-width: 560px) { .vc-card { padding: 24px 18px; } .vc-big { font-size: 30px; } .vc-grades { grid-template-columns: repeat(2, 1fr); } }
 .vc-done { text-align: center; padding: 60px 20px; }
 .vc-done h2 { font-family: var(--font-read); font-size: 26px; margin-bottom: 8px; }

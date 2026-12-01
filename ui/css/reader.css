@@ -153,7 +153,9 @@ button.sw.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent);
 .hl-menu { display: grid; gap: 8px; }
 .hl-note { font-size: 13.5px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 30vh; overflow: auto; color: var(--ink); }
 .hl-menu .sel-acts { flex-wrap: wrap; justify-content: flex-start; }
-.note-filter { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 2px 6px; }
+.note-filter { display: flex; flex-wrap: nowrap; gap: 3px; padding: 0 2px 6px; }
+.note-filter .chip { padding: 3px 6px; font-size: 12px; white-space: nowrap; flex: 0 1 auto; }
+.note-filter .chip .sw { margin: 0; }
 .chip { border: 1px solid var(--line); background: none; color: var(--ink2); border-radius: 999px; padding: 3px 9px; font-size: 12.5px; cursor: pointer; display: inline-flex; align-items: center; min-height: 26px; }
 .chip:hover { background: var(--surface2); }
 .chip.on { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); font-weight: 600; }

@@ -15,11 +15,23 @@ use crate::model::{Annotation, Book, BookMeta, BookPrefs, Bookmark, Progress, Tr
 use crate::settings::Settings;
 use anyhow::{Context, Result};
 use serde::{de::DeserializeOwned, Serialize};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+/// `lock_book!(self, id)`: giữ khóa của sách `id` đến hết phạm vi hiện tại.
+macro_rules! lock_book {
+    ($self:expr, $id:expr) => {
+        let _lk = $self.book_lock($id);
+        let _g = _lk.lock().unwrap_or_else(|e| e.into_inner());
+    };
+}
 
 #[derive(Debug, Clone)]
 pub struct Library {
     root: PathBuf,
+    /// Khóa theo sách (dùng chung giữa các bản `clone`) cho mọi đọc-sửa-ghi của progress/meta/annotations/bookmarks.
+    locks: Arc<Mutex<HashMap<String, Arc<Mutex<()>>>>>,
 }
 
 impl Library {
@@ -27,7 +39,7 @@ impl Library {
         let root = root.into();
         std::fs::create_dir_all(root.join("books"))
             .with_context(|| format!("không tạo được thư mục thư viện {}", root.display()))?;
-        Ok(Self { root })
+        Ok(Self { root, locks: Arc::default() })
     }
 
     /// Thư mục dữ liệu mặc định: %APPDATA%\BookUp (Windows) / ~/.local/share/BookUp. Luôn chứa `location.json`.
@@ -46,6 +58,15 @@ impl Library {
 
     pub fn root(&self) -> &Path {
         &self.root
+    }
+
+    /// Khóa ghi của một sách; dùng qua `lock_book!`, giữ suốt đoạn đọc-sửa-ghi. Không khóa lồng nhau (không tái nhập).
+    fn book_lock(&self, id: &str) -> Arc<Mutex<()>> {
+        let m = {
+            let mut map = self.locks.lock().unwrap_or_else(|e| e.into_inner());
+            map.entry(id.to_string()).or_default().clone()
+        };
+        m
     }
 
     fn book_dir(&self, id: &str) -> PathBuf {
@@ -177,6 +198,7 @@ impl Library {
 
     pub fn save_progress(&self, id: &str, chapter: usize, paragraph: usize) -> Result<()> {
         validate_id(id)?;
+        lock_book!(self, id);
         // Giữ `opened_at` / `mode` đã ghi trước đó.
         let old = self.load_progress(id).unwrap_or_default();
         let p = Progress { chapter, paragraph, updated_at: chrono::Local::now().to_rfc3339(), ..old };
@@ -190,6 +212,7 @@ impl Library {
         if !self.book_dir(id).join("book.json").is_file() {
             anyhow::bail!("không tìm thấy sách {id}");
         }
+        lock_book!(self, id);
         let mut p = self.load_progress(id).unwrap_or_default();
         p.opened_at = chrono::Local::now().to_rfc3339();
         if let Some(m) = mode.filter(|m| matches!(*m, "read" | "listen")) {
@@ -279,6 +302,7 @@ impl Library {
         if !self.book_dir(id).join("book.json").exists() {
             anyhow::bail!("không tìm thấy sách {id}");
         }
+        lock_book!(self, id);
         let mut v = self.load_bookmarks(id);
         if let Some(pos) = v.iter().position(|b| b.chapter == chapter && b.paragraph == paragraph) {
             v.remove(pos);
@@ -325,6 +349,7 @@ impl Library {
             ann.layer = "orig".into();
         }
         let now = chrono::Local::now().to_rfc3339();
+        lock_book!(self, id);
         let mut v = self.load_annotations(id);
         if ann.id.is_empty() {
             ann.id = uuid::Uuid::new_v4().simple().to_string()[..12].to_string();
@@ -345,6 +370,7 @@ impl Library {
     /// Xóa một tô sáng / ghi chú; hết thì xóa file. Trả danh sách còn lại.
     pub fn delete_annotation(&self, id: &str, ann_id: &str) -> Result<Vec<Annotation>> {
         validate_id(id)?;
+        lock_book!(self, id);
         let mut v = self.load_annotations(id);
         v.retain(|a| a.id != ann_id);
         let path = self.book_dir(id).join("annotations.json");
@@ -496,6 +522,7 @@ impl Library {
         if let Some(s) = self.book_stamp(&ix.meta.id) {
             ix.stamp = s;
         }
+        lock_book!(self, &ix.meta.id);
         if let Err(e) = write_json(&self.book_dir(&ix.meta.id).join("meta.json"), &ix) {
             eprintln!("BookUp: không ghi được meta.json của {}: {e:#}", ix.meta.id);
         }
@@ -851,6 +878,32 @@ mod library_ux_tests {
     }
 
     #[test]
+    fn concurrent_progress_touch_and_bookmarks_lose_no_update() {
+        let d = tempfile::tempdir().unwrap();
+        let lib = Library::open(d.path()).unwrap();
+        lib.save_book(&book("a", "txt", "")).unwrap();
+        let mut hs = Vec::new();
+        for t in 0..4usize {
+            let l = lib.clone();
+            hs.push(std::thread::spawn(move || {
+                for i in 0..25usize {
+                    l.save_progress("a", 1, i).unwrap();
+                    l.touch_book("a", Some("listen")).unwrap();
+                    l.toggle_bookmark("a", 0, t * 100 + i, "x").unwrap();
+                }
+            }));
+        }
+        for h in hs {
+            h.join().unwrap();
+        }
+        // touch không được xóa chương/đoạn do save_progress ghi, và không bookmark nào bị mất.
+        let p = lib.load_progress("a").unwrap();
+        assert_eq!(p.chapter, 1);
+        assert_eq!(p.mode.as_deref(), Some("listen"));
+        assert_eq!(lib.load_bookmarks("a").len(), 100);
+    }
+
+    #[test]
     fn old_progress_json_still_loads_and_touch_keeps_position() {
         let d = tempfile::tempdir().unwrap();
         let lib = Library::open(d.path()).unwrap();
@@ -883,7 +936,8 @@ mod library_ux_tests {
         lib.save_book(&book("a", "txt", "")).unwrap();
         lib.save_cover("a", &[0xFF, 0xD8, 1, 2]).unwrap();
         lib.toggle_bookmark("a", 0, 1, "đoạn").unwrap();
-        lib.upsert_annotation("a", Annotation { color: "green".into(), quote: "x".into(), end: 1, ..Default::default() }).unwrap();
+        lib.upsert_annotation("a", Annotation { color: "green".into(), quote: "x".into(), end: 1, ..Default::default() })
+            .unwrap();
         let (to, def) = (d.path().join("moved"), d.path().join("default"));
         move_library(&d.path().join("lib"), &to, &def, &|_| {}, &std::sync::atomic::AtomicBool::new(false)).unwrap();
         assert!(to.join("books/a/cover.jpg").is_file() && to.join("books/a/bookmarks.json").is_file());
@@ -959,7 +1013,9 @@ mod index_tests {
             imported_at: "2026-01-01T00:00:00+07:00".into(),
             ocr_pages: 0,
             language: Some("vi".into()),
-            chapters: (0..chapters).map(|i| Chapter { title: format!("C{i}"), paragraphs: vec!["đoạn một hai".into(); 4] }).collect(),
+            chapters: (0..chapters)
+                .map(|i| Chapter { title: format!("C{i}"), paragraphs: vec!["đoạn một hai".into(); 4] })
+                .collect(),
             web: None,
         }
     }
@@ -1132,7 +1188,8 @@ mod index_tests {
         lib.save_book(&book("b", 1)).unwrap();
         std::fs::remove_file(d.path().join("lib/books/b/meta.json")).unwrap(); // sách cũ chưa có chỉ mục
         let to = d.path().join("moved");
-        move_library(&d.path().join("lib"), &to, &d.path().join("default"), &|_| {}, &std::sync::atomic::AtomicBool::new(false)).unwrap();
+        move_library(&d.path().join("lib"), &to, &d.path().join("default"), &|_| {}, &std::sync::atomic::AtomicBool::new(false))
+            .unwrap();
         assert!(to.join("books/a/meta.json").is_file());
         let moved = Library::open(&to).unwrap();
         let m = moved.list().unwrap();

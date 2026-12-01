@@ -37,9 +37,21 @@ export function wrapRange(el, a, b, make) {
 
 /** Vị trí (UTF-16) của điểm (node, off) trong chữ của đoạn. */
 function boundary(el, node, off) {
+  // Cùng bộ duyệt text node với paraText(): chữ trong <button> không tính.
+  let pos = 0;
+  for (const n of textNodes(el)) {
+    if (n === node) return pos + off;
+    pos += n.nodeValue.length;
+  }
+  // Điểm nằm ở phần tử (không phải text node): đếm chữ nằm trước điểm đó.
   const r = document.createRange();
-  r.selectNodeContents(el); r.setEnd(node, off);
-  return r.toString().length;
+  r.setStart(el, 0); r.setEnd(node, off);
+  let len = 0;
+  for (const n of textNodes(el)) {
+    if (r.comparePoint(n, 0) > 0) break;
+    len += n.nodeValue.length;
+  }
+  return len;
 }
 
 const layerOf = (el) => (el.lang === originalLang() ? 'orig' : `trans:${el.lang}`);
