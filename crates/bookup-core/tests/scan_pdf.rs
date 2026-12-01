@@ -132,12 +132,17 @@ fn huy_giua_cac_trang_ocr() {
     let path = scan_pdf(dir.path(), 4);
     let cancel = AtomicBool::new(false);
     let pages_seen = std::sync::atomic::AtomicUsize::new(0);
-    let err = bookup_core::import::import_file_cancellable(&path, &settings("ocrs", &models), &|p| {
-        if p.stage == "ocr" && p.current < p.total {
-            pages_seen.fetch_add(1, Ordering::Relaxed);
-            cancel.store(true, Ordering::Relaxed);
-        }
-    }, &cancel)
+    let err = bookup_core::import::import_file_cancellable(
+        &path,
+        &settings("ocrs", &models),
+        &|p| {
+            if p.stage == "ocr" && p.current < p.total {
+                pages_seen.fetch_add(1, Ordering::Relaxed);
+                cancel.store(true, Ordering::Relaxed);
+            }
+        },
+        &cancel,
+    )
     .unwrap_err();
     assert!(bookup_core::import::is_cancelled(&err));
     assert_eq!(pages_seen.load(Ordering::Relaxed), 1, "phải dừng ngay sau trang đầu");

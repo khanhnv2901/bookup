@@ -22,7 +22,9 @@ fn book() -> Book {
         chapters: vec![Chapter {
             title: "Chương một".into(),
             // đủ dài để chia nhiều lô
-            paragraphs: (0..60).map(|i| format!("Đoạn số {i}: {}", "trời đã sang thu, gió heo may thổi về. ".repeat(20))).collect(),
+            paragraphs: (0..60)
+                .map(|i| format!("Đoạn số {i}: {}", "trời đã sang thu, gió heo may thổi về. ".repeat(20)))
+                .collect(),
         }],
     }
 }
@@ -110,6 +112,17 @@ async fn error_midway_still_saves_finished_batches() {
     let b = book();
     lib.save_book(&b).unwrap();
     let mut tr = lib.load_translation(&b, "en");
-    let r = translate::translate_chapter_stream(&lib, &b, &mut tr, 9, &translator(&b), &AtomicBool::new(false), &|_, _| {}, &|_| {}, Duration::ZERO).await;
+    let r = translate::translate_chapter_stream(
+        &lib,
+        &b,
+        &mut tr,
+        9,
+        &translator(&b),
+        &AtomicBool::new(false),
+        &|_, _| {},
+        &|_| {},
+        Duration::ZERO,
+    )
+    .await;
     assert!(r.is_err());
 }

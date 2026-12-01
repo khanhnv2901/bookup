@@ -57,9 +57,9 @@ fn first_image_in(dir: &Path) -> Option<Vec<u8>> {
         .flatten()
         .map(|e| e.path())
         .filter(|p| {
-            p.extension()
-                .and_then(|e| e.to_str())
-                .is_some_and(|e| ["png", "jpg", "jpeg", "tif", "tiff", "bmp", "webp", "gif"].contains(&e.to_ascii_lowercase().as_str()))
+            p.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+                ["png", "jpg", "jpeg", "tif", "tiff", "bmp", "webp", "gif"].contains(&e.to_ascii_lowercase().as_str())
+            })
         })
         .collect();
     files.sort();
@@ -72,7 +72,8 @@ pub fn epub_cover(path: &Path) -> Result<Option<Vec<u8>>> {
     let mut zip = zip::ZipArchive::new(std::fs::File::open(path)?).context("file EPUB hỏng")?;
     let container = read_text(&mut zip, "META-INF/container.xml")?;
     let cdoc = roxmltree::Document::parse(&container)?;
-    let Some(opf_path) = cdoc.descendants().find(|n| n.tag_name().name() == "rootfile").and_then(|n| n.attribute("full-path")) else {
+    let Some(opf_path) = cdoc.descendants().find(|n| n.tag_name().name() == "rootfile").and_then(|n| n.attribute("full-path"))
+    else {
         return Ok(None);
     };
     let opf_dir = opf_path.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
@@ -83,7 +84,13 @@ pub fn epub_cover(path: &Path) -> Result<Option<Vec<u8>>> {
         .descendants()
         .filter(|n| n.tag_name().name() == "item")
         .filter(|n| n.attribute("media-type").is_some_and(|m| m.starts_with("image/")))
-        .filter_map(|n| Some((n.attribute("id")?.to_string(), n.attribute("href")?.to_string(), n.attribute("properties").unwrap_or("").to_string())))
+        .filter_map(|n| {
+            Some((
+                n.attribute("id")?.to_string(),
+                n.attribute("href")?.to_string(),
+                n.attribute("properties").unwrap_or("").to_string(),
+            ))
+        })
         .collect();
     let meta_id = doc
         .descendants()
@@ -140,7 +147,8 @@ mod tests {
         z.start_file("META-INF/container.xml", o).unwrap();
         z.write_all(br#"<container><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>"#).unwrap();
         z.start_file("OEBPS/content.opf", o).unwrap();
-        z.write_all(format!(r#"<package><metadata>{meta}</metadata><manifest>{opf_item}</manifest></package>"#).as_bytes()).unwrap();
+        z.write_all(format!(r#"<package><metadata>{meta}</metadata><manifest>{opf_item}</manifest></package>"#).as_bytes())
+            .unwrap();
         z.start_file("OEBPS/img/c x.png", o).unwrap();
         z.write_all(&png(800, 1200)).unwrap();
         z.finish().unwrap();
@@ -162,7 +170,11 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let p = epub_with(d.path(), r#"<item id="i" href="img/c%20x.png" media-type="image/png" properties="cover-image"/>"#, "");
         assert!(extract(&p, "epub").is_some());
-        let p = epub_with(d.path(), r#"<item id="pic" href="img/c%20x.png" media-type="image/png"/>"#, r#"<meta name="cover" content="pic"/>"#);
+        let p = epub_with(
+            d.path(),
+            r#"<item id="pic" href="img/c%20x.png" media-type="image/png"/>"#,
+            r#"<meta name="cover" content="pic"/>"#,
+        );
         assert!(extract(&p, "epub").is_some());
         let p = epub_with(d.path(), r#"<item id="cover-img" href="img/c%20x.png" media-type="image/png"/>"#, "");
         assert!(extract(&p, "epub").is_some());
