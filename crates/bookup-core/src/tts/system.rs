@@ -137,13 +137,13 @@ mod imp {
     /// `espeak-ng` hoặc `espeak` (cùng giao diện dòng lệnh).
     fn espeak_exe() -> Option<&'static str> {
         ["espeak-ng", "espeak"].into_iter().find(|exe| {
-            Command::new(exe).arg("--version").stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
+            crate::child_env::clean_std(&mut Command::new(exe)).arg("--version").stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
         })
     }
 
     pub fn voices() -> Vec<RawVoice> {
         let Some(exe) = espeak_exe() else { return Vec::new() };
-        Command::new(exe)
+        crate::child_env::clean_std(&mut Command::new(exe))
             .arg("--voices")
             .output()
             .map(|o| parse_espeak_voices(&String::from_utf8_lossy(&o.stdout)))
@@ -160,6 +160,7 @@ mod imp {
             .unwrap_or_else(|| normalize_lang(lang).split('-').next().unwrap_or("vi").to_string());
         let tmp = tempfile::Builder::new().suffix(".wav").tempfile()?;
         let mut cmd = Command::new(exe);
+        crate::child_env::clean_std(&mut cmd);
         cmd.args(["-v", &id, "-s", &words_per_minute(rate_percent).to_string(), "--stdin", "-w"]).arg(tmp.path());
         run(cmd, text)?;
         let bytes = std::fs::read(tmp.path())?;

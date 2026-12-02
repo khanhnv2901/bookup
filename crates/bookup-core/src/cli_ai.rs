@@ -217,6 +217,7 @@ async fn run(path: &Path, args: &[&str], stdin_text: &str, timeout: Duration) ->
     // Thư mục tạm rỗng: CLI không thấy sách, thư viện hay mã nguồn nào.
     let cwd = tempfile::Builder::new().prefix("bookup-cli-").tempdir()?;
     let mut cmd = tokio::process::Command::new(path);
+    crate::child_env::clean_tokio(&mut cmd);
     cmd.args(args).current_dir(cwd.path()).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
     #[cfg(windows)]
     cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW

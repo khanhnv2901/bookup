@@ -8,6 +8,7 @@
 //! - [`web`]: đọc bài báo / truyện chữ từ đường link
 //! - [`library`]: lưu thư viện sách, bản dịch, tiến độ đọc, cài đặt
 
+pub mod child_env;
 pub mod cli_ai;
 pub mod components;
 pub mod cover;

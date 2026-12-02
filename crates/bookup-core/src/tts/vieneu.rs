@@ -75,6 +75,7 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(300);
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 fn quiet(cmd: &mut Command) -> &mut Command {
+    crate::child_env::clean_std(cmd);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

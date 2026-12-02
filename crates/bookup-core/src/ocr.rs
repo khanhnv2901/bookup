@@ -532,6 +532,7 @@ pub fn parse_tesseract_tsv(tsv: &str) -> PageLayout {
 pub(crate) fn hidden_command(exe: impl AsRef<std::ffi::OsStr>) -> Command {
     #[allow(unused_mut)]
     let mut cmd = Command::new(exe);
+    crate::child_env::clean_std(&mut cmd);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

@@ -11,6 +11,9 @@ Ghi chú của mục khớp với phiên bản được dùng làm nội dung Re
 ### Thay đổi
 - **Ngụy trang kín hơn và giống thật hơn**: khi đang ngụy trang không còn hiện thông báo nổi của BookUp (trước đây có thể lộ ra góc màn hình). Skin nhắn tin dùng biểu tượng nét mảnh, có bộ lọc, khung nhập và tin nhắn liên tiếp gộp nhóm như app thật; Excel đếm số dòng và tổng tiền khớp với bảng; Outlook ghi ngày giờ thư nhất quán; màu ảnh đại diện đậm hơn cho chữ trắng dễ đọc.
 
+### Sửa
+- **Linux (AppImage): giọng đọc VieNeu báo "Sidecar VieNeu đã dừng đột ngột"** dù đã cài gói giọng đọc. AppImage tự đặt `PYTHONHOME`, `LD_LIBRARY_PATH`… trỏ vào bên trong gói, nên Python của gói giọng đọc không tìm thấy thư viện chuẩn và tắt ngay. BookUp giờ bỏ các giá trị đó trước khi chạy giọng đọc, OCR (Tesseract), espeak, AI cài trên máy và trình duyệt. Bản `.deb`/`.rpm` không bị lỗi này.
+
 ## [0.1.5]
 
 ### Thay đổi
