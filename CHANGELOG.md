@@ -5,6 +5,9 @@ Ghi chú của mục khớp với phiên bản được dùng làm nội dung Re
 
 ## [Chưa phát hành]
 
+### Thêm
+- **3 skin ngụy trang kiểu app nhắn tin: Zalo, WhatsApp, Telegram** (trong menu Ngụy trang và vòng Ctrl+Shift+D). Mỗi chương là một cuộc trò chuyện ở cột trái, mỗi đoạn văn là một tin nhắn; chuyển chương bằng chuột hoặc Tab + Enter. Chỉ mô phỏng bố cục và màu sắc gần giống, không dùng logo hay biểu tượng thật; tên cửa sổ là tên app, không chứa tên sách.
+
 ## [0.1.5]
 
 ### Thay đổi
