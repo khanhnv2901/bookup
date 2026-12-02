@@ -35,6 +35,8 @@ allow = [
   "MPL-2.0",
   "Unicode-3.0",
   "CC0-1.0",
+  # 0BSD: như MIT nhưng không cần giữ thông báo bản quyền (quoted_printable, phụ thuộc của lettre — gửi email Send to Kindle).
+  "0BSD",
 ]
 # LAME (bộ mã hóa MP3, dùng để xuất sách nói) có giấy phép LGPL-3.0, KHÔNG nằm trong danh sách cho phép chung.
 # Hai crate dưới đây liên kết tĩnh LAME; xem mục "Giấy phép" trong PR/NOTICE trước khi phát hành bản mới.
