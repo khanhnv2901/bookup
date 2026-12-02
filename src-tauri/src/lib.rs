@@ -2,6 +2,7 @@
 
 mod commands;
 mod edit_cmds;
+mod kindle_cmds;
 mod open_files;
 mod state;
 mod updater;
@@ -120,6 +121,15 @@ pub fn run() {
             commands::export_book,
             commands::export_audiobook,
             commands::cancel_audiobook,
+            kindle_cmds::convert_formats,
+            kindle_cmds::convert_books,
+            kindle_cmds::convert_cancel,
+            kindle_cmds::kindle_devices,
+            kindle_cmds::kindle_send_usb,
+            kindle_cmds::kindle_mail_config,
+            kindle_cmds::kindle_mail_save,
+            kindle_cmds::kindle_mail_forget_password,
+            kindle_cmds::kindle_send_email,
             commands::reveal_path,
             commands::set_window_title,
             commands::set_window_fullscreen,

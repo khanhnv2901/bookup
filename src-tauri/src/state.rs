@@ -54,6 +54,9 @@ pub struct AppState {
     pub cancel_proofread: AtomicBool,
     pub proofread_busy: AtomicBool,
     pub cancel_audiobook: AtomicBool,
+    /// Chuyển định dạng hàng loạt: hủy sau cuốn đang chuyển; chỉ một đợt tại một thời điểm.
+    pub cancel_convert: AtomicBool,
+    pub convert_busy: AtomicBool,
     /// Hủy `import_book` đang chạy (kiểm tra giữa các trang OCR).
     pub cancel_import: Arc<AtomicBool>,
     /// Dừng tác vụ "Đọc từ link" đang chạy.
@@ -132,6 +135,8 @@ impl AppState {
             cancel_proofread: AtomicBool::new(false),
             proofread_busy: AtomicBool::new(false),
             cancel_audiobook: AtomicBool::new(false),
+            cancel_convert: AtomicBool::new(false),
+            convert_busy: AtomicBool::new(false),
             cancel_import: Arc::new(AtomicBool::new(false)),
             cancel_web: Arc::new(AtomicBool::new(false)),
             web_busy: AtomicBool::new(false),
