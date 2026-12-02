@@ -265,7 +265,8 @@ async fn run(cli: Cli) -> Result<()> {
             let book = lib.load_book(&id)?;
             let lang = lang.map(|l| bookup_core::text::lang_base(&l)).unwrap_or_else(|| lib.target_for(&book, &settings));
             let tr = lib.load_translation(&book, &lang);
-            export::export(&book, Some(&tr), mode, &format, &output)?;
+            let cover = if format == "azw3" { lib.ensure_cover(&id).ok().flatten() } else { None };
+            export::export_with_cover(&book, Some(&tr), mode, &format, &output, cover.as_deref())?;
             println!("{}", output.display());
         }
         Cmd::Speak { id, chapter, voice, mode, lang, output } => {

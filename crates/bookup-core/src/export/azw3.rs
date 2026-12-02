@@ -13,7 +13,7 @@
 //!
 //! Văn bản KF8 gồm từng "file" HTML tách làm khung (skeleton: `<html>…<body aid=…>` rỗng) và các mảnh
 //! (≤ 8 KB, cắt ở ranh giới đoạn) chèn vào trong `<body>`. Mỗi chương là một file.
-//! Chưa nhúng ảnh (mô hình sách của BookUp chỉ có chữ) nên không có bản ghi tài nguyên.
+//! Ảnh trong thân sách chưa có (mô hình sách của BookUp chỉ có chữ); ảnh bìa JPEG (nếu có) là bản ghi tài nguyên duy nhất.
 
 use crate::model::{Book, ResolvedChapter};
 use anyhow::{bail, Result};
@@ -32,8 +32,8 @@ h2{text-align:center;font-weight:bold;margin:2em 0 1em;page-break-before:always}
 p{text-indent:1.2em;margin:0 0 .4em;text-align:justify}\n\
 p.first{text-indent:0}\n";
 
-pub fn azw3(book: &Book, chapters: &[ResolvedChapter], lang: &str, out: &Path) -> Result<()> {
-    let bytes = build(book, chapters, lang)?;
+pub fn azw3(book: &Book, chapters: &[ResolvedChapter], lang: &str, cover: Option<&[u8]>, out: &Path) -> Result<()> {
+    let bytes = build(book, chapters, lang, cover)?;
     std::fs::write(out, bytes)?;
     Ok(())
 }
@@ -84,7 +84,7 @@ fn be16(b: &mut Vec<u8>, v: u16) {
     b.extend_from_slice(&v.to_be_bytes());
 }
 fn pad4(b: &mut Vec<u8>) {
-    while b.len() % 4 != 0 {
+    while !b.len().is_multiple_of(4) {
         b.push(0);
     }
 }
@@ -505,7 +505,9 @@ fn pdb_name(title: &str) -> Vec<u8> {
     s
 }
 
-pub(crate) fn build(book: &Book, chapters: &[ResolvedChapter], lang: &str) -> Result<Vec<u8>> {
+pub(crate) fn build(book: &Book, chapters: &[ResolvedChapter], lang: &str, cover: Option<&[u8]>) -> Result<Vec<u8>> {
+    // Chỉ nhận JPEG (bìa thư viện luôn là JPEG); dữ liệu lạ thì bỏ bìa chứ không làm hỏng file.
+    let cover = cover.filter(|c| c.len() > 4 && c.starts_with(&[0xFF, 0xD8]) && c.len() < 0x00FF_0000);
     if chapters.is_empty() {
         bail!("Sách không có chương nào để xuất.");
     }
@@ -600,6 +602,15 @@ pub(crate) fn build(book: &Book, chapters: &[ResolvedChapter], lang: &str) -> Re
     records.extend(build_index(&[(1, 1, 1), (2, 1, 2), (3, 1, 4), (4, 1, 8), (6, 2, 0x80)], &ncx_entries, cncx_recs.len()));
     records.extend(cncx_recs);
 
+    // Tài nguyên: ảnh bìa (kindle:embed:0001).
+    let first_resource = match cover {
+        Some(c) => {
+            records.push(c.to_vec());
+            (records.len() - 1) as u32
+        }
+        None => NULL,
+    };
+
     // FDST: luồng 0 = HTML, luồng 1 = CSS.
     let fdst_index = records.len();
     let mut fdst = b"FDST".to_vec();
@@ -643,7 +654,12 @@ pub(crate) fn build(book: &Book, chapters: &[ResolvedChapter], lang: &str) -> Re
         ex.push((100, a.as_bytes().to_vec()));
     }
     ex.push((113, asin.as_bytes().to_vec()));
-    ex.push((125, 0u32.to_be_bytes().to_vec()));
+    ex.push((125, (cover.is_some() as u32).to_be_bytes().to_vec()));
+    if cover.is_some() {
+        ex.push((129, b"kindle:embed:0001".to_vec()));
+        ex.push((201, 0u32.to_be_bytes().to_vec())); // bìa = tài nguyên 0
+        ex.push((203, 0u32.to_be_bytes().to_vec())); // không phải bìa giả
+    }
     ex.push((131, 0u32.to_be_bytes().to_vec()));
     for (t, v) in [(204u32, 200u32), (205, 2), (206, 9), (207, 0)] {
         ex.push((t, v.to_be_bytes().to_vec()));
@@ -678,8 +694,8 @@ pub(crate) fn build(book: &Book, chapters: &[ResolvedChapter], lang: &str) -> Re
         mobi_locale(lang),
         0,
         0,
-        8,    // phiên bản tối thiểu
-        NULL, // bản ghi tài nguyên đầu tiên: không có ảnh
+        8, // phiên bản tối thiểu
+        first_resource,
         0,
         0,
         0,
@@ -950,9 +966,9 @@ mod tests {
     }
 
     /// Đọc lại file: header, văn bản, khung + mảnh dựng lại thành XHTML hợp lệ chứa đủ chương, mục lục đúng.
-    fn check_roundtrip(chapters: usize, paras: usize) {
+    fn check_roundtrip(chapters: usize, paras: usize, cover: Option<&[u8]>) {
         let (book, chs) = sample(chapters, paras);
-        let data = build(&book, &chs, "vi").unwrap();
+        let data = build(&book, &chs, "vi", cover).unwrap();
         assert_eq!(&data[60..68], b"BOOKMOBI");
         let n = u16_at(&data, 76) as usize;
         let mut offs: Vec<usize> = (0..n).map(|i| u32_at(&data, 78 + 8 * i) as usize).collect();
@@ -1052,23 +1068,54 @@ mod tests {
             assert_eq!(frag[fid].1[&3][0] as usize, i, "mảnh đầu thuộc đúng file");
         }
         assert_eq!(recs[n - 1], &[0xE9, 0x8E, 0x0D, 0x0A]);
+
+        // Bìa: tài nguyên 0, EXTH 201 = 0, 125 = số tài nguyên.
+        let first_res = u32_at(r0, 108);
+        match cover {
+            Some(c) => {
+                assert_eq!(recs[first_res as usize], c);
+                assert_eq!(exth[&201], 0u32.to_be_bytes());
+                assert_eq!(exth[&125], 1u32.to_be_bytes());
+                assert_eq!(exth[&129], b"kindle:embed:0001");
+                assert!(first_res as usize > ncx_first && (first_res as usize) < u32_at(r0, 192) as usize);
+            }
+            None => {
+                assert_eq!(first_res, NULL);
+                assert!(!exth.contains_key(&201));
+                assert_eq!(exth[&125], 0u32.to_be_bytes());
+            }
+        }
+    }
+
+    #[test]
+    fn doc_lai_sach_co_bia() {
+        let jpeg = [&[0xFF, 0xD8, 0xFF, 0xE0][..], &[7u8; 300], &[0xFF, 0xD9]].concat();
+        check_roundtrip(2, 3, Some(&jpeg));
+    }
+
+    #[test]
+    fn bia_khong_phai_jpeg_bi_bo_qua() {
+        let (book, chs) = sample(1, 1);
+        let with = build(&book, &chs, "vi", Some(b"GIF89a....")).unwrap();
+        let without = build(&book, &chs, "vi", None).unwrap();
+        assert_eq!(with.len(), without.len());
     }
 
     #[test]
     fn doc_lai_sach_nho() {
-        check_roundtrip(3, 4);
+        check_roundtrip(3, 4, None);
     }
 
     #[test]
     fn doc_lai_sach_lon_nhieu_ban_ghi_va_manh() {
         // Chương dài hơn 8 KB → nhiều mảnh; tổng nhiều bản ghi 4096 byte, có ký tự bị cắt ngang ranh giới.
-        check_roundtrip(40, 120);
+        check_roundtrip(40, 120, None);
     }
 
     #[test]
     fn sach_khong_chuong_bao_loi() {
         let (book, _) = sample(0, 0);
-        assert!(build(&book, &[], "vi").is_err());
+        assert!(build(&book, &[], "vi", None).is_err());
     }
 
     #[test]

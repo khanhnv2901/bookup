@@ -147,6 +147,18 @@ pub fn content_lang(book: &Book, translation: Option<&Translation>, mode: Conten
 }
 
 pub fn export(book: &Book, translation: Option<&Translation>, mode: ContentMode, format: &str, out: &Path) -> Result<()> {
+    export_with_cover(book, translation, mode, format, out, None)
+}
+
+/// Như `export`, kèm ảnh bìa JPEG (hiện chỉ AZW3 dùng: Kindle hiện bìa trong thư viện).
+pub fn export_with_cover(
+    book: &Book,
+    translation: Option<&Translation>,
+    mode: ContentMode,
+    format: &str,
+    out: &Path,
+    cover: Option<&[u8]>,
+) -> Result<()> {
     if mode != ContentMode::Original && translation.is_none_or(|t| t.translated_count() == 0) {
         bail!("Sách chưa được dịch. Hãy dịch trước hoặc chọn xuất bản gốc.");
     }
@@ -160,7 +172,7 @@ pub fn export(book: &Book, translation: Option<&Translation>, mode: ContentMode,
         "md" => plain::markdown(book, &chapters, &lang, out),
         "html" => plain::html(book, &chapters, &lang, out),
         "epub" => plain::epub(book, &chapters, &lang, out),
-        "azw3" => azw3::azw3(book, &chapters, &lang, out),
+        "azw3" => azw3::azw3(book, &chapters, &lang, cover, out),
         "docx" => docx::docx(book, &chapters, &lang, out),
         "xlsx" => disguise::xlsx(book, &chapters, out),
         "csv" => disguise::csv(book, &chapters, out),
