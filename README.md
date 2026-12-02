@@ -2,7 +2,7 @@
 
 Ứng dụng desktop (Windows) viết bằng Rust + Tauri 2 để **đọc, dịch và nghe sách**:
 
-- Nhập PDF, EPUB, DOCX, TXT/MD, HTML, ảnh (một ảnh hoặc cả thư mục); trang scan được OCR.
+- Nhập PDF, EPUB, Kindle MOBI/AZW/AZW3 (không DRM), DOCX, TXT/MD, HTML, ảnh (một ảnh hoặc cả thư mục); trang scan được OCR.
 - Đọc trong app (bản gốc, bản dịch hoặc song ngữ), nhớ vị trí đọc.
 - Dịch **hai chiều**: ngoại ngữ → tiếng Việt và tiếng Việt → tiếng Anh (để đọc/nghe song ngữ Việt–Anh và học tiếng Anh); ngôn ngữ đích đặt riêng cho từng cuốn, giữ nhiều bản dịch cùng lúc. Dịch vụ: Google (miễn phí, mặc định), Gemini (khóa miễn phí từ Google AI Studio), Claude, API kiểu OpenAI, hoặc AI dòng lệnh đã cài và đăng nhập sẵn trên máy (Claude CLI, Antigravity CLI `agy`, Gemini CLI; mặc định tắt, phải bật cho phép trong Cài đặt) (OpenAI, OpenRouter, Ollama, LM Studio).
 - Sách nói chạy offline trên máy, **chọn giọng theo ngôn ngữ**: tiếng Việt bằng **VieNeu-TTS** (nhân bản được giọng), tiếng Anh bằng **Kokoro** (54 giọng, nhóm Mỹ/Anh); sách song ngữ đổi giọng theo đoạn. Giọng hệ thống làm dự phòng; xuất MP3 theo chương.

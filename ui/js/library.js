@@ -9,7 +9,7 @@ import { linkBar, setupLinkPaste, updateWebBook } from './weblink.js';
 import { listenParagraph } from './player.js';
 import { refreshVocab, vocabDueCard } from './vocab-store.js';
 
-const FMT_LABEL = { pdf: 'PDF', epub: 'EPUB', docx: 'DOCX', txt: 'TXT', md: 'MD', html: 'HTML', image: 'Ảnh', images: 'Thư mục ảnh', web: 'Web' };
+const FMT_LABEL = { pdf: 'PDF', epub: 'EPUB', kindle: 'Kindle', docx: 'DOCX', txt: 'TXT', md: 'MD', html: 'HTML', image: 'Ảnh', images: 'Thư mục ảnh', web: 'Web' };
 const STAGE_LABEL = { read: 'Đọc file', extract: 'Trích xuất', ocr: 'Nhận diện chữ (OCR)', layout: 'Dựng chương' };
 const COVERS = ['#8a3b22', '#2f5d62', '#4b4a7a', '#6b5b2a', '#3d6b45', '#7a3a58', '#35546e', '#5c4033'];
 
@@ -288,7 +288,9 @@ for (const evt of ['goto', 'open-book']) on(evt, () => setTimeout(syncImport, 60
 
 function hintFor(msg) {
   if (/tesseract|ocr/i.test(msg)) return 'Gợi ý: mở Cài đặt › Nhận diện chữ (OCR) và bấm Tải Tesseract cùng gói ngôn ngữ của sách.';
-  if (/mobi|azw|\.doc\b|chưa được hỗ trợ/i.test(msg)) return 'Gợi ý: chuyển sách sang EPUB (Calibre) hoặc DOCX (Word) rồi nhập lại.';
+  if (/\bDRM\b/.test(msg)) return 'Sách bị khóa bản quyền (DRM) nên không đọc được. Nếu có bản EPUB, PDF hoặc Kindle không khóa của sách, hãy nhập bản đó.';
+  if (/\bKFX\b|Topaz/.test(msg)) return 'Nếu có bản MOBI, AZW3 hoặc EPUB không khóa DRM của sách, hãy nhập bản đó.';
+  if (/\.doc\b|chưa được hỗ trợ/i.test(msg)) return 'Gợi ý: mở file bằng Word và lưu thành DOCX rồi nhập lại.';
   return 'Kiểm tra file còn nguyên vẹn, không bị khóa mật khẩu, rồi thử lại.';
 }
 

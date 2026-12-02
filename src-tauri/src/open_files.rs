@@ -13,8 +13,10 @@ use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager};
 
 /// Định dạng BookUp nhập được qua "Mở bằng" (khớp `bundle.fileAssociations` + các định dạng khác).
-const EXTS: &[&str] =
-    &["epub", "pdf", "docx", "txt", "md", "markdown", "html", "htm", "png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff"];
+const EXTS: &[&str] = &[
+    "epub", "mobi", "azw", "azw3", "pdf", "docx", "txt", "md", "markdown", "html", "htm", "png", "jpg", "jpeg", "webp", "bmp",
+    "tif", "tiff",
+];
 
 #[derive(Default)]
 pub struct OpenFiles {

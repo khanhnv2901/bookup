@@ -13,7 +13,7 @@ pub struct Book {
     pub author: Option<String>,
     /// Đường dẫn file gốc người dùng đưa vào.
     pub source_file: String,
-    /// pdf, epub, docx, txt, md, html, image
+    /// pdf, epub, kindle (mobi/azw/azw3), docx, txt, md, html, image
     pub format: String,
     pub imported_at: String,
     /// Số trang phải OCR (trang scan / ảnh).

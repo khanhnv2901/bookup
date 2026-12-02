@@ -4,6 +4,7 @@ pub mod docx;
 pub mod epub;
 pub mod html;
 pub mod images;
+pub mod mobi;
 pub mod pdf;
 
 use crate::model::{Book, Chapter};
@@ -51,8 +52,8 @@ pub struct Imported {
 }
 
 pub const SUPPORTED_EXTENSIONS: &[&str] = &[
-    "pdf", "epub", "docx", "txt", "md", "markdown", "html", "htm", "xhtml", "png", "jpg", "jpeg", "tif", "tiff", "bmp", "webp",
-    "gif",
+    "pdf", "epub", "mobi", "azw", "azw3", "docx", "txt", "md", "markdown", "html", "htm", "xhtml", "png", "jpg", "jpeg", "tif",
+    "tiff", "bmp", "webp", "gif",
 ];
 
 pub fn format_of(path: &Path) -> Option<&'static str> {
@@ -68,7 +69,8 @@ pub fn format_of(path: &Path) -> Option<&'static str> {
         "md" | "markdown" => "md",
         "html" | "htm" | "xhtml" => "html",
         "png" | "jpg" | "jpeg" | "tif" | "tiff" | "bmp" | "webp" | "gif" => "image",
-        "mobi" | "azw" | "azw3" | "kfx" => "kindle",
+        "mobi" | "azw" | "azw3" => "kindle",
+        "kfx" => "kfx",
         "doc" => "doc",
         _ => return None,
     })
@@ -97,7 +99,8 @@ pub fn import_file_cancellable(path: &Path, ocr: &OcrSettings, progress: Progres
         "html" => import_html(path)?,
         "image" => images::import_files(&[path.to_path_buf()], ocr, progress, cancel)?,
         "images" => images::import_dir(path, ocr, progress, cancel)?,
-        "kindle" => bail!("Định dạng Kindle (MOBI/AZW3) chưa hỗ trợ trực tiếp. Hãy chuyển sang EPUB bằng Calibre rồi nhập lại."),
+        "kindle" => mobi::import(path)?,
+        "kfx" => bail!(mobi::KFX_MSG),
         "doc" => bail!("File .doc (Word 97-2003) chưa hỗ trợ. Hãy mở bằng Word và lưu thành .docx."),
         _ => bail!("Định dạng chưa hỗ trợ: {}. Hỗ trợ: {}", path.display(), SUPPORTED_EXTENSIONS.join(", ")),
     };

@@ -36,6 +36,7 @@
     "resources": { "resources/pdfium/*": "pdfium/" },
     "fileAssociations": [
       { "ext": ["epub"], "name": "EPUB", "description": "EPUB book", "role": "Viewer" },
+      { "ext": ["mobi", "azw", "azw3"], "name": "Kindle", "description": "Kindle book (MOBI/AZW3)", "role": "Viewer" },
       { "ext": ["pdf"], "name": "PDF", "description": "PDF document", "role": "Viewer" },
       { "ext": ["docx"], "name": "Word", "description": "Word document", "role": "Viewer" }
     ],

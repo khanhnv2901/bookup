@@ -103,7 +103,7 @@ export function runWizard(onImportFile) {
         title = 'Chào mừng đến với BookUp';
         content = [dots(),
           h('ul', { class: 'wiz-list' },
-            h('li', null, h('b', null, 'Đọc'), ' sách PDF, EPUB, DOCX, TXT và cả sách scan (nhận diện chữ tự động).'),
+            h('li', null, h('b', null, 'Đọc'), ' sách PDF, EPUB, Kindle (MOBI/AZW3), DOCX, TXT và cả sách scan (nhận diện chữ tự động).'),
             h('li', null, h('b', null, 'Dịch'), ' sang tiếng Việt từng đoạn, lưu lại để đọc song ngữ.'),
             h('li', null, h('b', null, 'Nghe'), ' thành tiếng — Việt (VieNeu) và Anh (Kokoro) — tự nhiên ngay trên máy bạn, không cần mạng.')),
           h('p', { class: 'hint' }, 'Chỉ mất một phút để thiết lập. Bạn có thể bỏ qua mọi bước (nút × hoặc phím Esc) và đổi lại sau trong Cài đặt.')];
