@@ -9,8 +9,9 @@ import word from './skins/word.js';
 import outlook from './skins/outlook.js';
 import terminal from './skins/terminal.js';
 import chat from './skins/chat.js';
+import { zalo, whatsapp, telegram } from './skins/messenger.js';
 
-export const SKINS = [excel, vscode, word, outlook, terminal, chat];
+export const SKINS = [excel, vscode, word, outlook, terminal, chat, zalo, whatsapp, telegram];
 const byId = (id) => SKINS.find((s) => s.id === id);
 
 let current = null;          // skin đang hiển thị

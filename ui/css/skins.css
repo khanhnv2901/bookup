@@ -200,8 +200,62 @@
 .ch-msgs .mt { margin-top: 2px; font-size: 14.5px; line-height: 1.55; }
 .ch-comp { margin: 0 18px 14px; border: 1px solid #ccc; border-radius: 6px; height: 46px; display: flex; align-items: center; gap: 16px; padding: 0 14px; color: #888; flex: none; } .ch-comp i { font-style: normal; color: #666; }
 
+/* ====================== NHẮN TIN (Zalo / WhatsApp / Telegram) ======================
+   Chỉ gần giống bố cục và màu; ký tự đơn giản thay cho biểu tượng, không có logo thật. */
+.skin-zalo, .skin-whatsapp, .skin-telegram { font: 14px/1.4 "Segoe UI", Arial, sans-serif; background: var(--ms-side); color: var(--ms-text); }
+.skin-zalo { --ms-title: #005ae0; --ms-title-fg: #fff; --ms-rail: #0068ff; --ms-rail-fg: #fff; --ms-rail-on: #0050c8; --ms-side: #fff; --ms-on: #e5efff; --ms-on-fg: #081c36; --ms-text: #081c36; --ms-dim: #586474;
+  --ms-bg: #e2e9f1; --ms-in: #fff; --ms-out: #dbebff; --ms-time: #4f5b6b; --ms-name: #a3330e; --ms-head: #fff; --ms-badge: #c0182b; --ms-accent: #0059d6; --ms-line: #dfe3e8; --ms-radius: 8px; }
+.skin-whatsapp { --ms-title: #f0f2f5; --ms-title-fg: #111b21; --ms-rail: #f0f2f5; --ms-rail-fg: #3b4a54; --ms-rail-on: #d9dbdf; --ms-side: #fff; --ms-on: #f0f2f5; --ms-on-fg: #111b21; --ms-text: #111b21; --ms-dim: #54656f;
+  --ms-bg: #efeae2; --ms-in: #fff; --ms-out: #d9fdd3; --ms-time: #50606a; --ms-name: #8a3d00; --ms-head: #f0f2f5; --ms-badge: #00785f; --ms-accent: #00785f; --ms-line: #e9edef; --ms-radius: 8px; }
+.skin-telegram { --ms-title: #fff; --ms-title-fg: #222; --ms-rail: #fff; --ms-rail-fg: #555; --ms-rail-on: #eee; --ms-side: #fff; --ms-on: #2b6cb8; --ms-on-fg: #fff; --ms-text: #000; --ms-dim: #5c6670;
+  --ms-bg: #9cbf86; --ms-in: #fff; --ms-out: #e3fcd0; --ms-time: #4d6a40; --ms-name: #1f5fa8; --ms-head: #fff; --ms-badge: #2b6cb8; --ms-accent: #2b6cb8; --ms-focus: #163d6b; --ms-line: #e6e6e6; --ms-radius: 12px; }
+.ms-title { height: 30px; background: var(--ms-title); color: var(--ms-title-fg); display: flex; align-items: center; padding-left: 12px; font-size: 12.5px; flex: none; border-bottom: 1px solid var(--ms-line); }
+.ms-main { flex: 1; display: flex; min-height: 0; }
+.ms-rail { width: 64px; background: var(--ms-rail); color: var(--ms-rail-fg); display: flex; flex-direction: column; align-items: center; padding: 12px 0 8px; gap: 4px; flex: none; border-right: 1px solid var(--ms-line); }
+.ms-rail .me { width: 44px; height: 44px; border-radius: 50%; background: #e08e0b; color: #222; display: grid; place-items: center; font-size: 11px; font-weight: 700; margin-bottom: 10px; }
+.ms-rail i { font-style: normal; width: 48px; height: 48px; display: grid; place-items: center; font-size: 20px; border-radius: 8px; }
+.ms-rail i.on { background: var(--ms-rail-on); }
+.ms-side { width: 330px; background: var(--ms-side); border-right: 1px solid var(--ms-line); display: flex; flex-direction: column; flex: none; min-height: 0; }
+.ms-srch { margin: 12px 14px 8px; background: #f0f2f5; color: var(--ms-dim); border-radius: 8px; padding: 7px 12px; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: none; }
+.skin-telegram .ms-srch { border-radius: 18px; }
+.ms-list { flex: 1; overflow: auto; }
+.ms-it { display: flex; gap: 12px; align-items: center; padding: 10px 14px; cursor: pointer; }
+.ms-it:hover { background: #f3f5f7; }
+.ms-it:focus-visible, .ms-msgs:focus-visible { outline: 2px solid var(--ms-focus, var(--ms-accent)); outline-offset: -2px; }
+.ms-it.on { background: var(--ms-on); color: var(--ms-on-fg); }
+.skin-telegram .ms-it.on:focus-visible { outline-color: #fff; outline-offset: -4px; }
+.skin-telegram .ms-it { margin: 0 6px; border-radius: 10px; }
+.ms-it .av { width: 46px; height: 46px; font-size: 14px; }
+.ms-itb { flex: 1; min-width: 0; }
+.ms-itr { display: flex; gap: 8px; align-items: center; }
+.ms-itr b { flex: 1; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ms-itr > span { font-size: 12px; color: var(--ms-dim); white-space: nowrap; }
+.ms-itr .pv { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+.ms-it.on .ms-itr > span { color: inherit; }
+.ms-itr em { font-style: normal; background: var(--ms-badge); color: #fff; border-radius: 10px; min-width: 20px; padding: 1px 6px; font-size: 11.5px; font-weight: 600; text-align: center; }
+.ms-it.on .ms-itr em { background: #fff; color: var(--ms-on); }
+.ms-chat { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--ms-bg); }
+.ms-head { height: 60px; background: var(--ms-head); border-bottom: 1px solid var(--ms-line); display: flex; align-items: center; gap: 12px; padding: 0 16px; flex: none; color: var(--ms-text); }
+.ms-head .av { width: 40px; height: 40px; }
+.ms-hn { display: flex; flex-direction: column; min-width: 0; } .ms-hn b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; } .ms-hn span { font-size: 12.5px; color: var(--ms-dim); }
+.ms-head > i { font-style: normal; font-size: 18px; color: var(--ms-dim); width: 34px; text-align: center; }
+.ms-msgs { flex: 1; overflow: auto; padding: 10px 6% 14px; }
+.skin-whatsapp .ms-msgs { background-image: radial-gradient(rgba(0,0,0,.035) 1px, transparent 1px); background-size: 18px 18px; }
+.skin-telegram .ms-msgs { background-image: radial-gradient(rgba(255,255,255,.18) 2px, transparent 2px); background-size: 26px 26px; }
+.ms-dv { text-align: center; margin: 8px 0 12px; } .ms-dv span { display: inline-block; background: rgba(255,255,255,.92); color: #3b4a54; font-size: 12px; padding: 4px 12px; border-radius: 10px; }
+.ms-row { display: flex; gap: 8px; align-items: flex-end; margin: 3px 0; }
+.ms-row.out { justify-content: flex-end; }
+.ms-row .av { width: 32px; height: 32px; font-size: 11px; }
+.ms-b { max-width: min(640px, 72%); background: var(--ms-in); color: var(--ms-text); border-radius: var(--ms-radius); padding: 6px 10px 4px; box-shadow: 0 1px 1px rgba(0,0,0,.12); }
+.ms-row.out .ms-b { background: var(--ms-out); }
+.ms-b .nm { color: var(--ms-name); font-size: 12.5px; font-weight: 600; margin-bottom: 2px; }
+.ms-b .tx { font-size: 14.5px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; }
+.ms-b .tm { font-size: 11px; color: var(--ms-time); text-align: right; margin-top: 2px; }
+.ms-comp { min-height: 54px; background: var(--ms-head); border-top: 1px solid var(--ms-line); display: flex; align-items: center; gap: 14px; padding: 0 16px; color: var(--ms-dim); flex: none; }
+.ms-comp i { font-style: normal; font-size: 18px; } .ms-comp .snd { color: var(--ms-accent); }
+
 @media (max-width: 1100px) {
-  .vs-side, .ch-side { width: 200px; } .vs-mini { display: none; } .ol-list { width: 280px; } .ol-folders { width: 170px; } .wd-navpane { width: 170px; }
+  .vs-side, .ch-side { width: 200px; } .ms-side { width: 250px; } .vs-mini { display: none; } .ol-list { width: 280px; } .ol-folders { width: 170px; } .wd-navpane { width: 170px; }
   .wd-page { padding: 40px 48px; }
 }
 .xl-ribbon .grp:first-child, .wd-ribbon .grp:first-child { flex-direction: row; gap: 10px; align-items: flex-start; }

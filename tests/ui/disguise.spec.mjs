@@ -1,6 +1,6 @@
 import { test, expect, openReader, selectText, listenPara } from './fixtures.mjs';
 
-const SKINS = ['excel', 'vscode', 'word', 'outlook', 'terminal', 'chat'];
+const SKINS = ['excel', 'vscode', 'word', 'outlook', 'terminal', 'chat', 'zalo', 'whatsapp', 'telegram'];
 
 async function enterSkinFromMenu(page, index) {
   await page.getByRole('button', { name: 'Thêm', exact: true }).click();
@@ -52,6 +52,22 @@ test.describe('Ngụy trang', () => {
       await expect(page.locator('.reader-tools')).toBeVisible();
     });
   }
+
+  test('skin nhắn tin: chuyển cuộc trò chuyện (chương) bằng bàn phím, tiêu điểm giữ ở mục đang mở', async ({ page }) => {
+    await openReader(page);
+    await enterSkinFromMenu(page, SKINS.indexOf('telegram'));
+    const items = page.locator('#skin-layer .ms-it[data-nav]');
+    const n = await items.count();
+    expect(n).toBeGreaterThan(1);
+    const target = (await page.locator('#skin-layer .ms-it.on').getAttribute('data-nav')) === '0' ? 1 : 0;
+    await items.nth(target).focus();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#skin-layer .ms-it.on')).toHaveAttribute('data-nav', String(target));
+    await expect(page.locator('#skin-layer .ms-it.on')).toBeFocused();
+    await expect(page.locator('#skin-layer .ms-msgs [data-p]').first()).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('body')).not.toHaveClass(/disguised/);
+  });
 
   test('mặc định KHÔNG toàn màn hình (cửa sổ thường, ẩn nút giả); bật trong cài đặt thì toàn màn hình', async ({ page }) => {
     const fsCalls = [];
