@@ -61,6 +61,38 @@ pub struct Settings {
     pub tts_voice_original: Option<String>,
 
     pub ocr: OcrSettings,
+
+    /// Gửi tới Kindle qua email. Mật khẩu SMTP KHÔNG nằm ở đây (chỉ trong kho mật khẩu hệ điều hành).
+    pub kindle: KindleSettings,
+}
+
+/// Cấu hình "Send to Kindle" qua email (SMTP của người dùng).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct KindleSettings {
+    /// Địa chỉ Send to Kindle, vd `ten_abc@kindle.com`.
+    pub kindle_email: String,
+    /// Email gửi đi (phải nằm trong danh sách được phép của Amazon).
+    pub from_email: String,
+    pub smtp_host: String,
+    pub smtp_port: u16,
+    /// "starttls" (cổng 587) | "tls" (SSL/TLS, cổng 465)
+    pub smtp_security: String,
+    /// Tên đăng nhập SMTP; trống = dùng `from_email`.
+    pub smtp_user: String,
+}
+
+impl Default for KindleSettings {
+    fn default() -> Self {
+        Self {
+            kindle_email: String::new(),
+            from_email: String::new(),
+            smtp_host: String::new(),
+            smtp_port: 587,
+            smtp_security: "starttls".into(),
+            smtp_user: String::new(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -127,6 +159,7 @@ impl Default for Settings {
             tts_voice: None,
             tts_voice_original: None,
             ocr: OcrSettings::default(),
+            kindle: KindleSettings::default(),
         }
     }
 }

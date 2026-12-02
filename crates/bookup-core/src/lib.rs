@@ -15,6 +15,7 @@ pub mod cover;
 pub mod edit;
 pub mod export;
 pub mod import;
+pub mod kindle;
 pub mod layout;
 pub mod library;
 #[cfg(target_os = "macos")]
