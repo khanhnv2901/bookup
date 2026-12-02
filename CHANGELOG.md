@@ -5,6 +5,8 @@ Ghi chú của mục khớp với phiên bản được dùng làm nội dung Re
 
 ## [Chưa phát hành]
 
+## [0.1.6]
+
 ### Thêm
 - **Nhập trực tiếp sách Kindle MOBI, AZW và AZW3 (KF8)** không có DRM, như EPUB: hộp chọn tệp, kéo thả và "Mở bằng BookUp" đều nhận các đuôi này. BookUp lấy tên sách, tác giả, ảnh bìa và chia chương theo mục lục của sách (không có mục lục thì theo ngắt trang và tiêu đề chương); đọc được file nén PalmDOC lẫn HUFF/CDIC và file kết hợp MOBI + KF8. Ảnh minh họa trong sách chưa hiển thị (giống EPUB). Sách có DRM báo rõ "Sách có DRM, BookUp không mở được"; sách KFX (định dạng riêng của Amazon) cũng báo không mở được. File hỏng hoặc độc hại bị chặn bằng giới hạn kích thước, số bản ghi và dung lượng giải nén.
 - **3 skin ngụy trang kiểu app nhắn tin: Zalo, WhatsApp, Telegram** (trong menu Ngụy trang và vòng Ctrl+Shift+D). Mỗi chương là một cuộc trò chuyện ở cột trái, mỗi đoạn văn là một tin nhắn; chuyển chương bằng chuột hoặc Tab + Enter. Chỉ mô phỏng bố cục và màu sắc gần giống, không dùng logo hay biểu tượng thật; tên cửa sổ là tên app, không chứa tên sách.
