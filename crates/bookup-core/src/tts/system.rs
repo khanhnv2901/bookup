@@ -137,7 +137,12 @@ mod imp {
     /// `espeak-ng` hoặc `espeak` (cùng giao diện dòng lệnh).
     fn espeak_exe() -> Option<&'static str> {
         ["espeak-ng", "espeak"].into_iter().find(|exe| {
-            crate::child_env::clean_std(&mut Command::new(exe)).arg("--version").stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
+            crate::child_env::clean_std(&mut Command::new(exe))
+                .arg("--version")
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .is_ok_and(|s| s.success())
         })
     }
 

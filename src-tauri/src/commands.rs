@@ -1319,7 +1319,10 @@ pub fn reveal_path(state: State<'_, AppState>, path: String) -> Res<()> {
     {
         let target = if p.is_dir() { p } else { p.parent().map(|x| x.to_path_buf()).unwrap_or(p) };
         let opener = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
-        bookup_core::child_env::clean_std(&mut std::process::Command::new(opener)).arg(target).spawn().map_err(|e| format!("{e:#}"))?;
+        bookup_core::child_env::clean_std(&mut std::process::Command::new(opener))
+            .arg(target)
+            .spawn()
+            .map_err(|e| format!("{e:#}"))?;
     }
     Ok(())
 }
