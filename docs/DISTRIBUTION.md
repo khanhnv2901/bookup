@@ -247,7 +247,7 @@ SemVer, nguồn duy nhất là `[workspace.package] version`; script/CI đồng 
     "nsis": { "installMode": "currentUser", "languages": ["Vietnamese", "English"], "displayLanguageSelector": false }
   },
   "macOS": { "minimumSystemVersion": "12.0" },
-  "linux": { "deb": { "depends": [] }, "appimage": { "bundleMediaFramework": false } }
+  "linux": { "deb": { "depends": [] }, "appimage": { "bundleMediaFramework": true } }
 }
 ```
 
