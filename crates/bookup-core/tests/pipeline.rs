@@ -61,8 +61,8 @@ fn every_format_exports_and_is_deterministic() {
             export::export(&book, Some(&tr), mode, f.id, &b).unwrap();
             let (ba, bb) = (std::fs::read(&a).unwrap(), std::fs::read(&b).unwrap());
             assert!(!ba.is_empty(), "{} rỗng", f.id);
-            // EPUB/XLSX nhúng timestamp/uuid/zip time nên chỉ so sánh định dạng văn bản.
-            if !matches!(f.id, "epub" | "xlsx") {
+            // EPUB/XLSX/AZW3 nhúng timestamp/uuid/zip time nên chỉ so sánh các định dạng còn lại.
+            if !matches!(f.id, "epub" | "xlsx" | "azw3") {
                 assert_eq!(ba, bb, "{} không xác định", f.id);
             }
         }
