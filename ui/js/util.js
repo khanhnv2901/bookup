@@ -98,6 +98,8 @@ const ICONS = {
   fwd10: '<path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v4h-4"/><text x="12" y="15.5" font-size="7.5" text-anchor="middle" fill="currentColor" stroke="none" font-weight="700">10</text>',
   queue: '<path d="M4 6h12M4 11h12M4 16h6"/><path d="M15 14l6 3.5-6 3.5z" fill="currentColor"/>',
   timer: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9.5 3h5"/>',
+  convert: '<path d="M4 7h13l-3-3M20 17H7l3 3"/>',
+  send: '<path d="M21 3 10 14"/><path d="m21 3-7 18-4-7-7-4 18-7Z"/>',
   stop: '<rect x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor"/>',
 };
 

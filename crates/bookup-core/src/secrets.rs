@@ -255,6 +255,37 @@ pub fn migrate(settings: &mut Settings) -> bool {
     changed
 }
 
+// ---------- mật khẩu SMTP (Send to Kindle) ----------
+
+/// Tên mục mật khẩu SMTP trong kho.
+const SMTP_PASSWORD: &str = "smtp_password";
+
+/// Mật khẩu SMTP đã lưu (chỉ trong kho hệ điều hành; không có dự phòng trong file).
+pub fn smtp_password() -> Option<String> {
+    store_get(SMTP_PASSWORD).ok().flatten().filter(|v| !v.is_empty())
+}
+
+pub fn smtp_password_saved() -> bool {
+    smtp_password().is_some()
+}
+
+/// Lưu mật khẩu SMTP vào kho. Khác khóa API: kho không khả dụng thì báo lỗi chứ KHÔNG rơi về settings.json.
+pub fn save_smtp_password(value: &str) -> Result<(), String> {
+    let v = value.trim();
+    if v.is_empty() {
+        return Err("Mật khẩu trống.".into());
+    }
+    store_set(SMTP_PASSWORD, v).map_err(|e| {
+        eprintln!("BookUp: kho mật khẩu không khả dụng khi lưu mật khẩu email ({e}).");
+        "Kho mật khẩu của hệ điều hành không khả dụng nên BookUp không lưu mật khẩu email (không bao giờ ghi vào file cài đặt)."
+            .to_string()
+    })
+}
+
+pub fn delete_smtp_password() -> Result<(), String> {
+    store_delete(SMTP_PASSWORD)
+}
+
 #[cfg(test)]
 pub(crate) fn test_lock() -> std::sync::MutexGuard<'static, ()> {
     static L: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -271,6 +302,23 @@ mod tests {
         assert_eq!(hint("sk-ant-abcdefgh1234"), "••••1234");
         assert_eq!(hint("short"), "••••");
         assert_eq!(hint(""), "••••");
+    }
+
+    #[test]
+    fn mat_khau_smtp_chi_nam_trong_kho_khong_vao_settings() {
+        let _g = test_lock();
+        delete_smtp_password().unwrap();
+        assert!(!smtp_password_saved());
+        assert!(save_smtp_password("   ").is_err());
+        save_smtp_password(" abcd efgh ijkl mnop ").unwrap();
+        assert_eq!(smtp_password().as_deref(), Some("abcd efgh ijkl mnop"));
+        let mut s = Settings::default();
+        s.kindle.kindle_email = "a@kindle.com".into();
+        let json = serde_json::to_string(&s).unwrap();
+        assert!(!json.contains("abcd efgh"), "mật khẩu lọt vào settings.json");
+        assert!(json.contains("a@kindle.com"));
+        delete_smtp_password().unwrap();
+        assert!(smtp_password().is_none());
     }
 
     #[test]

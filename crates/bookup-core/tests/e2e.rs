@@ -116,6 +116,21 @@ fn check_export(format: &str, path: &Path, marker: &str) {
                 "epub nhập lại không thấy bản dịch"
             );
         }
+        "docx" => {
+            assert!(zip_entry(path, "word/document.xml").contains(marker));
+            let back = import_file(path, &OcrSettings::default(), NOOP).unwrap();
+            assert!(
+                back.chapters.iter().flat_map(|c| &c.paragraphs).any(|p| p.contains(marker)),
+                "docx nhập lại không thấy bản dịch"
+            );
+        }
+        "azw3" => {
+            // Cấu trúc chi tiết kiểm ở export::azw3::tests; ở đây chỉ kiểm vỏ PDB/MOBI KF8.
+            assert_eq!(&bytes[60..68], b"BOOKMOBI");
+            let rec0 = u32::from_be_bytes(bytes[78..82].try_into().unwrap()) as usize;
+            assert_eq!(&bytes[rec0 + 16..rec0 + 20], b"MOBI");
+            assert_eq!(u32::from_be_bytes(bytes[rec0 + 36..rec0 + 40].try_into().unwrap()), 8);
+        }
         "xlsx" => {
             assert!(zip_entry(path, "xl/workbook.xml").contains("<sheet "));
             assert!(zip_entry(path, "xl/sharedStrings.xml").contains(marker));

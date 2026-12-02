@@ -4,6 +4,8 @@ import { state, emit, on, langVi } from './state.js';
 import { h, clear, icon, toast, toastError, errMsg, splitError, copyText, confirmBox, fmtNum, hash, store, debounce, isTyping, $ } from './util.js';
 import { topbar } from './chrome.js';
 import { openExportDialog } from './exportdlg.js';
+import { openConvertDialog } from './convert.js';
+import { openKindleDialog } from './kindle.js';
 import { installDialog, installManyDialog, needOcrPack, OCR_ID } from './components.js';
 import { linkBar, setupLinkPaste, updateWebBook } from './weblink.js';
 import { listenParagraph } from './player.js';
@@ -134,7 +136,9 @@ function toolbar() {
   return h('div', { class: 'lib-toolbar' },
     h('div', { class: 'lib-search' }, icon('search', 16), input),
     chips,
-    h('div', { class: 'lib-tools' }, sel, viewSeg),
+    h('div', { class: 'lib-tools' },
+      h('button', { class: 'btn btn-sm', type: 'button', id: 'lib-convert', title: 'Chuyển nhiều sách sang EPUB, Kindle (.azw3), Word…', onclick: () => openConvertDialog() }, icon('convert', 16), 'Chuyển định dạng'),
+      sel, viewSeg),
     h('div', { class: 'lib-count', id: 'lib-count', role: 'status', 'aria-live': 'polite' }));
 }
 
@@ -404,6 +408,8 @@ function card(b) {
     canUpdate ? h('button', { onclick: doUpdate }, icon('refresh'), 'Cập nhật chương mới') : null,
     b.web ? h('button', { onclick: (e) => { e.stopPropagation(); closeMenus(); api.openUrl(b.web.url).catch((er) => toastError('Không mở được link', er)); } }, icon('globe'), 'Mở trang gốc') : null,
     h('button', { onclick: (e) => { e.stopPropagation(); closeMenus(); openExportDialog(b.id, b.title); } }, icon('download'), 'Xuất…'),
+    h('button', { onclick: (e) => { e.stopPropagation(); closeMenus(); openConvertDialog([b.id]); } }, icon('convert'), 'Chuyển định dạng…'),
+    h('button', { onclick: (e) => { e.stopPropagation(); closeMenus(); openKindleDialog(b.id, b.title); } }, icon('send'), 'Gửi tới Kindle…'),
     h('hr'),
     h('button', { class: 'danger', onclick: (e) => { e.stopPropagation(); closeMenus(); del(b); } }, icon('trash'), 'Xóa'),
   ].filter(Boolean));

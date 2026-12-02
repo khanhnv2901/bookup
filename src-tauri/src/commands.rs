@@ -33,7 +33,7 @@ pub(crate) fn aerr(e: anyhow::Error) -> String {
         None => format!("{e:#}"),
     }
 }
-fn join_err(e: tokio::task::JoinError) -> String {
+pub(crate) fn join_err(e: tokio::task::JoinError) -> String {
     format!("tác vụ nền bị lỗi: {e}")
 }
 
@@ -221,6 +221,8 @@ pub fn save_settings(state: State<'_, AppState>, mut settings: Settings) -> Res<
         for id in KeyId::ALL {
             *settings.key_field(id) = std::mem::take(cur.key_field(id));
         }
+        // Cấu hình Send to Kindle có lệnh lưu riêng (kindle_mail_save); bản UI gửi kèm có thể đã cũ.
+        settings.kindle = cur.kindle;
     }
     state.library.save_settings(&settings).map_err(aerr)?;
     state.vieneu.update_settings(&settings);
@@ -869,7 +871,7 @@ pub async fn export_notes(app: AppHandle, state: State<'_, AppState>, id: String
 // ---------- dịch ----------
 
 /// Ngôn ngữ đích cần dùng: tham số do UI truyền (nếu có) > lựa chọn riêng của sách > quy tắc mặc định.
-fn resolve_lang(state: &AppState, book: &Book, lang: Option<String>) -> String {
+pub(crate) fn resolve_lang(state: &AppState, book: &Book, lang: Option<String>) -> String {
     match lang.map(|l| bookup_core::text::lang_base(&l)).filter(|l| !l.is_empty()) {
         Some(l) => l,
         None => state.library.target_for(book, &state.settings()),

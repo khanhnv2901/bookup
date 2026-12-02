@@ -39,6 +39,8 @@ dom_smoothie = "0.20.0"
 url = "2.5.9"
 encoding_rs = "0.8.44"
 toml = "1.2.3"
+# Gửi tới Kindle qua email (SMTP của người dùng). TLS dùng native-tls như reqwest.
+lettre = { version = "0.11", default-features = false, features = ["smtp-transport", "tokio1", "tokio1-native-tls", "builder", "hostname"] }
 
 [target.'cfg(windows)'.dependencies]
 keyring = { version = "3", default-features = false, features = ["windows-native"] }
@@ -53,6 +55,7 @@ windows = { version = "0.58", features = [
     "Media_SpeechSynthesis",
     "Globalization",
     "Win32_System_WinRT",
+    "Win32_Storage_FileSystem",
 ] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
