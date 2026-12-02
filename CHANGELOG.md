@@ -7,6 +7,12 @@ Ghi chú của mục khớp với phiên bản được dùng làm nội dung Re
 
 ### Thêm
 - **3 skin ngụy trang kiểu app nhắn tin: Zalo, WhatsApp, Telegram** (trong menu Ngụy trang và vòng Ctrl+Shift+D). Mỗi chương là một cuộc trò chuyện ở cột trái, mỗi đoạn văn là một tin nhắn; chuyển chương bằng chuột hoặc Tab + Enter. Chỉ mô phỏng bố cục và màu sắc gần giống, không dùng logo hay biểu tượng thật; tên cửa sổ là tên app, không chứa tên sách.
+- **Chuyển định dạng hàng loạt**: nút "Chuyển định dạng" trên Thư viện (hoặc menu ⋮ của một cuốn) cho chọn nhiều sách, chọn định dạng đích, nội dung (bản gốc, bản dịch hay song ngữ) và thư mục lưu; chạy nền, có thanh tiến độ, nút Dừng và kết quả từng cuốn (cuốn chưa dịch được báo riêng, các cuốn khác vẫn chuyển). File trùng tên không bị ghi đè.
+- **Xuất Word (.docx)**: mỗi chương là một tiêu đề (hiện trong ngăn Điều hướng của Word), mở được bằng Word, LibreOffice, Google Docs.
+- **Xuất Kindle (.azw3)**: định dạng KF8 mà Kindle đọc trực tiếp, có mục lục chương. Chưa kèm hình minh họa (BookUp hiện chỉ lưu chữ). Đã kiểm bằng Calibre; chưa thử trên máy Kindle thật.
+- **Gửi tới Kindle** (menu ⋮ của sách):
+  - *Qua cáp USB*: BookUp tự tìm Kindle đang cắm (Windows, macOS, Linux), chuyển sách sang AZW3 rồi chép vào thư mục `documents`; gửi lại cùng sách sẽ thay bản cũ. Kindle đời 2024 trở đi kết nối kiểu MTP nên không hiện thành ổ đĩa: hãy gửi qua email.
+  - *Qua email (Send to Kindle)*: nhập địa chỉ `@kindle.com`, email gửi đi và máy chủ SMTP (có sẵn Gmail, Outlook, Yahoo, iCloud); BookUp gửi EPUB đính kèm (tối đa 50 MB). Mật khẩu ứng dụng chỉ lưu trong kho mật khẩu của hệ điều hành, không bao giờ ghi vào file cài đặt. Nhớ thêm email gửi đi vào danh sách được phép của Amazon.
 
 ### Thay đổi
 - **Ngụy trang kín hơn và giống thật hơn**: khi đang ngụy trang không còn hiện thông báo nổi của BookUp (trước đây có thể lộ ra góc màn hình). Skin nhắn tin dùng biểu tượng nét mảnh, có bộ lọc, khung nhập và tin nhắn liên tiếp gộp nhóm như app thật; Excel đếm số dòng và tổng tiền khớp với bảng; Outlook ghi ngày giờ thư nhất quán; màu ảnh đại diện đậm hơn cho chữ trắng dễ đọc.
