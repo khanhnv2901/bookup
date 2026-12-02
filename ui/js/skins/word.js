@@ -50,7 +50,8 @@ export default {
     }).join('');
     // điều hướng chương: danh sách nhỏ cuối trang (giống mục lục điều hướng)
     const nav = `<div class="wd-navpane"><b>Điều hướng</b>${ctx.chapters.map((c, i) => `<a href="#" data-nav="${i}" class="${i === ctx.chapterIndex ? 'on' : ''}">${i + 1}. ${esc(c.title)}</a>`).join('')}</div>`;
-    const words = ctx.paragraphs.join(' ').split(/\s+/).length;
+    const joined = ctx.paragraphs.join(' ').trim();
+    const words = joined ? joined.split(/\s+/).length : 0;
     root.innerHTML = shell(html, words, total, nav);
     bindNav(root, ctx);
   },

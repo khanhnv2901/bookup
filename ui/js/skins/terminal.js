@@ -30,7 +30,7 @@ function stamp(r, t) {
 function stop() { if (timer) { clearInterval(timer); timer = null; } }
 
 function bar() {
-  return `<div class="tm-bar"><span>tail -f /var/log/ledger/app.log</span><span class="sp"></span><span id="tm-state">auto-scroll: ${auto ? 'ON' : 'OFF'} · ${speed} px/s</span><span class="dim">[+/-] tốc độ · [A] bật/tắt</span></div>`;
+  return `<div class="tm-bar"><span>logs\\ledger-app.log (streaming)</span><span class="sp"></span><span id="tm-state">auto-scroll: ${auto ? 'ON' : 'OFF'} · ${speed} px/s</span><span class="dim">[+/-] tốc độ · [A] bật/tắt</span></div>`;
 }
 
 export default {

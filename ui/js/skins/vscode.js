@@ -41,7 +41,7 @@ function editor(lines) {
 
 function shell(tree, tabs, editorHtml, termLines, fname) {
   return `
-  <div class="vs-title"><span class="dots"><i></i><i></i><i></i></span><span class="mn"><u>F</u>ile&nbsp;&nbsp;<u>E</u>dit&nbsp;&nbsp;<u>S</u>election&nbsp;&nbsp;<u>V</u>iew&nbsp;&nbsp;<u>G</u>o&nbsp;&nbsp;<u>R</u>un&nbsp;&nbsp;<u>T</u>erminal&nbsp;&nbsp;<u>H</u>elp</span><span class="ttl">ledger_sync.py - ledger-sync - editor</span></div>
+  <div class="vs-title"><span class="dots"><i></i><i></i><i></i></span><span class="mn"><u>F</u>ile&nbsp;&nbsp;<u>E</u>dit&nbsp;&nbsp;<u>S</u>election&nbsp;&nbsp;<u>V</u>iew&nbsp;&nbsp;<u>G</u>o&nbsp;&nbsp;<u>R</u>un&nbsp;&nbsp;<u>T</u>erminal&nbsp;&nbsp;<u>H</u>elp</span><span class="ttl">ledger_sync.py - ledger-sync - editor</span><span class="wc"><i>–</i><i>▢</i><i>✕</i></span></div>
   <div class="vs-main">
     <div class="vs-act"><i class="on">▤</i><i>⌕</i><i>⑂</i><i>▷</i><i>▦</i><span class="sp"></span><i>◉</i><i>⚙</i></div>
     <div class="vs-side"><div class="hd">EXPLORER</div><div class="sec">▾ LEDGER-SYNC</div>${tree}</div>

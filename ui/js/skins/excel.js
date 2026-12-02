@@ -18,8 +18,9 @@ function dataRow(r, seedKey, n, note, opts = {}) {
   const st = opts.status || STATUS[Math.floor(r() * 3)];
   const d = new Date(2026, 9, 1 + Math.floor(n * 0.7) + Math.floor(n / 5) * 2);
   const date = `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
-  const amount = opts.group ? '' : fmtMoney(Math.round((120000 + r() * 47880000) / 1000) * 1000);
-  return { stt: opts.group ? '' : String(n), date: opts.group ? '' : date, code: opts.group ? '' : `CP-2026-${pad(n, 4)}`, dept: opts.group ? '' : dept, st, amount, note };
+  const raw = opts.group ? 0 : Math.round((120000 + r() * 47880000) / 1000) * 1000;
+  const amount = opts.group ? '' : fmtMoney(raw);
+  return { stt: opts.group ? '' : String(n), date: opts.group ? '' : date, code: opts.group ? '' : `CP-2026-${pad(n, 4)}`, dept: opts.group ? '' : dept, st, amount, raw, note };
 }
 
 function gridHtml(rows, selected, minRows = 40) {
@@ -85,18 +86,20 @@ export default {
   render(root, ctx) {
     const r = rng(hash(ctx.book.id) + ctx.chapterIndex * 7919);
     const rows = [];
-    let n = 1;
-    rows.push({ ...dataRow(r, '', n, `== ${ctx.chapters[ctx.chapterIndex].title} ==`, { group: true, status: 'Nhóm' }), p: null });
+    let n = 0;
+    rows.push({ ...dataRow(r, '', 0, `— ${ctx.chapters[ctx.chapterIndex].title} —`, { group: true, status: 'Nhóm' }), p: null });
     sentenceLines(ctx.paragraphs).forEach((l) => { n++; rows.push({ ...dataRow(r, '', n, l.text), p: l.p }); });
+    const sum = rows.reduce((acc, row) => acc + (row.raw || 0), 0);
     const tabs = ctx.chapters.map((c, i) => `<span class="tab${i === ctx.chapterIndex ? ' on' : ''}" data-nav="${i}">${esc(short(c.title, 22))}</span>`).join('') + '<span class="tab">Tổng hợp</span>';
-    root.innerHTML = chrome(gridHtml(rows), tabs, 'Sẵn sàng', `Số dòng: ${rows.length} &nbsp; Tổng: ${fmtMoney(rows.length * 1234000)}`);
+    root.innerHTML = chrome(gridHtml(rows), tabs, 'Sẵn sàng', `Số dòng: ${n} &nbsp; Tổng: ${fmtMoney(sum)}`);
     bindNav(root, ctx); wireSelect(root);
   },
   renderPanic(root) {
     const r = rng(20261129);
     const rows = GENERIC.map((t, i) => dataRow(r, '', i + 1, t));
+    const sum = rows.reduce((acc, row) => acc + (row.raw || 0), 0);
     const tabs = '<span class="tab on">Data</span><span class="tab">Tổng hợp</span><span class="tab">Biểu đồ</span><span class="tab">Ghi chú</span>';
-    root.innerHTML = chrome(gridHtml(rows), tabs, 'Sẵn sàng', `Số dòng: ${rows.length} &nbsp; Tổng: ${fmtMoney(rows.length * 8120000)}`);
+    root.innerHTML = chrome(gridHtml(rows), tabs, 'Sẵn sàng', `Số dòng: ${rows.length} &nbsp; Tổng: ${fmtMoney(sum)}`);
     wireSelect(root);
   },
   highlight: highlightBy,

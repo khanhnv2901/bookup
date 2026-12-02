@@ -35,7 +35,10 @@ export function bindNav(root, ctx) {
 }
 
 export const PEOPLE = [
-  ['Lan Anh', '#d1495b'], ['Minh Quân', '#2e86ab'], ['Hồng Nhung', '#8f5fe8'], ['Đức Thịnh', '#3d9970'],
-  ['Thu Hà', '#e08e0b'], ['Quốc Bảo', '#5c6bc0'], ['Mai Phương', '#c2185b'],
+  ['Lan Anh', '#c43b4e'], ['Minh Quân', '#227196'], ['Hồng Nhung', '#7348cc'], ['Đức Thịnh', '#2a7f5a'],
+  ['Thu Hà', '#b36b00'], ['Quốc Bảo', '#4252b0'], ['Mai Phương', '#a81851'],
 ];
-export const initials = (name) => name.split(' ').map((w) => w[0]).slice(-2).join('').toUpperCase();
+export const initials = (name) => {
+  const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+  return (parts.length ? parts.map((w) => w[0]).slice(-2).join('') : '?').toUpperCase();
+};

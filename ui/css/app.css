@@ -405,7 +405,7 @@ details[open] > summary { margin-bottom: 6px; font-weight: 600; }
 .import-mini .row { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 13px; }
 .import-mini .txt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .import-mini .msg { color: var(--ink2); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-body.disguised .import-mini { display: none; }
+body.disguised .import-mini, body.disguised #toasts { display: none !important; }
 @media (max-width: 1000px) {
   .lib-search { flex-basis: 100%; max-width: none; }
   .chips { flex-basis: 0; flex-grow: 1; }

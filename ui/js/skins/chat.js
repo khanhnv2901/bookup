@@ -28,7 +28,7 @@ export default {
   render(root, ctx) {
     const channels = ctx.chapters.map((c, i) => `<div class="c${i === ctx.chapterIndex ? ' on' : ''}" data-nav="${i}"><span>#</span> ${esc(short(slug(c.title, '-'), 24))}${i > ctx.chapterIndex ? '<b></b>' : ''}</div>`).join('');
     const ch = ctx.chapters[ctx.chapterIndex];
-    const header = `<b># ${esc(slug(ch.title, '-'))}</b><span class="tp">${esc(short(ch.title, 70))}</span><span class="sp"></span><span class="mem">👥 ${5 + (hash(ctx.book.id) % 9)} thành viên</span>`;
+    const header = `<b># ${esc(slug(ch.title, '-'))}</b><span class="tp">${esc(short(ch.title, 70))}</span><span class="sp"></span><span class="mem">${5 + (hash(ctx.book.id) % 9)} thành viên</span>`;
     let min = 9 * 60 + 2 + ctx.chapterIndex * 7;
     const base = hash(ctx.book.id) + ctx.chapterIndex;
     const msgs = '<div class="dv"><span>Hôm nay</span></div>' + ctx.paragraphs.map((p, i) => {
@@ -41,7 +41,7 @@ export default {
   },
   renderPanic(root) {
     const channels = ['chung', 'ke-hoach', 'ky-thuat', 'thong-bao', 'ngoai-gio'].map((c, i) => `<div class="c${i === 0 ? ' on' : ''}"><span>#</span> ${c}${i === 1 ? '<b></b>' : ''}</div>`).join('');
-    const header = `<b># chung</b><span class="tp">Thông báo và trao đổi chung của nhóm</span><span class="sp"></span><span class="mem">👥 12 thành viên</span>`;
+    const header = `<b># chung</b><span class="tp">Thông báo và trao đổi chung của nhóm</span><span class="sp"></span><span class="mem">12 thành viên</span>`;
     const talk = [
       ['Lan Anh', 'Mọi người nhớ cập nhật tiến độ vào bảng theo dõi trước 16:00 hôm nay nhé.'],
       ['Minh Quân', 'Mình đã gửi bản báo cáo tuần vào thư mục dùng chung, anh chị xem giúp.'],

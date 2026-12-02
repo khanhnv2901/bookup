@@ -27,12 +27,16 @@ export default {
   windowTitle: () => 'hộp thư đến - thư điện tử',
   render(root, ctx) {
     const days = ['Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Hôm qua', 'Hôm nay'];
+    const dayAt = (i) => {
+      const idx = days.length - 1 - (ctx.chapters.length - 1 - i);
+      return days[((idx % days.length) + days.length) % days.length];
+    };
     const list = ctx.chapters.map((c, i) => mail(i, ctx.chapterIndex, 'RE: ' + c.title, i !== ctx.chapterIndex && i > ctx.chapterIndex, hash(ctx.book.id) + i,
-      i === ctx.chapterIndex ? ctx.paragraphs[0] || '' : 'Gửi anh/chị, em cập nhật nội dung mục này như đính kèm…', days[(days.length - 1 - (ctx.chapters.length - 1 - i)) % days.length] || '09:12')).join('');
+      i === ctx.chapterIndex ? ctx.paragraphs[0] || '' : 'Gửi anh/chị, em cập nhật nội dung mục này như đính kèm…', dayAt(i))).join('');
     const [name, color] = PEOPLE[(hash(ctx.book.id) + ctx.chapterIndex) % PEOPLE.length];
     const r = rng(hash(ctx.book.id) + ctx.chapterIndex);
     const reading = `<div class="rh"><h2>RE: ${esc(ctx.chapters[ctx.chapterIndex].title)}</h2>
-      <div class="from"><i class="av lg" style="background:${color}">${initials(name)}</i><div><b>${esc(name)}</b> &lt;${esc(name.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/\s+/g, '.'))}@company.local&gt;<br><span>Đến: Phòng Kế hoạch; Cc: Ban dự án</span></div><em>T${2 + Math.floor(r() * 5)} 0${1 + Math.floor(r() * 9)}:${pad(Math.floor(r() * 60))}</em></div></div>
+      <div class="from"><i class="av lg" style="background:${color}">${initials(name)}</i><div><b>${esc(name)}</b> &lt;${esc(name.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/\s+/g, '.'))}@company.local&gt;<br><span>Đến: Phòng Kế hoạch; Cc: Ban dự án</span></div><em>${dayAt(ctx.chapterIndex)}, ${pad(8 + Math.floor(r() * 10))}:${pad(Math.floor(r() * 60))}</em></div></div>
       <div class="rb"><p class="greet">Kính gửi anh/chị,</p>${ctx.paragraphs.map((p, i) => `<p data-p="${i}">${esc(p)}</p>`).join('')}<p class="sig">Trân trọng,<br><b>${esc(name)}</b><br>Phòng Kế hoạch</p></div>`;
     root.innerHTML = shell(list, reading);
     bindNav(root, ctx);

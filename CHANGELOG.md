@@ -8,6 +8,9 @@ Ghi chú của mục khớp với phiên bản được dùng làm nội dung Re
 ### Thêm
 - **3 skin ngụy trang kiểu app nhắn tin: Zalo, WhatsApp, Telegram** (trong menu Ngụy trang và vòng Ctrl+Shift+D). Mỗi chương là một cuộc trò chuyện ở cột trái, mỗi đoạn văn là một tin nhắn; chuyển chương bằng chuột hoặc Tab + Enter. Chỉ mô phỏng bố cục và màu sắc gần giống, không dùng logo hay biểu tượng thật; tên cửa sổ là tên app, không chứa tên sách.
 
+### Thay đổi
+- **Ngụy trang kín hơn và giống thật hơn**: khi đang ngụy trang không còn hiện thông báo nổi của BookUp (trước đây có thể lộ ra góc màn hình). Skin nhắn tin dùng biểu tượng nét mảnh, có bộ lọc, khung nhập và tin nhắn liên tiếp gộp nhóm như app thật; Excel đếm số dòng và tổng tiền khớp với bảng; Outlook ghi ngày giờ thư nhất quán; màu ảnh đại diện đậm hơn cho chữ trắng dễ đọc.
+
 ## [0.1.5]
 
 ### Thay đổi
