@@ -64,4 +64,22 @@ test.describe('Thư viện', () => {
       }
     }
   });
+
+  test('nhập sách Kindle (AZW3) và báo rõ sách có DRM', async ({ page }) => {
+    await openApp(page);
+    const add = page.getByRole('button', { name: 'Thêm sách' }).first();
+
+    await page.evaluate(() => { window.__MOCK_PICK_FILE__ = 'C:\\Sach\\Truyen_Kindle.azw3'; });
+    await add.click();
+    await expect(page.locator('.card')).toHaveCount(4, { timeout: 15000 });
+    await expect(page.locator('.card', { hasText: 'Truyen Kindle' }).locator('.cfmt')).toHaveText('Kindle');
+
+    await page.evaluate(() => { window.__MOCK_PICK_FILE__ = 'C:\\Sach\\sach-drm.azw3'; });
+    await add.click();
+    const box = page.locator('#imp-host .import-box.err');
+    await expect(box).toContainText('Sách có DRM, BookUp không mở được');
+    await expect(box.locator('.hint')).toContainText('khóa bản quyền');
+    await expect(box).not.toContainText('Calibre');
+    await expect(page.locator('.card')).toHaveCount(4);
+  });
 });

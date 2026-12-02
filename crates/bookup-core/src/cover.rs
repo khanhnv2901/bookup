@@ -11,7 +11,7 @@ pub const MAX_H: u32 = 540;
 
 /// Định dạng có thể có bìa thật.
 pub fn can_have_cover(format: &str) -> bool {
-    matches!(format, "pdf" | "epub" | "image" | "images")
+    matches!(format, "pdf" | "epub" | "kindle" | "image" | "images")
 }
 
 /// Thu nhỏ ảnh bất kỳ (PNG/JPEG/…) về JPEG ≤ MAX_W×MAX_H.
@@ -27,6 +27,7 @@ pub fn thumbnail_jpeg(bytes: &[u8]) -> Result<Vec<u8>> {
 pub fn extract(source: &Path, format: &str) -> Option<Vec<u8>> {
     let raw = match format {
         "epub" => epub_cover(source).ok().flatten()?,
+        "kindle" => crate::import::mobi::cover(source).ok().flatten()?,
         "pdf" => pdf_cover(source).ok()?,
         "image" => read_capped(source)?,
         "images" => first_image_in(source)?,

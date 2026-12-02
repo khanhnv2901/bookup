@@ -65,7 +65,8 @@ trình phát đang chạy, skin ngụy trang…) chưa được quét.
 ## Kiểm thử ngẫu nhiên bộ đọc file
 
 `crates/bookup-core/tests/fuzz_import.rs` (crate `proptest`, **seed cố định**, chạy trên stable trong `cargo test`) đưa dữ liệu hỏng vào bộ đọc EPUB, DOCX,
-HTML, TXT/MD và giải mã ảnh: byte ngẫu nhiên, file hợp lệ bị lật/chèn/cắt byte, XML sai cấu trúc, lồng thẻ rất sâu, PNG khai kích thước khổng lồ.
+HTML, TXT/MD, Kindle (MOBI/AZW3, mẫu ở `tests/fixtures/kindle/`) và giải mã ảnh: byte ngẫu nhiên, file hợp lệ bị lật/chèn/cắt byte, XML sai cấu trúc,
+lồng thẻ rất sâu, PNG khai kích thước khổng lồ, tiêu đề MOBI/bảng bản ghi bị sửa thành giá trị cực đoan.
 Yêu cầu: không panic, không treo quá 20 giây (mỗi ca chạy trong thread riêng với stack mặc định), chỉ trả `Ok`/`Err`.
 
 ```powershell

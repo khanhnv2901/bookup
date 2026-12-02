@@ -196,6 +196,91 @@ fn docx_random_and_corrupted_never_panic() {
     });
 }
 
+// ---------- Kindle (MOBI / AZW / AZW3) ----------
+
+fn kindle_fixture(name: &str) -> Vec<u8> {
+    std::fs::read(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/kindle").join(name)).unwrap()
+}
+
+/// Ghi đè `v` (u32 big-endian) ở `off` nếu còn chỗ.
+fn put_u32(b: &mut [u8], off: usize, v: u32) {
+    if let Some(s) = b.get_mut(off..off + 4) {
+        s.copy_from_slice(&v.to_be_bytes());
+    }
+}
+
+#[test]
+fn kindle_random_bytes_never_panic() {
+    run(30, prop::collection::vec(any::<u8>(), 0..2048), |b| import_bytes("r.mobi", b));
+    // Đầu PDB hợp lệ ("BOOKMOBI", số bản ghi) + rác: đi sâu hơn vào bộ đọc.
+    run(31, (prop::collection::vec(any::<u8>(), 78..2048), 1u16..64), |(mut b, n)| {
+        b[60..68].copy_from_slice(b"BOOKMOBI");
+        b[76..78].copy_from_slice(&n.to_be_bytes());
+        import_bytes("p.azw3", b)
+    });
+}
+
+#[test]
+fn kindle_corrupted_valid_files_never_panic() {
+    for (salt, name) in [(32u8, "sample.mobi"), (33, "sample.azw3"), (34, "sample-joint.mobi")] {
+        let ext: &'static str = if name.ends_with("azw3") { "c.azw3" } else { "c.mobi" };
+        run(salt, corrupt(kindle_fixture(name)), move |b| {
+            let dir = tempfile::tempdir().unwrap();
+            let p = write_tmp(&dir, ext, &b);
+            guarded(ext, move || {
+                let _ = import_file(&p, &OcrSettings::default(), NOOP);
+                let _ = import::mobi::cover(&p);
+            })
+        });
+    }
+}
+
+/// Trường tiêu đề bị sửa thành giá trị cực đoan: số bản ghi văn bản, chỉ mục, bảng HUFF, EXTH, ranh giới KF8.
+#[test]
+fn kindle_hostile_header_fields_never_panic() {
+    let fields: &[usize] = &[4, 8, 0x14, 0x6C, 0x70, 0x74, 0x80, 0xC0, 0xF4, 0xF8, 0xFC];
+    let values = prop_oneof![Just(0u32), Just(1), Just(2), Just(0xFFFF), Just(0x7FFF_FFFF), Just(u32::MAX), any::<u32>()];
+    for name in ["sample.mobi", "sample.azw3", "sample-joint.mobi"] {
+        let seed = kindle_fixture(name);
+        let rec0 = u32::from_be_bytes(seed[78..82].try_into().unwrap()) as usize;
+        run(35, prop::collection::vec((prop::sample::select(fields.to_vec()), values.clone()), 1..6), |edits| {
+            let mut b = seed.clone();
+            for (off, v) in edits {
+                put_u32(&mut b, rec0 + off, v);
+            }
+            import_bytes("h.azw3", b)
+        });
+    }
+    // Bảng bản ghi trỏ lung tung (chồng lấn, lùi, vượt cuối file).
+    let seed = kindle_fixture("sample.azw3");
+    let n = u16::from_be_bytes([seed[76], seed[77]]) as usize;
+    run(36, prop::collection::vec((0..n, any::<u32>()), 1..4), |edits| {
+        let mut b = seed.clone();
+        for (i, v) in edits {
+            put_u32(&mut b, 78 + i * 8, v);
+        }
+        import_bytes("t.azw3", b)
+    });
+}
+
+#[test]
+fn kindle_drm_and_kfx_are_refused_quickly() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut drm = kindle_fixture("sample.azw3");
+    let rec0 = u32::from_be_bytes(drm[78..82].try_into().unwrap()) as usize;
+    drm[rec0 + 13] = 1;
+    for (name, bytes) in [
+        ("drm.azw3", drm),
+        ("x.kfx", b"CONT\x02\x00\x00\x00junk".to_vec()),
+        ("y.azw", b"\xeaDRMION\xee".to_vec()),
+        ("z.azw3", b"TPZ0".to_vec()),
+    ] {
+        let p = write_tmp(&dir, name, &bytes);
+        let err = import_file(&p, &OcrSettings::default(), NOOP).unwrap_err().to_string();
+        assert!(err.contains("DRM") || err.contains("KFX") || err.contains("Topaz"), "{name}: {err}");
+    }
+}
+
 // ---------- HTML / TXT / MD ----------
 
 fn html_soup() -> impl Strategy<Value = String> {

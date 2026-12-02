@@ -12,7 +12,7 @@ Phiên bản tài liệu: 1.0 — 2026-11-29. Tài liệu này là **nguồn s�
 
 | # | Tính năng | Ghi chú |
 |---|-----------|---------|
-| F1 | Nhập sách: PDF, EPUB, DOCX, TXT, MD, HTML, ảnh (PNG/JPG/TIFF/BMP/WEBP/GIF), thư mục ảnh | MOBI/AZW3/DOC: báo lỗi có hướng dẫn chuyển đổi (Calibre / Word) |
+| F1 | Nhập sách: PDF, EPUB, MOBI/AZW/AZW3 (KF8, không DRM), DOCX, TXT, MD, HTML, ảnh (PNG/JPG/TIFF/BMP/WEBP/GIF), thư mục ảnh | DOC: báo lỗi có hướng dẫn chuyển đổi (Word); Kindle có DRM, KFX: báo không mở được |
 | F2 | Tự nhận diện chữ (OCR) cho PDF scan và ảnh | Tesseract nếu có, nếu không dùng Windows OCR có sẵn |
 | F3 | Dựng lại bản mềm: đoạn văn, chương, mục lục | Ghép dòng PDF, bỏ header/footer, số trang |
 | F4 | Đọc trực tiếp trong app | Mục lục, nhớ vị trí đọc, cỡ chữ, theme sáng/sepia/tối |

@@ -379,7 +379,7 @@ function meta(id) {
     translations: [...translations.keys()].filter((k) => k.startsWith(id + '|')).map((k) => [k.split('|')[1], pct(id, k.split('|')[1])]).filter(([, p]) => p > 0),
     progress: progress.get(id) || null,
     chapter_paragraphs: b.chapters.map((c) => c.paragraphs.length),
-    cover: b.cover ?? (['pdf', 'epub', 'image', 'images'].includes(b.format) ? null : false),
+    cover: b.cover ?? (['pdf', 'epub', 'kindle', 'image', 'images'].includes(b.format) ? null : false),
     language: b.language || null,
   };
 }
@@ -524,11 +524,12 @@ export async function invoke(cmd, args = {}) {
       if (!b) throw new Error('không tìm thấy sách ' + args.id);
       if (mockCovers.has(args.id)) return true;
       await sleep(250);
-      if (b.cover === false || !['pdf', 'epub', 'image', 'images'].includes(b.format)) { b.cover = false; return false; }
+      if (b.cover === false || !['pdf', 'epub', 'kindle', 'image', 'images'].includes(b.format)) { b.cover = false; return false; }
       mockCovers.set(args.id, mockCoverImage(b)); b.cover = true; return true;
     }
     case 'import_cancel': importCancelFlag = true; return null;
-    case 'pick_book_file': return 'C:\\Users\\Ban\\Documents\\Tai_lieu_mau.txt';
+    // Test giao diện có thể chọn file khác bằng window.__MOCK_PICK_FILE__.
+    case 'pick_book_file': return (typeof window !== 'undefined' && window.__MOCK_PICK_FILE__) || 'C:\\Users\\Ban\\Documents\\Tai_lieu_mau.txt';
     case 'pick_folder': return 'C:\\Users\\Ban\\Pictures\\Anh_scan_sach';
     case 'import_book': return importBook(args.path, args.skipPackPrompt);
     case 'web_preview': return webPreview(args.url);
@@ -719,8 +720,15 @@ async function importBook(path, skipPackPrompt) {
     const need = ['ocr-tesseract', 'tessdata-chi_sim'].filter((id) => !comps.find((c) => c.id === id).installedVersion);
     if (need.length) throw new Error(`need-ocr-pack:chi_sim:${need.join(',')}:Sách này có vẻ là sách scan tiếng Trung giản thể, nên cần tải thêm gói nhận diện chữ tương ứng để đọc.`);
   }
-  if (/\.(mobi|azw3?|doc)$/.test(lower)) {
-    throw new Error('Định dạng này chưa được hỗ trợ.\nHãy chuyển sang EPUB bằng Calibre (hoặc DOCX bằng Word) rồi nhập lại.');
+  // Kindle: tên có "drm" → mô phỏng sách khóa DRM; .kfx → định dạng riêng của Amazon.
+  if (/\.(mobi|azw3?)$/.test(lower) && /drm/.test(lower)) {
+    throw new Error('Sách có DRM, BookUp không mở được. BookUp chỉ đọc được sách Kindle không khóa DRM.');
+  }
+  if (/\.kfx$/.test(lower)) {
+    throw new Error('Sách KFX là định dạng riêng của Amazon, BookUp không mở được. Nếu có bản MOBI, AZW3 hoặc EPUB không khóa DRM của sách, hãy nhập bản đó.');
+  }
+  if (/\.doc$/.test(lower)) {
+    throw new Error('File .doc (Word 97-2003) chưa được hỗ trợ.\nHãy mở bằng Word và lưu thành .docx.');
   }
   const ocr = /\.(png|jpe?g|tiff?|bmp|webp|gif)$/.test(lower) || !/\.[a-z0-9]+$/.test(lower);
   if (ocr && !comps.find((c) => c.id === 'ocr-latin').installedVersion && !comps.find((c) => c.id === 'ocr-tesseract').installedVersion) {
@@ -740,7 +748,7 @@ async function importBook(path, skipPackPrompt) {
   const name = String(path).split(/[\\/]/).pop().replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ') || 'Sách mới';
   const id = `${name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'sach'}-${Math.random().toString(16).slice(2, 8)}`;
   books.set(id, {
-    id, title: name, author: null, source_file: path, format: ocr ? 'images' : (lower.split('.').pop() || 'txt'),
+    id, title: name, author: null, source_file: path, format: ocr ? 'images' : (/\.(mobi|azw3?)$/.test(lower) ? 'kindle' : (lower.split('.').pop() || 'txt')),
     imported_at: now(), ocr_pages: ocr ? pages : 0,
     chapters: IMPORT_TEXT.map(([title, ps]) => ({ title, paragraphs: [...ps] })),
   });
