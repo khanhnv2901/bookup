@@ -179,6 +179,23 @@ export const api = {
   exportBook: (id, format, mode, lang) => call('export_book', lang ? { id, format, mode, lang } : { id, format, mode }),
   exportAudiobook: (id, mode, voice, lang) => call('export_audiobook', { id, mode, ...(voice ? { voice } : {}), ...(lang ? { lang } : {}) }),
   cancelAudiobook: () => call('cancel_audiobook'),
+  // ---- chuyển định dạng hàng loạt & Kindle ----
+  /** Định dạng dùng được khi chuyển hàng loạt (nhóm bản mềm). */
+  convertFormats: () => call('convert_formats'),
+  /** Chạy nền; tiến độ: onConvertProgress({ index, total, bookId, title, status: start|done|error, path, error }), xong: onConvertDone({ ok, failed, cancelled, dir }). */
+  convertBooks: (ids, format, mode, dir) => call('convert_books', { ids, format, mode, dir }),
+  convertCancel: () => call('convert_cancel'),
+  /** Kindle đang cắm qua USB: [{ root, label, version }]. */
+  kindleDevices: () => call('kindle_devices'),
+  /** Chuyển sang AZW3 rồi chép vào documents/ của Kindle; trả đường dẫn trên Kindle. */
+  kindleSendUsb: (id, mode, root) => call('kindle_send_usb', { id, mode, root }),
+  /** { kindle_email, from_email, smtp_host, smtp_port, smtp_security, smtp_user, passwordSaved } — không bao giờ có mật khẩu. */
+  kindleMailConfig: () => call('kindle_mail_config'),
+  /** Lưu cấu hình; `password` (nếu có) chỉ vào kho mật khẩu hệ điều hành. */
+  kindleMailSave: (config, password) => call('kindle_mail_save', password ? { config, password } : { config }),
+  kindleMailForgetPassword: () => call('kindle_mail_forget_password'),
+  /** Chuyển sang EPUB rồi gửi email tới địa chỉ Kindle; trả địa chỉ đã gửi. */
+  kindleSendEmail: (id, mode) => call('kindle_send_email', { id, mode }),
   // ---- hệ thống ----
   revealPath: (path) => call('reveal_path', { path }),
   setWindowTitle: (title) => call('set_window_title', { title }),
@@ -199,6 +216,8 @@ export const api = {
   onComponentDone: (cb) => on('component-done', cb),
   onAudiobookProgress: (cb) => on('audiobook-progress', cb),
   onAudiobookDone: (cb) => on('audiobook-done', cb),
+  onConvertProgress: (cb) => on('convert-progress', cb),
+  onConvertDone: (cb) => on('convert-done', cb),
   onLibraryMoveProgress: (cb) => on('library-move-progress', cb),
   onLibraryMoveDone: (cb) => on('library-move-done', cb),
   onFileDropped: (cb) => on('file-dropped', cb),

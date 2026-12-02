@@ -229,6 +229,8 @@ const FORMATS = [
   { id: 'md', label: 'Markdown (.md)', ext: 'md', group: 'normal', description: 'Có mục lục đánh số' },
   { id: 'html', label: 'Trang web (.html)', ext: 'html', group: 'normal', description: 'Một file tự chứa, hỗ trợ chế độ tối' },
   { id: 'epub', label: 'Sách điện tử (.epub)', ext: 'epub', group: 'normal', description: 'EPUB 3, đọc được trên mọi ứng dụng' },
+  { id: 'azw3', label: 'Kindle (.azw3)', ext: 'azw3', group: 'normal', description: 'Chép thẳng vào Kindle qua cáp USB (thư mục documents)' },
+  { id: 'docx', label: 'Word (.docx)', ext: 'docx', group: 'normal', description: 'Mở và sửa bằng Word, LibreOffice, Google Docs' },
   { id: 'xlsx', label: 'Bảng tính Excel (.xlsx)', ext: 'xlsx', group: 'disguise', description: 'Báo cáo chi phí Q4: nội dung nằm ở cột Ghi chú' },
   { id: 'csv', label: 'CSV cho Google Sheets (.csv)', ext: 'csv', group: 'disguise', description: 'Như sheet Data, import thẳng vào Sheets' },
   { id: 'py', label: 'Mã Python (.py)', ext: 'py', group: 'disguise', description: 'Module ETL, nội dung trong docstring' },
@@ -396,6 +398,13 @@ const clone = (o) => JSON.parse(JSON.stringify(o));
 
 let cancelTr = false;
 let cancelAb = false;
+// Chuyển định dạng & Kindle (giả). ?kindle=0 → không có Kindle nào cắm; ?smtp=fail → máy chủ email từ chối đăng nhập.
+let cancelConvert = false;
+let convertBusy = false;
+const kindleMail = { kindle_email: '', from_email: '', smtp_host: '', smtp_port: 587, smtp_security: 'starttls', smtp_user: '' };
+let smtpPassword = null;   // chỉ để biết "đã lưu"; không bao giờ trả về UI
+const mailCfg = () => ({ ...clone(kindleMail), passwordSaved: !!smtpPassword });
+const qs = () => (typeof location !== 'undefined' ? location.search : '');
 
 async function translateOne(id, ci, totalTodo, doneBefore, lang) {
   const tr = trOf(id, lang);
@@ -704,6 +713,56 @@ export async function invoke(cmd, args = {}) {
       return dir;
     }
     case 'cancel_audiobook': cancelAb = true; return null;
+    case 'convert_formats': return clone(FORMATS.filter((f) => f.group === 'normal'));
+    case 'convert_books': {
+      const f = FORMATS.find((x) => x.id === args.format && x.group === 'normal');
+      if (!f) throw new Error(`định dạng không dùng được khi chuyển hàng loạt: ${args.format}`);
+      if (!args.ids?.length) throw new Error('Chưa chọn cuốn nào.');
+      if (convertBusy) throw new Error('Đang chuyển định dạng một đợt khác.');
+      convertBusy = true; cancelConvert = false;
+      const ids = [...args.ids]; const total = ids.length;
+      (async () => {
+        let ok = 0, failed = 0, cancelled = false;
+        for (let index = 0; index < total; index++) {
+          if (cancelConvert) { cancelled = true; break; }
+          const b = books.get(ids[index]); const title = b?.title || ids[index];
+          emit('convert-progress', { index, total, bookId: ids[index], title, status: 'start', path: null, error: null });
+          await sleep(350);
+          if (args.mode !== 'original' && pct(ids[index]) === 0) {
+            failed++;
+            emit('convert-progress', { index, total, bookId: ids[index], title, status: 'error', path: null, error: `Sách chưa được dịch sang ${targetOf(ids[index])}. Hãy dịch trước hoặc chọn bản gốc.` });
+          } else {
+            ok++;
+            const suffix = args.mode === 'translated' ? `-${targetOf(ids[index])}` : args.mode === 'bilingual' ? '-song-ngu' : '';
+            emit('convert-progress', { index, total, bookId: ids[index], title, status: 'done', path: `${args.dir}\\${title.replace(/\s+/g, '-').toLowerCase()}${suffix}.${f.ext}`, error: null });
+          }
+        }
+        convertBusy = false;
+        emit('convert-done', { ok, failed, cancelled, dir: args.dir });
+      })();
+      return null;
+    }
+    case 'convert_cancel': cancelConvert = true; return null;
+    case 'kindle_devices': await sleep(150); return /kindle=0/.test(qs()) ? [] : [{ root: 'E:\\', label: 'Kindle (E:\\)', version: 'Kindle 5.16.21 (4182730003)' }];
+    case 'kindle_send_usb': {
+      if (args.mode !== 'original' && pct(args.id) === 0) throw new Error('Sách chưa được dịch. Hãy dịch trước hoặc chọn bản gốc.');
+      await sleep(400);
+      return `${args.root}documents\\${books.get(args.id).title}.azw3`;
+    }
+    case 'kindle_mail_config': return mailCfg();
+    case 'kindle_mail_save': {
+      Object.assign(kindleMail, args.config);
+      if (args.password) smtpPassword = '•';
+      return mailCfg();
+    }
+    case 'kindle_mail_forget_password': smtpPassword = null; return mailCfg();
+    case 'kindle_send_email': {
+      if (!/@kindle\.(com|cn)$/i.test(kindleMail.kindle_email)) throw new Error('Địa chỉ Kindle phải có dạng ten@kindle.com.');
+      if (!smtpPassword) throw new Error('Chưa lưu mật khẩu ứng dụng của email gửi đi.');
+      await sleep(500);
+      if (/smtp=fail/.test(qs())) throw new Error('Máy chủ email từ chối đăng nhập (535). Với Gmail, Outlook, Yahoo… hãy dùng mật khẩu ứng dụng (App Password), không phải mật khẩu đăng nhập thường.\n535 5.7.8 Username and Password not accepted');
+      return kindleMail.kindle_email;
+    }
     case 'reveal_path': console.info('[mock] reveal_path', args.path); return null;
     case 'set_window_fullscreen': console.info('[mock] set_window_fullscreen', args.on); return false;
     case 'set_window_disguise_icon': console.info('[mock] set_window_disguise_icon', args.on); return null;
