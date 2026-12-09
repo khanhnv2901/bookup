@@ -5,6 +5,8 @@ Ghi chú của mục khớp với phiên bản được dùng làm nội dung Re
 
 ## [Chưa phát hành]
 
+## [0.1.7]
+
 ### Thêm
 - **Chuyển định dạng hàng loạt**: nút "Chuyển định dạng" trên Thư viện (hoặc menu ⋮ của một cuốn) cho chọn nhiều sách, chọn định dạng đích, nội dung (bản gốc, bản dịch hay song ngữ) và thư mục lưu; chạy nền, có thanh tiến độ, nút Dừng và kết quả từng cuốn (cuốn chưa dịch được báo riêng, các cuốn khác vẫn chuyển). File trùng tên không bị ghi đè.
 - **Xuất Word (.docx)**: mỗi chương là một tiêu đề (hiện trong ngăn Điều hướng của Word), mở được bằng Word, LibreOffice, Google Docs.
